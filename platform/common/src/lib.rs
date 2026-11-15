@@ -4,9 +4,19 @@
 //! （统一走 `arboard`），故先抽到 common；阶段 1 引入平台特有能力
 //! （Keychain / DPAPI / Secret Service、热键、焦点恢复）后，各 `platform/*` crate 会分化。
 //!
-//! ⚠️ **已知简化**：`arboard` 的 `get_image()` 返回编码后的 PNG/TIFF，**不是** RGBA，
-//! 因此图片无法原样写回 ⇒ 阶段 0 只验证**文本**往返，图片写回标记为未验证
-//! （见 `docs/design/stage0-support-matrix.md`）。
+//! ⚠️ **图片表示的真实情况（2026-11-15 实测订正 —— 此前此处的描述是错的）**：
+//! `arboard` 的 `get_image()` 返回的是**原始 RGBA8 像素**，不是编码后的 PNG/TIFF
+//! —— 三个平台后端都在内部 `decode()` 后 `into_rgba8()` 再返回
+//! （`arboard-3.7.0/src/platform/{osx.rs:241,windows.rs:213,linux/x11.rs:1055,linux/wayland.rs:201}`）。
+//! 实测佐证：一张 5196×2968 的 PNG 放进剪贴板，`image_len` 报 **61686912**
+//! = 5196 × 2968 × 4 ⇒ 正是 RGBA 原始像素长度（PNG 文件本身只有 7533687 字节）。
+//!
+//! ⇒ 因此「图片无法写回」这个说法**不成立**：`set_image` 是公开 API，
+//! 图片往返在技术上完全可行，探针**已经**在跑（`restore_ok` 字段）。
+//! ⇒ 真正的差异是**原生表示三平台不同**（macOS TIFF / Linux PNG / Windows DIBV5），
+//! `arboard` 读出时统一成 RGBA8、写回时按平台重新编码
+//! ⇒ **字节级**不保证与剪贴板原生表示一致（像素级一致，但编码不同）。
+//! ⇒ G0-2 要的「原始表示差异清单」应记录**各平台原生表示**，而不是「图片写回不可行」。
 //!
 //! ⚠️ **类型来源**：本 crate 的 `Capture` / `PortError` / `ProbeReport` 一律来自
 //! `core`，不得在本文件另定义同义类型 —— 否则三平台「同构」只是口头约定。
@@ -137,6 +147,7 @@ pub fn run_probe(
                 write_back_attempted: false,
                 write_back_ok: None,
                 roundtrip_ok: None,
+                restore_ok: None,
                 error: Some(format!("剪贴板不可用: {e}")),
                 unverified: unverified.to_vec(),
             };
@@ -160,6 +171,7 @@ pub fn run_probe(
                 write_back_attempted: false,
                 write_back_ok: None,
                 roundtrip_ok: None,
+                restore_ok: None,
                 error: Some(format!("捕获失败: {e}")),
                 unverified: unverified.to_vec(),
             };
@@ -169,6 +181,9 @@ pub fn run_probe(
 
     let mut write_back_ok = None;
     let mut roundtrip_ok = None;
+    let mut restore_ok = None;
+    // 恢复失败等异常统一收集到这里 ⇒ 报告里看得见，不静默吞掉。
+    let mut error: Option<String> = None;
     if write_back {
         // ⚠️ **哨兵值往返**，而不是「写回刚捕获的内容」。
         //
@@ -180,23 +195,57 @@ pub fn run_probe(
         // 验证的是「写入 → 读出」这条链路本身，与剪贴板原本有没有内容无关。
         const SENTINEL: &str = "clipmemory-stage0-probe-sentinel-0123456789";
 
-        // 先记下原内容，写完哨兵后恢复 ⇒ 不污染用户剪贴板。
-        let original = cb.inner.get_text().ok();
+        // ⚠️ **备份必须类型感知**：原实现只备份 `get_text()`，
+        // 图片剪贴板上 `get_text()` 返回 Err ⇒ 备份为 None ⇒ 恢复时走 `clear()`
+        // ⇒ **用户的图片被永久销毁**（已实测复现）。
+        // ⇒ 现在同时备份文本与图片，两者都记，恢复时按原类型写回。
+        let original_text = cb.inner.get_text().ok();
+        let original_image = if original_text.is_none() {
+            cb.inner.get_image().ok()
+        } else {
+            None
+        };
+        let original_was_empty = original_text.is_none() && original_image.is_none();
 
-        write_back_ok = Some(cb.write_text(SENTINEL).is_ok());
+        // 哨兵往返 **走真正的 `ClipboardPort::write_back()` 路径**：
+        // ① 写入哨兵 → ② 重新捕获（端口的 `last` 因此变成哨兵）
+        // → ③ `write_back()` 把**自己捕获到的**内容写回 → ④ 读回比对。
+        //
+        // ⚠️ 不能用 `write_text(SENTINEL)` 直接冒充 —— 那测的是「写任意文本」，
+        // 不是 trait 承诺的「写回自己捕获的内容」，字段名 `write_back_ok` 会名不副实。
+        write_back_ok = Some(
+            cb.write_text(SENTINEL)
+                .and_then(|_| cb.capture().map(|_| ()))
+                .and_then(|_| cb.write_back())
+                .is_ok(),
+        );
         if write_back_ok == Some(true) {
             let read_back = cb.inner.get_text().unwrap_or_default();
             roundtrip_ok = Some(read_back == SENTINEL);
         }
 
-        // 恢复现场：原内容为空 ⇒ 清空；否则写回原文。
-        match original {
-            Some(text) => {
-                let _ = cb.write_text(&text);
+        // 恢复现场：原内容为空 ⇒ 清空；文本 ⇒ 写回原文；图片 ⇒ 写回原图。
+        // ⚠️ **恢复失败必须响亮报错**，不能 `let _ =` 吞掉 ——
+        // 否则探针会「静默吃掉用户的剪贴板内容」而报告里看不出任何异常。
+        let restore_result = match (&original_text, &original_image) {
+            (Some(text), _) => cb.write_text(text),
+            (None, Some(img)) => cb.inner.set_image(img.clone()).map_err(port_err),
+            (None, None) => {
+                if original_was_empty {
+                    cb.clear()
+                } else {
+                    // 既没文本也没图片，但原剪贴板非空（可能是 HTML / 文件列表等
+                    // 本探针不支持的类型）⇒ **无法恢复** ⇒ 必须报出来。
+                    Err(PortError::new(
+                        "原剪贴板内容类型本探针不支持（既非文本也非图片），无法自动恢复",
+                    ))
+                }
             }
-            None => {
-                let _ = cb.clear();
-            }
+        };
+        restore_ok = Some(restore_result.is_ok());
+        if let Err(e) = restore_result {
+            // 恢复失败 ⇒ 追加到 error，让报告里看得见（而不是静默吞掉）。
+            error = Some(format!("剪贴板恢复失败: {e}"));
         }
     }
 
@@ -212,7 +261,8 @@ pub fn run_probe(
         write_back_attempted: write_back,
         write_back_ok,
         roundtrip_ok,
-        error: None,
+        restore_ok,
+        error,
         unverified: unverified.to_vec(),
     }
 }

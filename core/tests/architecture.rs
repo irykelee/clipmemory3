@@ -50,17 +50,20 @@ fn core_has_no_dependencies() {
 fn platform_layers_do_not_redefine_core_types() {
     //! 「core 是唯一事实源」必须机器可判，否则「三平台同构」只是口头约定。
     //!
-    //! 判据：`platform/*/src/*.rs` 里不得出现 `pub struct Capture` / `pub enum ContentKind`
-    //! / `pub struct PortError` / `pub struct ProbeReport` / `pub trait ClipboardPort` 的**定义**
-    //! （`use core::…` 的导入不算定义）。
+    //! 判据：`platform/*/src/*.rs` 里不得出现 `Capture` / `ContentKind` / `PortError`
+    //! / `ProbeReport` / `ClipboardPort` 的**定义**（`use core::…` 的导入不算定义）。
+    //!
+    //! ⚠️ 可见性**不限 `pub`**：私有 `struct Capture` 同样是在重定义 core 的类型
+    //! （会让 core 与 platform 各有一份互不相干的同名类型）。
+    //! ⇒ 匹配 `struct` / `enum` / `trait` 关键字 + 类型名，**不要求** `pub` 前缀。
 
     let root = repo_root();
     let forbidden = [
-        "pub struct Capture",
-        "pub enum ContentKind",
-        "pub struct PortError",
-        "pub struct ProbeReport",
-        "pub trait ClipboardPort",
+        "struct Capture",
+        "enum ContentKind",
+        "struct PortError",
+        "struct ProbeReport",
+        "trait ClipboardPort",
     ];
 
     let mut violations: Vec<String> = Vec::new();

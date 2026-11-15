@@ -53,8 +53,12 @@ impl std::error::Error for PortError {}
 ///
 /// 三个平台适配器实现同一组方法 ⇒ 阶段 0 的同链路验证才有意义。
 ///
-/// ⚠️ **本 trait 是「三平台同构」的机器判据**：任何平台新增/改名方法，三个适配器
-/// 必须同时改，否则编译不过。这比「记得三边保持一致」可靠。
+/// ⚠️ **本 trait 是「三平台同构」的机器判据**：任何平台新增/改名方法，
+/// **实现方**必须同时改，否则编译不过。
+/// ⚠️ **当前实现方只有 `platform-common` 的 `ArboardClipboard` 一个**
+/// （三平台 crate 目前共用它，阶段 1 引入平台特有能力后会各自实现）——
+/// 所以现阶段这条 trait 约束的是「**共用适配层**」，**不是**「三个平台各写一份」。
+/// 措辞上不要把它说成「三个适配器各自实现」。
 pub trait ClipboardPort {
     /// 读取当前剪贴板。
     fn capture(&mut self) -> Result<Capture, PortError>;
@@ -93,6 +97,11 @@ pub struct ProbeReport {
     pub write_back_attempted: bool,
     pub write_back_ok: Option<bool>,
     pub roundtrip_ok: Option<bool>,
+    /// 探针跑完后**是否成功把用户原本的剪贴板内容恢复回去**。
+    ///
+    /// ⚠️ 这是隐私产品的硬指标：探针会短暂改动剪贴板，若恢复失败 ⇒
+    /// **用户内容被吃掉**，必须一眼可见。
+    pub restore_ok: Option<bool>,
     pub error: Option<String>,
     pub unverified: Vec<&'static str>,
 }
@@ -129,6 +138,10 @@ impl ProbeReport {
         s.push_str(&format!(
             "  \"roundtrip_ok\": {},\n",
             opt_bool(self.roundtrip_ok)
+        ));
+        s.push_str(&format!(
+            "  \"restore_ok\": {},\n",
+            opt_bool(self.restore_ok)
         ));
         s.push_str(&format!(
             "  \"error\": {},\n",
@@ -193,6 +206,7 @@ mod tests {
             write_back_attempted: false,
             write_back_ok: None,
             roundtrip_ok: None,
+            restore_ok: None,
             error: None,
             unverified: vec!["热键"],
         };

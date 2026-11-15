@@ -90,11 +90,15 @@ jobs:
       - name: 确认 Wayland 后端真的被编入（防止静默忽略导致假绿）
         run: |
           set -o pipefail
+          # ⚠️ `grep -c` 在**零匹配**时退出码为 1 ⇒ 若直接放进 $(...)，
+          # GitHub 默认的 `bash -e`（errexit）会在赋值这一步就终止脚本
+          # ⇒ 下面的 `::error::` 诊断**永远打不出来**。
+          # ⇒ 必须用 `|| true` 兜住退出码，让计数为 0 时也能走到显式报错分支。
           count=$(cargo tree -p platform-common -e features --target x86_64-unknown-linux-gnu \
-                    --features platform-common/wayland-data-control | grep -c 'wl-clipboard')
-          echo "wl-clipboard 依赖计数 = ${count}"
-          if [ "$count" -lt 1 ]; then
-            echo "::error::Wayland 后端未被编入依赖树 —— feature 被静默忽略，本 job 是假绿"
+                    --features platform-common/wayland-data-control | grep -c 'wl-clipboard' || true)
+          echo "wl-clipboard dependency count = ${count}"
+          if [ "${count}" -lt 1 ]; then
+            echo "::error::Wayland backend was not pulled into the dependency tree -- the feature was silently ignored, so this job would be a false green"
             exit 1
           fi
 
@@ -148,6 +152,24 @@ jobs:
               sys.exit("probe output contains suspected content fields: %s" % (forbidden,))
           for k in ("text_len", "image_len"):
               assert isinstance(d.get(k), int), "%s must be an integer length" % k
+
+          # Capability assertions.
+          # Without these, a regression in capture or write-back would NOT fail CI:
+          # the probe JSON was uploaded as an artifact and nobody asserted anything.
+          # => The gate must fail when the capability this project claims is absent.
+          assert d.get("clipboard_readable") is True, \
+              "clipboard_readable must be true (clipboard not readable on this runner)"
+          assert d.get("write_back_attempted") is True, \
+              "write_back_attempted must be true (probe ran without write-back?)"
+          assert d.get("write_back_ok") is True, \
+              "write_back_ok must be true (write-back capability failed)"
+          assert d.get("roundtrip_ok") is True, \
+              "roundtrip_ok must be true (write-then-read did not match)"
+          # restore_ok: the probe must put the runner's clipboard back.
+          assert d.get("restore_ok") is True, \
+              "restore_ok must be true (probe failed to restore the original clipboard)"
+          assert d.get("error") is None, \
+              "probe reported an error: %r" % (d.get("error"),)
           print("probe output validated:", sorted(d.keys()))
           PY
       - uses: actions/upload-artifact@v4
