@@ -134,17 +134,21 @@ jobs:
       - name: 校验探针输出是合法 JSON 且未泄露内容
         shell: bash
         run: |
+          # ⚠️ Windows runner 的 Python 默认 stdout 编码是 **cp1252**（不是 UTF-8），
+          # 脚本里任何非 ASCII 输出都会抛 UnicodeEncodeError ⇒ job 假红。
+          # ⇒ ① 强制 UTF-8 输出；② 脚本内所有消息一律用 ASCII。
+          export PYTHONIOENCODING=utf-8
           python3 - <<'PY'
           import json, sys
           with open("stage0-probe.json", encoding="utf-8") as f:
               d = json.load(f)
-          # ⚠️ 隐私硬约束：输出只允许元数据与长度，出现内容字段即失败。
+          # Privacy constraint: metadata and lengths only; content fields are a hard failure.
           forbidden = [k for k in d if k in ("content", "text", "value", "payload", "data")]
           if forbidden:
-              sys.exit(f"探针输出包含疑似内容字段：{forbidden}")
+              sys.exit("probe output contains suspected content fields: %s" % (forbidden,))
           for k in ("text_len", "image_len"):
-              assert isinstance(d.get(k), int), f"{k} 必须是整数长度"
-          print("探针输出校验通过：", sorted(d.keys()))
+              assert isinstance(d.get(k), int), "%s must be an integer length" % k
+          print("probe output validated:", sorted(d.keys()))
           PY
       - uses: actions/upload-artifact@v4
         with:
