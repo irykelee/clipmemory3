@@ -94,6 +94,8 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   在真实 Wayland 桌面实测完成前，不得对外宣称「3.0 支持 Linux Wayland」。
 - **G0-1 未完成**：macOS 现有 10 项冒烟（热键、焦点、菜单栏、更新、权限、IME、辅助功能、
   锁屏唤醒、多显示器、深色模式）尚未逐项留截图/日志。
+  逐项清单、判定标准与证据落盘位置见
+  [`stage0-macos-smoke-checklist.md`](docs/design/stage0-macos-smoke-checklist.md)。
 - **G0-2 部分完成**：三平台**文本**捕获与写回往返已由 CI 实测通过（见支持矩阵 §2.1）；
   但 CI runner 剪贴板为空 ⇒ **图片路径未真正跑到**，且「原始表示差异清单」尚未产出。
 - **G0-3 / G0-4 未完成**：三平台热键 / 焦点恢复 / 回贴，以及 Keychain / DPAPI / Secret Service
