@@ -43,7 +43,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   msrv:
-    name: MSRV (rust ${{ env.MSRV_TOOLCHAIN }})
+    # ⚠️ job 级 `name:` 里**不能用** `${{ env.* }}` —— GitHub 的 `env` 上下文
+    # 在 job 的 `name` / `runs-on` 位置不可用（可用的是 github/needs/strategy/matrix/inputs/vars）。
+    # 写错会导致**整个 workflow 文件级校验失败**，所有 job 一秒内红掉（run 显示 0s）。
+    # ⇒ 这里直接写字面量；真正的版本以本文件的 env 段为准（两处已核对一致）。
+    name: MSRV (rust 1.85)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,12 +56,15 @@ jobs:
           rustup toolchain install "${MSRV_TOOLCHAIN}" --profile minimal
           rustup override set "${MSRV_TOOLCHAIN}"
           rustc --version
-      # ⚠️ 用显式 `+${MSRV_TOOLCHAIN}`，而不是依赖「override 优先于 rust-toolchain.toml」
+      # ⚠️ 用显式 `+1.85`，而不是依赖「override 优先于 rust-toolchain.toml」
       # 这一优先级语义 —— 后者在 rustup 版本间可能变化，显式参数没有这个歧义。
+      # ⚠️ 版本写**字面量**而非 `${MSRV_TOOLCHAIN}` 变量：`cargo +${VAR}` 的
+      # `+toolchain` 位置不接受 shell 展开（shellcheck SC2086），且 cargo 的
+      # `+toolchain` 参数**必须**是紧邻的字面量形式。
       - name: 在 MSRV 上编译
-        run: cargo +${MSRV_TOOLCHAIN} build --workspace --locked
+        run: cargo +1.85 build --workspace --locked
       - name: 在 MSRV 上测试
-        run: cargo +${MSRV_TOOLCHAIN} test --workspace --locked
+        run: cargo +1.85 test --workspace --locked
 
   wayland-feature-check:
     name: Wayland feature 可编译性
