@@ -1,0 +1,146 @@
+name: stage0
+
+# 阶段 0 能力验证的 CI（G0-2 / G0-3 / G0-5 / G0-6 的可复现部分）。
+#
+# 边界（重要，别把 CI 绿读成「平台支持」）：
+#   · CI 只能跑**无头/自动化环境**里的能力：编译、单元测试、剪贴板捕获与写回往返。
+#   · **Wayland 不在 CI 覆盖范围** ⇒ G0-5 要求「X11 与至少一种主流 Wayland 桌面
+#     分别形成支持矩阵，不以相互结果替代」⇒ Wayland 必须在真实 Wayland 桌面另行验证。
+#     ⚠️ 原因（已实测 arboard 3.7.0 源码）：Linux 后端默认**只编译 X11**；
+#     Wayland 需显式启用 `wayland-data-control` feature，且初始化失败时
+#     **静默回退到 X11** ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。
+#   · 焦点恢复、自动回贴（模拟按键）、生物识别 ACL、桌面集成**无法在 CI 验证**。
+# ⇒ CI 结果只覆盖「已验证」列，「未验证」列由真实桌面实测补齐。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # ⚠️ 与 rust-toolchain.toml 保持一致（总纲 §4.2 规则 7：锁定版本，不以「最新」替代适配性验证）。
+  # MSRV job 用显式 `cargo +1.85` 覆盖，不依赖 rustup override 的优先级语义。
+  RUST_TOOLCHAIN: "1.100.0"
+  MSRV_TOOLCHAIN: "1.85"
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链（rust-toolchain.toml）
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rustfmt --component clippy
+          rustup override set "${RUST_TOOLCHAIN}"
+          rustc --version
+          cargo --version
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  msrv:
+    name: MSRV (rust ${{ env.MSRV_TOOLCHAIN }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 MSRV 工具链
+        run: |
+          rustup toolchain install "${MSRV_TOOLCHAIN}" --profile minimal
+          rustup override set "${MSRV_TOOLCHAIN}"
+          rustc --version
+      # ⚠️ 用显式 `+${MSRV_TOOLCHAIN}`，而不是依赖「override 优先于 rust-toolchain.toml」
+      # 这一优先级语义 —— 后者在 rustup 版本间可能变化，显式参数没有这个歧义。
+      - name: 在 MSRV 上编译
+        run: cargo +${MSRV_TOOLCHAIN} build --workspace --locked
+      - name: 在 MSRV 上测试
+        run: cargo +${MSRV_TOOLCHAIN} test --workspace --locked
+
+  wayland-feature-check:
+    name: Wayland feature 可编译性
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup override set "${RUST_TOOLCHAIN}"
+      # ⚠️ 本 job **只验证 Wayland 后端能编译**，不验证它在真实 Wayland 桌面上可用。
+      # ⇒ 「编译通过」不得读作「G0-5 的 Wayland 部分通过」—— 那必须在真实桌面另行验证。
+      #
+      # ⚠️ feature 语法：必须用 `platform-common/wayland-data-control`（本仓 crate 名），
+      # **不能**用 `arboard/wayland-data-control` —— 后者在 workspace 根执行时 cargo 会
+      # 对未知的包名**静默忽略**（命令返回成功，但 arboard 仍只有 default feature）
+      # ⇒ **假绿**。已实测复现：改用正确语法后，Linux target 的依赖树里
+      # `wl-clipboard-rs` 出现（计数 2）；未启用时为 0。
+      - name: 启用 wayland-data-control 后编译
+        run: cargo build --workspace --features platform-common/wayland-data-control --locked
+      - name: 启用 wayland-data-control 后测试
+        run: cargo test --workspace --features platform-common/wayland-data-control --locked
+      - name: 确认 Wayland 后端真的被编入（防止静默忽略导致假绿）
+        run: |
+          set -o pipefail
+          count=$(cargo tree -p platform-common -e features --target x86_64-unknown-linux-gnu \
+                    --features platform-common/wayland-data-control | grep -c 'wl-clipboard')
+          echo "wl-clipboard 依赖计数 = ${count}"
+          if [ "$count" -lt 1 ]; then
+            echo "::error::Wayland 后端未被编入依赖树 —— feature 被静默忽略，本 job 是假绿"
+            exit 1
+          fi
+
+  probe:
+    name: probe / ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, label: macOS }
+          - { os: windows-latest, label: Windows }
+          - { os: ubuntu-latest, label: Linux-X11 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup override set "${RUST_TOOLCHAIN}"
+          rustc --version
+      - name: Linux 需要 X11（Wayland 不在 CI 覆盖范围）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+      - name: 单元测试
+        run: cargo test --workspace --locked
+      - name: 运行能力探针（捕获 + 哨兵写回往返）
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a cargo run --release --bin stage0-probe -- --write-back | tee stage0-probe.json
+          else
+            cargo run --release --bin stage0-probe -- --write-back | tee stage0-probe.json
+          fi
+      - name: 校验探针输出是合法 JSON 且未泄露内容
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          with open("stage0-probe.json", encoding="utf-8") as f:
+              d = json.load(f)
+          # ⚠️ 隐私硬约束：输出只允许元数据与长度，出现内容字段即失败。
+          forbidden = [k for k in d if k in ("content", "text", "value", "payload", "data")]
+          if forbidden:
+              sys.exit(f"探针输出包含疑似内容字段：{forbidden}")
+          for k in ("text_len", "image_len"):
+              assert isinstance(d.get(k), int), f"{k} 必须是整数长度"
+          print("探针输出校验通过：", sorted(d.keys()))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage0-probe-${{ matrix.label }}
+          path: stage0-probe.json
+          if-no-files-found: error

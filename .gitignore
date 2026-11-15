@@ -9,3 +9,13 @@ vibe_images/
 *.tmp
 *.swp
 *~
+
+# Rust 构建产物（阶段 0 起引入 cargo workspace）
+#
+# ⚠️ 必须显式忽略：`git status` 默认会把 target/ 下上千个产物列为未跟踪文件，
+# 一旦 `git add -A` 就会全部入库。二进制 + 依赖源码会迅速把仓库撑到不可用大小。
+target/
+**/*.rs.bk
+
+# 阶段 0 探针在 CI 产出的本地 JSON（矩阵结果以 CI artifact 为准，不入库）
+stage0-probe.json

@@ -1,0 +1,6 @@
+# 工具链钉死：总纲 §4.2 规则 7「不以『最新』替代适配性验证」⇒ 精确版本 + 组件声明。
+# CI 的 msrv job 用 workflow 里显式指定的 1.85 覆盖此文件。
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

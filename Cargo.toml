@@ -1,0 +1,42 @@
+# ClipMemory 3.0 —— 跨平台核心 workspace（阶段 0 骨架）
+#
+# 总纲 §4.1 的目录目标映射：
+#   core/          领域模型 + 平台无关 port trait（禁止依赖任何 OS API）
+#   platform/*/    三个平台适配器（各自只在对应 OS 上编译）
+#   tools/*        阶段 0 探针（能力验证 + 性能基线采集）
+#
+# 规则（总纲 §4.2）：
+#   1. core 不 import 任何 UI 工具包，也不直接调用 Keychain / DPAPI / Secret Service / 系统剪贴板
+#      ⇒ 由 core/tests/architecture.rs 的机器守卫强制，不靠人记
+[workspace]
+resolver = "3"
+members = [
+    "core",
+    # platform/common 是三平台共享的剪贴板层（arboard 封装）。
+    # 显式列出（而不是只靠 path 依赖被隐式纳入）⇒ 成员关系一眼可见。
+    "platform/common",
+    "platform/macos",
+    "platform/windows",
+    "platform/linux",
+    "tools/stage0-probe",
+]
+
+[workspace.package]
+edition = "2024"
+# MSRV = edition 2024 的最低要求（Rust 1.85）。
+# ⚠️ CI 的 msrv job 必须真的在 1.85 上编译（rust-toolchain.toml 钉的是 1.100.0，
+#    两者靠 `rustup override` 区分 ⇒ 见 .github/workflows/stage0.yml 的注释）。
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# ⚠️ 版本口径：这里写的是**实际验证过的**版本（arboard 3.7.0，MSRV 1.71），
+# 不是随手写的「最新」。精确版本由 Cargo.lock 钉死。
+arboard = "3.7"
+core = { path = "core" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipMemory 3.0 · 视觉方向并排样稿（G1-6 / G1-7）</title>
+<style>
+  :root {
+    --ink: #1c211e;
+    --ink-2: #4a524b;
+    --ink-3: #7a837b;
+    --paper: #f7f8f5;
+    --surface: #ffffff;
+    --line: #d9ded7;
+    --signal: #e85d36;
+    --blue: #007aff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 32px 72px;
+    background: var(--paper); color: var(--ink);
+    font-family: var(--sans); font-size: 14px; line-height: 1.7;
+  }
+  .wrap { max-width: 1480px; margin: 0 auto; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 28px; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
+  .sub { color: var(--ink-3); font-size: 13px; }
+  .sub code { font-family: var(--mono); font-size: 12px; background: #eceee9; padding: 1px 5px; border-radius: 3px; }
+  .warn {
+    margin: 18px 0 30px; padding: 12px 14px; border-left: 3px solid var(--signal);
+    background: #fff6f2; color: var(--ink-2); font-size: 13px; border-radius: 0 4px 4px 0;
+  }
+  .warn strong { color: var(--ink); }
+  .pair { margin-bottom: 42px; }
+  .pair-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .pair-title { font-size: 15px; font-weight: 600; }
+  .pair-note { font-size: 12px; color: var(--ink-3); font-family: var(--mono); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; background: #eceee9; }
+  figcaption {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--ink-2);
+  }
+  .tag { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 3px; }
+  .tag.a { background: #fdeee9; color: var(--signal); }
+  .tag.b { background: #e8f1ff; color: var(--blue); }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 13px; }
+  th { background: #f0f2ee; font-weight: 600; font-size: 12px; color: var(--ink-2); }
+  tr:last-child td { border-bottom: none; }
+  td.dim { color: var(--ink-3); }
+  h2 { font-size: 17px; margin: 40px 0 12px; }
+  .decision {
+    margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line);
+    border-left: 3px solid var(--blue); background: var(--surface); border-radius: 0 6px 6px 0;
+  }
+  .decision strong { color: var(--blue); }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>ClipMemory 3.0 · 视觉方向并排样稿</h1>
+  <div class="sub">
+    门 <code>G1-6</code>（并排样稿完成确认）· <code>G1-7</code>（唯一视觉方向定稿）·
+    事实源 <code>docs/design/v3.0-reset-plan.md</code> · 契约 <code>docs/design/ui-lock-contract.md</code>
+  </div>
+</header>
+
+<div class="warn">
+  <strong>读这张样稿前先知道三件事：</strong>
+  ① 下面的截图取自 2026-11-13 的既有预览图，<strong>是应用锁语义修正（2026-11-15）之前</strong>的状态 ⇒ 锁定态一律需在 G1-6 重拍；
+  ② 本页引用的预览图尺寸不统一（1440×1016…1106、390×854…951）⇒ 当前<strong>没有可用的像素基线</strong>，G1-2 的视觉回归基线尚未建立；
+  ③ 原型声称的「37 / 43 项浏览器检查」没有脚本与结果落盘 ⇒ 本页只作<strong>视觉与信息架构</strong>对比，不作行为正确性证据。
+</div>
+
+<div class="pair">
+  <div class="pair-head">
+    <span class="pair-title">① QuickBar · 浅色</span>
+    <span class="pair-note">最高频入口 —— 唤起 → 搜索 → 键盘选择 → 回贴</span>
+  </div>
+  <div class="grid">
+    <figure>
+      <img src="../v3-slot-preview/01-memory-strip-light.png" alt="Local Slot QuickBar 浅色：底部横向记忆带">
+      <figcaption><span><span class="tag a">A</span> Local Slot · 底部横向记忆带</span><span>← → 选择 / 主动作唯一</span></figcaption>
+    </figure>
+    <figure>
+      <img src="../v3-native-preview/01-quickbar-light.png" alt="Continuum QuickBar 浅色：悬浮召回面板">
+      <figcaption><span><span class="tag b">B</span> Continuum · 悬浮召回面板</span><span>系统蓝强调 / 玻璃控制层</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="pair">
+  <div class="pair-head">
+    <span class="pair-title">② 主窗口 · 深色</span>
+    <span class="pair-note">管理入口 —— 历史、标签、收藏板、回收站、备份</span>
+  </div>
+  <div class="grid">
+    <figure>
+      <img src="../v3-slot-preview/02-contact-sheet-dark.png" alt="Local Slot 主窗口深色：接触表">
+      <figcaption><span><span class="tag a">A</span> Local Slot · 接触表（无侧栏）</span><span>纸面墨线 / 横向时间尺</span></figcaption>
+    </figure>
+    <figure>
+      <img src="../v3-native-preview/02-main-window-dark.png" alt="Continuum 主窗口深色：侧栏 + 列表 + 检查器">
+      <figcaption><span><span class="tag b">B</span> Continuum · 侧栏 + 列表 + 检查器</span><span>三区域结构 / 分组表单</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="pair">
+  <div class="pair-head">
+    <span class="pair-title">③ 设计系统 · 图标与令牌</span>
+    <span class="pair-note">落地成本与跨平台一致性的根源</span>
+  </div>
+  <div class="grid">
+    <figure>
+      <img src="../v3-slot-preview/03-local-slot-system.png" alt="Local Slot 设计系统">
+      <figcaption><span><span class="tag a">A</span> Local Slot · 纸面 / 墨线 / 信号橙</span><span>无渐变、无玻璃</span></figcaption>
+    </figure>
+    <figure>
+      <img src="../v3-native-preview/03-icon-system-light.png" alt="Continuum 图标系统">
+      <figcaption><span><span class="tag b">B</span> Continuum · 分层半透明图标</span><span>依赖系统材质与遮罩</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<div class="pair">
+  <div class="pair-head">
+    <span class="pair-title">④ 窄屏 / 移动</span>
+    <span class="pair-note">三平台都要面对的约束（手机端不在 3.0 范围，但窄窗口必须可用）</span>
+  </div>
+  <div class="grid">
+    <figure>
+      <img src="../v3-slot-preview/04-mobile-memory-strip.png" alt="Local Slot 窄屏记忆带">
+      <figcaption><span><span class="tag a">A</span> Local Slot · 窄屏记忆带</span><span>内部横向滚动</span></figcaption>
+    </figure>
+    <figure>
+      <img src="../v3-native-preview/04-quickbar-mobile.png" alt="Continuum 窄屏 QuickBar">
+      <figcaption><span><span class="tag b">B</span> Continuum · 窄屏召回面板</span><span>检查器收起</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<h2>逐维度对照</h2>
+<table>
+  <thead>
+    <tr><th style="width:16%">维度</th><th style="width:28%">A · Local Slot</th><th style="width:28%">B · Continuum</th><th style="width:28%">对 3.0 的含义</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>跨平台一致性</td><td>中性纸面语言，三平台同形</td><td>以 macOS 27 设计语言为基准，另两平台需等价材质实测</td><td class="dim">总纲 §8.2：<strong>不把玻璃效果当跨平台设计系统</strong> ⇒ A 更贴</td></tr>
+    <tr><td>字体依赖</td><td>系统 UI 字体 + 等宽</td><td><code>SF Pro Text</code> / <code>SF Mono</code>（Linux 不可得）</td><td class="dim">B 在 Linux 必然替换字体 ⇒ 需额外字体基线</td></tr>
+    <tr><td>渲染成本</td><td>无渐变、无模糊</td><td><code>backdrop-filter: blur(28px)</code> 等</td><td class="dim">B 的常驻内存与帧时间须实测（G1-3）</td></tr>
+    <tr><td>主窗口结构</td><td>无侧栏 · 接触表 · 横向时间尺</td><td>侧栏 + 列表/画廊 + 检查器</td><td class="dim">总纲 §8.1 要求主窗口管标签/收藏板/回收站/备份 ⇒ B 的结构更贴当前能力清单</td></tr>
+    <tr><td>键盘契约</td><td>← → / ↑ ↓ 选择，Enter 回贴</td><td>← → 选择，Enter 回贴</td><td class="dim">两套都成立，但<strong>必须收敛成一套</strong>（G1-6）</td></tr>
+    <tr><td>Esc 语义</td><td>关动作面板 → 清搜索 → 关预览</td><td>关弹层 + 恢复列表与选中项</td><td class="dim">三套各不相同 ⇒ 需写进设计令牌</td></tr>
+    <tr><td>令牌</td><td>纸/墨/线/信号橙（10 个角色）</td><td>标签/内容/行/玻璃/填充/强调/品牌（8 个角色）</td><td class="dim">A/B 令牌<strong>完全不同</strong> ⇒ 共享 design-tokens 必须重新抽</td></tr>
+    <tr><td>信息密度</td><td>低，渐进展开</td><td>中，可收起检查器</td><td class="dim">A 更贴「快速取回」，B 更贴「历史管理」</td></tr>
+    <tr><td>实现成本</td><td>低（纯色与线）</td><td>高（材质等价物逐平台）</td><td class="dim">阶段 1 已要同时比 Tauri 2 与 Slint ⇒ 再叠一层材质差异会放大风险</td></tr>
+    <tr><td>锁定态</td><td colspan="3" class="dim">两套旧预览<strong>都是错的</strong>（只遮蔽敏感条目、计数照常显示）⇒ 已按 <code>ui-lock-contract.md</code> 修正，<strong>G1-6 必须重拍锁定态</strong></td></tr>
+  </tbody>
+</table>
+
+<h2>建议</h2>
+<div class="decision">
+  <strong>建议：以 Local Slot 作为跨平台共同语言，并吸收 Continuum 的「控制层 / 内容层分离」结构。</strong>
+  <div class="sub" style="margin-top:8px">
+    理由：① 总纲 §8.2 已写明「视觉方向以内容优先、低干扰、可持续使用为准，<strong>不把玻璃效果当跨平台设计系统</strong>」，
+    这正是 A 的语言；② B 的材质依赖在三平台要各写一份等价物，而阶段 1 还要同时比 Tauri 2 与 Slint —— 变量叠加会让 G1-3 的性能预算失去可比性；
+    ③ B 真正有价值的是<strong>信息架构</strong>（侧栏 + 检查器 + 分组表单），它比 A 更贴总纲 §8.1 对主窗口「标签、收藏板、回收站、备份」的能力清单。
+    ⇒ <strong>取 A 的视觉语言 + B 的信息架构</strong>，而不是二选一。
+  </div>
+</div>
+
+<footer>
+  样稿生成：2026-11-15 · 素材：docs/design/v3-slot-preview/ 与 docs/design/v3-native-preview/（2026-11-13 既有预览）·
+  本页为离线单文件，无 CDN、无远程资源
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,24 @@
+[package]
+name = "platform-common"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arboard = { workspace = true }
+core = { workspace = true }
+
+[features]
+# ⚠️ **feature 转发**：CI 需要单独编译 Wayland 后端（arboard 的
+# `wayland-data-control` 在 Linux 上默认**不启用**，且初始化失败会静默回退 X11
+# ⇒ G0-5 要求 Wayland 单独验证，不能拿 X11 结果顶替）。
+#
+# ⚠️ 为什么需要显式转发：`cargo build --features arboard/wayland-data-control`
+# 这种「依赖名/feature 名」语法**只在被指定的包里生效**；在 workspace 根执行时，
+# cargo 会对**未知的包名静默忽略** ⇒ 依赖树里 arboard 仍只有 `default` feature，
+# 命令却返回成功 ⇒ **假绿**。实测已复现。
+#
+# ⇒ 这里显式声明，让 workspace 根的 `--features wayland-data-control` 真的生效。
+wayland-data-control = ["arboard/wayland-data-control"]

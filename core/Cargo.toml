@@ -1,0 +1,11 @@
+[package]
+name = "core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⛔ 故意为空：core 不得依赖任何 OS / UI / 剪贴板 crate。
+# 机器守卫见 core/tests/architecture.rs —— 它会解析本文件并断言无依赖。
+[dependencies]
