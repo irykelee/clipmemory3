@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">ClipMemory Local Slot</title>
+  <desc id="desc">一段橙色内容进入开放的本地槽位</desc>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#202522"/>
+  <path d="M46 16H18v32h28V34" fill="none" stroke="#f4f6f2" stroke-width="3.6"/>
+  <rect x="35" y="24" width="20" height="16" fill="#e85d36"/>
+</svg>

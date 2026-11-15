@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">ClipMemory Continuum</title>
+  <desc id="desc">分层内容片构成开放的本地槽位，暖色内容块进入其中</desc>
+  <rect x="3" y="3" width="90" height="90" rx="23" fill="#287cef"/>
+  <rect x="22" y="18" width="53" height="60" rx="15" fill="#a9d9ff" opacity=".66" transform="rotate(-7 48 48)"/>
+  <rect x="19" y="19" width="55" height="58" rx="15" fill="#f5f9ff" opacity=".88"/>
+  <path d="M60 31H35v34h25V53h-8V41h8z" fill="#287cef" opacity=".82"/>
+  <rect x="50" y="41" width="28" height="18" rx="5" fill="#ff7256"/>
+  <path d="M25 24h38" stroke="#fff" stroke-opacity=".52" stroke-width="2" stroke-linecap="round"/>
+</svg>

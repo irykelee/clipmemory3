@@ -1,0 +1,72 @@
+{
+  "skill": "bench",
+  "generated_at": "2026-11-13T03:26:36Z",
+  "project_name": "ClipMemory 3.0",
+  "scope": {
+    "goal": "全面对标",
+    "dimensions": ["information-architecture", "interaction-patterns", "visual-language"],
+    "time_budget": "标准"
+  },
+  "competitors": [
+    {"name": "Paste", "tier": "direct", "url": "https://pasteapp.io/", "rationale": "学习内容直接呈现、横向内容架与拖放粘贴。"},
+    {"name": "Maccy", "tier": "direct", "url": "https://maccy.app/", "rationale": "学习轻量原生结构、短键盘路径与渐进披露。"},
+    {"name": "Raycast", "tier": "indirect", "url": "https://manual.raycast.com/clipboard-history", "rationale": "学习命令优先、动作面板与唯一主任务。"}
+  ],
+  "feature_matrix": [
+    {"task": "唤起并粘贴", "support": [
+      {"competitor": "Paste", "level": "full", "steps": 2, "ux_quality": 5, "unique_approach": "内容架双击、Return 或拖放"},
+      {"competitor": "Maccy", "level": "full", "steps": 2, "ux_quality": 5, "unique_approach": "搜索后 Enter 或快捷键"},
+      {"competitor": "Raycast", "level": "full", "steps": 2, "ux_quality": 5, "unique_approach": "命令直达并粘贴"}
+    ]},
+    {"task": "查看完整内容", "support": [
+      {"competitor": "Paste", "level": "full", "steps": 1, "ux_quality": 4, "unique_approach": "内容卡直接呈现并就地编辑"},
+      {"competitor": "Maccy", "level": "full", "steps": 1, "ux_quality": 4, "unique_approach": "按需预览"},
+      {"competitor": "Raycast", "level": "full", "steps": 1, "ux_quality": 4, "unique_approach": "快捷键切换预览"}
+    ]}
+  ],
+  "interaction_patterns": [
+    {"pattern_name": "内容即界面", "competitor": "Paste", "description": "文本、代码、链接与图片直接成为可操作对象，而非统一摘要行。", "screenshot_ref": "ref-1", "borrow_or_avoid": "borrow"},
+    {"pattern_name": "搜索内筛选", "competitor": "Paste", "description": "筛选条件作为可删除令牌留在搜索上下文。", "screenshot_ref": "ref-2", "borrow_or_avoid": "borrow"},
+    {"pattern_name": "短路径与按需预览", "competitor": "Maccy", "description": "单一浮层完成搜索选择，详情只在请求时出现。", "screenshot_ref": "ref-3", "borrow_or_avoid": "borrow"},
+    {"pattern_name": "动作面板", "competitor": "Raycast", "description": "Enter 只做粘贴，次操作进入可搜索动作面板。", "screenshot_ref": "ref-4", "borrow_or_avoid": "borrow"}
+  ],
+  "visual_language": {
+    "competitor": "Paste / Maccy / Raycast",
+    "typography": "系统无衬线承担控件；内容保留等宽、富文本与原始格式。",
+    "color_system": "内容提供主要色彩，界面强调色只标记选择和状态。",
+    "spacing_rhythm": "Maccy 高密度，Raycast 中等密度，Paste 以内容尺寸决定节奏。",
+    "illustration_style": "不使用装饰插画，真实内容承担视觉。",
+    "tone": "瞬时工具而非数据仪表盘。"
+  },
+  "castle_vs_shack": {
+    "durable_advantages": ["Paste 的跨端生态与精致内容渲染", "Maccy 的原生 macOS 深度与开源积累", "Raycast 的启动器生态与键盘用户习惯"],
+    "mimicable_advantages": ["横向内容架", "搜索筛选令牌", "按需预览", "可搜索动作面板", "钉项与历史同层"]
+  },
+  "visual_strategy_decision": {
+    "choice": "diverge",
+    "rationale": "行业已经分别占据玻璃内容卡、原生菜单与暗色启动器，ClipMemory 应拥有本地取样槽与接触印样的独立语言。",
+    "reference_landscape": ["Paste：磨砂内容架", "Maccy：原生菜单", "Raycast：暗色命令浮层", "二代 ClipMemory：侧栏列表与常驻详情", "常见 AI 工作台：渐变、圆角卡片与营销式首页"]
+  },
+  "annotated_references": [
+    {"id": "ref-1", "competitor": "Paste", "screen_or_url": "docs/design/v3-research/paste-content-shelf.png", "annotation": "看内容卡如何直接承载文本、代码、图像与来源，而非先进入详情页。", "category": "strength"},
+    {"id": "ref-2", "competitor": "Paste", "screen_or_url": "docs/design/v3-research/paste-search-tokens.png", "annotation": "看 Link、Mail 筛选如何与搜索词共存并可删除。", "category": "pattern"},
+    {"id": "ref-3", "competitor": "Maccy", "screen_or_url": "docs/design/v3-research/maccy-instructions.png", "annotation": "看单浮层、搜索、历史行与底部出口如何形成短路径。", "category": "strength"},
+    {"id": "ref-4", "competitor": "Raycast", "screen_or_url": "docs/design/v3-research/raycast-clipboard-history.png", "annotation": "看唯一主操作、Pinned/Recent 分组和按需元数据。", "category": "pattern"}
+  ],
+  "takeaways": [
+    {"id": "takeaway-1", "action": "borrow", "description": "QuickBar 改为横向记忆带，让内容直接成为选择对象。", "copy_check": {"why_it_works": "减少摘要到详情的跳转，利用内容识别速度。", "context_match": "partial", "side_effects": "图片渲染成本增加；紧凑文本模式必须保留。"}, "source_competitor": "Paste", "target_design_area": "QuickBar"},
+    {"id": "takeaway-2", "action": "borrow", "description": "筛选作为搜索框内的可删除令牌。", "copy_check": {"why_it_works": "筛选状态可见且不破坏搜索上下文。", "context_match": "yes", "side_effects": "窄屏需要折叠为单个筛选按钮。"}, "source_competitor": "Paste", "target_design_area": "QuickBar / 主窗口"},
+    {"id": "takeaway-3", "action": "borrow", "description": "详情与元数据按需就地展开。", "copy_check": {"why_it_works": "高频检索不被低频信息占据空间。", "context_match": "yes", "side_effects": "需要明确展开状态与焦点管理。"}, "source_competitor": "Maccy / Raycast", "target_design_area": "全部内容界面"},
+    {"id": "takeaway-4", "action": "borrow", "description": "Enter 只粘贴，次操作进入可搜索动作面板。", "copy_check": {"why_it_works": "减少行内按钮和误操作。", "context_match": "yes", "side_effects": "必须提供鼠标入口和可见快捷键帮助。"}, "source_competitor": "Raycast", "target_design_area": "QuickBar / 主窗口"},
+    {"id": "takeaway-5", "action": "avoid", "description": "不复制磨砂卡片、暗色启动器或原生菜单皮肤。", "copy_check": {"why_it_works": "这些外观依赖各自品牌与平台。", "context_match": "no", "side_effects": "照搬会失去 ClipMemory 的识别度。"}, "source_competitor": "三者", "target_design_area": "视觉系统"},
+    {"id": "takeaway-6", "action": "avoid", "description": "不引入联网链接预览、云同步或通用 AI 动作。", "copy_check": {"why_it_works": "竞品生态需要这些能力，但会扩大本地隐私产品的暴露面。", "context_match": "no", "side_effects": "增加网络、权限与范围复杂度。"}, "source_competitor": "Paste / Raycast", "target_design_area": "产品边界"},
+    {"id": "takeaway-7", "action": "avoid", "description": "不依赖隐藏修饰键完成危险操作。", "copy_check": {"why_it_works": "熟手快捷键高效，但新用户需要可见出口。", "context_match": "partial", "side_effects": "保留鼠标路径会增加少量底栏信息。"}, "source_competitor": "Maccy", "target_design_area": "动作与设置"},
+    {"id": "takeaway-8", "action": "match", "description": "打开即聚焦搜索，方向键选择，Enter 粘贴，Esc 退出。", "copy_check": {"why_it_works": "这是键盘检索工具的共通基本路径。", "context_match": "yes", "side_effects": "需处理输入法与平台键位差异。"}, "source_competitor": "三者", "target_design_area": "键盘流"},
+    {"id": "takeaway-9", "action": "match", "description": "收藏与历史同层，暂停、锁定与排除规则始终可达。", "copy_check": {"why_it_works": "降低导航层级并保证隐私状态可感知。", "context_match": "yes", "side_effects": "状态文案必须克制且清晰。"}, "source_competitor": "Paste / Maccy", "target_design_area": "信息架构"}
+  ],
+  "handoff": {
+    "to_audit": ["检查是否仍存在常驻详情与功能仪表盘", "检查鼠标与键盘是否拥有等价路径"],
+    "to_brief": ["采用 diverge 视觉策略", "以本地取样槽和接触印样建立独立语言"],
+    "to_pitch": ["ref-1", "ref-2", "ref-3", "ref-4"]
+  }
+}

@@ -1,0 +1,537 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipMemory 3.0 — UI & Logo Concepts</title>
+<div id="cm-lab" class="cm-lab" data-direction="a" data-theme="light">
+  <style>
+    #cm-lab {
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+      --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+      --radius-s: 8px; --radius-m: 12px; --radius-l: 18px; --radius-xl: 26px;
+      --accent: 244 62% 64%; --accent-strong: 244 55% 53%; --accent-soft: 244 75% 96%;
+      --secondary: 21 84% 72%;
+      --canvas: 240 24% 97%; --panel: 0 0% 100%; --panel-raised: 240 30% 99%;
+      --text: 231 24% 15%; --muted: 230 9% 46%; --subtle: 230 10% 62%;
+      --border: 231 18% 88%; --selected: 244 72% 96%; --hover: 240 22% 95%;
+      --danger: 4 70% 55%; --success: 157 50% 39%; --shadow: 231 35% 20%;
+      color: hsl(var(--text)); background: hsl(var(--canvas));
+      font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
+      min-height: 100vh; color-scheme: light;
+      transition: background .24s ease, color .24s ease;
+    }
+    #cm-lab[data-direction="b"] {
+      --accent: 163 62% 54%; --accent-strong: 163 65% 38%; --accent-soft: 163 55% 94%;
+      --secondary: 249 78% 75%; --canvas: 240 16% 96%; --selected: 163 48% 93%;
+      --hover: 240 12% 93%; --radius-s: 6px; --radius-m: 10px; --radius-l: 14px; --radius-xl: 20px;
+    }
+    #cm-lab[data-direction="c"] {
+      --accent: 164 43% 38%; --accent-strong: 164 48% 28%; --accent-soft: 155 34% 94%;
+      --secondary: 35 78% 64%; --canvas: 42 30% 96%; --panel-raised: 42 35% 99%;
+      --text: 166 24% 15%; --muted: 160 8% 42%; --border: 42 18% 85%;
+      --selected: 43 55% 93%; --hover: 42 28% 93%; --radius-s: 10px; --radius-m: 14px; --radius-l: 20px; --radius-xl: 28px;
+    }
+    #cm-lab[data-theme="dark"] {
+      --canvas: 231 19% 9%; --panel: 231 17% 13%; --panel-raised: 231 16% 16%;
+      --text: 230 20% 92%; --muted: 230 10% 65%; --subtle: 230 8% 48%;
+      --border: 230 13% 23%; --selected: 244 28% 22%; --hover: 230 15% 18%;
+      --accent-soft: 244 24% 20%; --shadow: 230 70% 2%; color-scheme: dark;
+    }
+    #cm-lab[data-theme="dark"][data-direction="b"] {
+      --canvas: 240 13% 7%; --panel: 240 11% 11%; --panel-raised: 240 10% 14%;
+      --selected: 164 24% 17%; --hover: 240 10% 16%; --accent-soft: 164 22% 16%;
+    }
+    #cm-lab[data-theme="dark"][data-direction="c"] {
+      --canvas: 166 20% 8%; --panel: 165 17% 12%; --panel-raised: 164 14% 15%;
+      --selected: 164 21% 18%; --hover: 164 13% 17%; --accent-soft: 164 20% 17%;
+    }
+    #cm-lab * { box-sizing: border-box; }
+    #cm-lab button, #cm-lab input, #cm-lab select { font: inherit; }
+    #cm-lab button { color: inherit; }
+    #cm-lab button:focus-visible, #cm-lab input:focus-visible, #cm-lab select:focus-visible {
+      outline: 3px solid hsl(var(--accent) / .28); outline-offset: 2px;
+    }
+    #cm-lab .lab-wrap { width: min(1500px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 40px; }
+    #cm-lab .lab-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    #cm-lab .brand-lockup { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    #cm-lab .brand-mark { width: 48px; height: 48px; flex: 0 0 auto; filter: drop-shadow(0 8px 14px hsl(var(--shadow) / .14)); }
+    #cm-lab .brand-mark svg { width: 100%; height: 100%; display: block; }
+    #cm-lab .eyebrow { color: hsl(var(--accent-strong)); font-size: 11px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    #cm-lab h1 { font-size: clamp(22px, 2.5vw, 32px); line-height: 1.15; letter-spacing: -.035em; margin: 3px 0 0; }
+    #cm-lab .lab-status { display: flex; align-items: center; gap: 8px; color: hsl(var(--muted)); font-size: 12px; white-space: nowrap; }
+    #cm-lab .status-dot { width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--success)); box-shadow: 0 0 0 4px hsl(var(--success) / .12); }
+    #cm-lab .control-deck { background: hsl(var(--panel)); border: 1px solid hsl(var(--border)); border-radius: var(--radius-l); padding: 16px; box-shadow: 0 12px 36px hsl(var(--shadow) / .06); }
+    #cm-lab .direction-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    #cm-lab .direction-card { position: relative; display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: center; text-align: left; border: 1px solid hsl(var(--border)); background: hsl(var(--panel-raised)); padding: 14px; border-radius: var(--radius-m); cursor: pointer; transition: transform .16s ease, border-color .16s ease, background .16s ease; }
+    #cm-lab .direction-card:hover { transform: translateY(-2px); border-color: hsl(var(--accent) / .5); }
+    #cm-lab .direction-card.active { border-color: hsl(var(--accent)); background: hsl(var(--selected)); box-shadow: inset 0 0 0 1px hsl(var(--accent) / .15); }
+    #cm-lab .direction-card img, #cm-lab .direction-card svg { width: 44px; height: 44px; }
+    #cm-lab .direction-name { display: block; font-weight: 720; letter-spacing: -.015em; }
+    #cm-lab .direction-desc { display: block; color: hsl(var(--muted)); font-size: 12px; margin-top: 2px; }
+    #cm-lab .recommend { color: hsl(var(--accent-strong)); background: hsl(var(--accent) / .1); border-radius: 999px; padding: 3px 8px; font-size: 10px; font-weight: 750; }
+    #cm-lab .toolbar-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid hsl(var(--border)); }
+    #cm-lab .segmented { display: inline-flex; gap: 3px; padding: 3px; background: hsl(var(--hover)); border-radius: calc(var(--radius-s) + 2px); }
+    #cm-lab .segment { border: 0; background: transparent; color: hsl(var(--muted)); padding: 7px 12px; border-radius: var(--radius-s); cursor: pointer; font-size: 12px; font-weight: 620; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+    #cm-lab .segment:hover { color: hsl(var(--text)); }
+    #cm-lab .segment.active { color: hsl(var(--text)); background: hsl(var(--panel)); box-shadow: 0 2px 8px hsl(var(--shadow) / .09); }
+    #cm-lab .control-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    #cm-lab .control-label { color: hsl(var(--muted)); font-size: 11px; font-weight: 650; }
+    #cm-lab .theme-button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid hsl(var(--border)); background: hsl(var(--panel-raised)); border-radius: 999px; padding: 8px 12px; cursor: pointer; font-size: 12px; }
+    #cm-lab .preview-layout { display: grid; grid-template-columns: minmax(0, 1fr) 286px; gap: 18px; margin-top: 18px; align-items: start; }
+    #cm-lab .preview-stage { min-width: 0; min-height: 690px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-xl); background: hsl(var(--canvas)); overflow: hidden; position: relative; box-shadow: 0 24px 70px hsl(var(--shadow) / .1); }
+    #cm-lab .preview-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 85% 0%, hsl(var(--accent) / .08), transparent 35%); }
+    #cm-lab .side-panel { display: grid; gap: 14px; position: sticky; top: 16px; }
+    #cm-lab .info-card { background: hsl(var(--panel)); border: 1px solid hsl(var(--border)); border-radius: var(--radius-l); padding: 18px; }
+    #cm-lab .info-card h2, #cm-lab .info-card h3 { margin: 0; letter-spacing: -.02em; }
+    #cm-lab .info-card h2 { font-size: 20px; }
+    #cm-lab .info-card h3 { font-size: 13px; }
+    #cm-lab .info-card p { color: hsl(var(--muted)); font-size: 12px; margin: 8px 0 0; }
+    #cm-lab .principles { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+    #cm-lab .principles li { display: flex; gap: 9px; color: hsl(var(--muted)); font-size: 12px; }
+    #cm-lab .principles svg { color: hsl(var(--accent-strong)); flex: 0 0 auto; margin-top: 2px; }
+    #cm-lab .token-row { display: flex; gap: 8px; margin-top: 12px; }
+    #cm-lab .swatch { width: 32px; height: 32px; border-radius: 9px; border: 1px solid hsl(var(--border)); background: hsl(var(--swatch)); }
+    #cm-lab .token-meta { display: grid; gap: 7px; margin-top: 14px; font-size: 11px; color: hsl(var(--muted)); }
+    #cm-lab .token-meta div { display: flex; justify-content: space-between; gap: 12px; }
+    #cm-lab .token-meta code { color: hsl(var(--text)); font-family: var(--font-mono); }
+    #cm-lab .window { position: relative; margin: 28px; min-height: 630px; background: hsl(var(--panel)); border: 1px solid hsl(var(--border)); border-radius: var(--radius-l); overflow: hidden; box-shadow: 0 18px 50px hsl(var(--shadow) / .13); }
+    #cm-lab .window-chrome { height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 15px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--panel-raised)); color: hsl(var(--muted)); font-size: 11px; }
+    #cm-lab .traffic { display: flex; gap: 7px; }
+    #cm-lab .traffic i { width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--border)); }
+    #cm-lab .traffic i:first-child { background: hsl(4 72% 64%); }
+    #cm-lab .traffic i:nth-child(2) { background: hsl(42 86% 62%); }
+    #cm-lab .traffic i:last-child { background: hsl(140 50% 52%); }
+    #cm-lab .win-controls { display: flex; gap: 14px; font-size: 14px; }
+    #cm-lab .quick-wrap { min-height: 690px; display: grid; place-items: center; padding: 40px 20px; }
+    #cm-lab .quick-panel { width: min(680px, 100%); border: 1px solid hsl(var(--border)); border-radius: var(--radius-l); background: hsl(var(--panel) / .97); box-shadow: 0 28px 80px hsl(var(--shadow) / .22); overflow: hidden; backdrop-filter: blur(24px); }
+    #cm-lab[data-direction="b"] .quick-panel { width: min(850px, 100%); }
+    #cm-lab .quick-search { display: flex; align-items: center; gap: 11px; padding: 16px 18px; border-bottom: 1px solid hsl(var(--border)); }
+    #cm-lab .quick-search svg { color: hsl(var(--accent-strong)); flex: 0 0 auto; }
+    #cm-lab .search-input { width: 100%; border: 0; outline: 0; color: hsl(var(--text)); background: transparent; font-size: 16px; }
+    #cm-lab .search-input::placeholder { color: hsl(var(--subtle)); }
+    #cm-lab kbd { font-family: var(--font-sans); font-size: 10px; color: hsl(var(--muted)); border: 1px solid hsl(var(--border)); background: hsl(var(--hover)); border-radius: 5px; padding: 2px 6px; white-space: nowrap; }
+    #cm-lab .quick-status { display: flex; align-items: center; justify-content: space-between; padding: 9px 18px; color: hsl(var(--muted)); font-size: 11px; }
+    #cm-lab .privacy-strip { display: flex; align-items: center; gap: 8px; color: hsl(var(--accent-strong)); background: hsl(var(--accent-soft)); padding: 9px 18px; font-size: 11px; }
+    #cm-lab .quick-content { display: grid; grid-template-columns: 1fr; }
+    #cm-lab[data-direction="b"] .quick-content { grid-template-columns: minmax(0, 1.15fr) minmax(240px, .85fr); }
+    #cm-lab[data-direction="b"] .quick-content.is-empty { grid-template-columns: 1fr; }
+    #cm-lab .quick-list { padding: 5px 8px 8px; }
+    #cm-lab .quick-item { width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; border: 0; background: transparent; padding: 11px 10px; border-radius: var(--radius-s); cursor: pointer; }
+    #cm-lab .quick-item:hover { background: hsl(var(--hover)); }
+    #cm-lab .quick-item.selected { background: hsl(var(--selected)); box-shadow: inset 3px 0 0 hsl(var(--accent)); }
+    #cm-lab .type-icon { width: 32px; height: 32px; display: grid; place-items: center; color: hsl(var(--muted)); background: hsl(var(--hover)); border-radius: 9px; }
+    #cm-lab .selected .type-icon { color: hsl(var(--accent-strong)); background: hsl(var(--accent) / .11); }
+    #cm-lab .item-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 580; }
+    #cm-lab .item-sub { display: block; color: hsl(var(--muted)); font-size: 10px; margin-top: 2px; }
+    #cm-lab .item-time { color: hsl(var(--subtle)); font-size: 10px; }
+    #cm-lab .quick-preview { display: none; border-left: 1px solid hsl(var(--border)); padding: 18px; background: hsl(var(--panel-raised)); }
+    #cm-lab[data-direction="b"] .quick-preview { display: block; }
+    #cm-lab .preview-image { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: var(--radius-m); border: 1px solid hsl(var(--border)); }
+    #cm-lab .quick-preview-text { margin: 12px 0; font-size: 12px; line-height: 1.7; color: hsl(var(--muted)); }
+    #cm-lab .quick-footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-top: 1px solid hsl(var(--border)); background: hsl(var(--panel-raised)); }
+    #cm-lab .footer-actions { display: flex; gap: 6px; }
+    #cm-lab .icon-button, #cm-lab .soft-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid hsl(var(--border)); background: hsl(var(--panel)); border-radius: var(--radius-s); padding: 7px 10px; cursor: pointer; font-size: 11px; }
+    #cm-lab .icon-button { width: 32px; height: 32px; padding: 0; }
+    #cm-lab .icon-button:hover, #cm-lab .soft-button:hover { background: hsl(var(--hover)); border-color: hsl(var(--accent) / .4); }
+    #cm-lab .primary-button { border: 0; background: hsl(var(--accent-strong)); color: white; border-radius: var(--radius-s); padding: 9px 14px; cursor: pointer; font-weight: 650; font-size: 12px; }
+    #cm-lab .primary-button:hover { filter: brightness(1.06); }
+    #cm-lab .app-shell { display: grid; grid-template-columns: 205px minmax(340px, 1fr) 275px; min-height: 584px; }
+    #cm-lab[data-direction="b"] .app-shell { grid-template-columns: 76px minmax(340px, 1fr) 280px; }
+    #cm-lab .app-sidebar { padding: 18px 12px; background: hsl(var(--panel-raised)); border-right: 1px solid hsl(var(--border)); }
+    #cm-lab .app-brand { display: flex; align-items: center; gap: 9px; padding: 0 8px 20px; font-weight: 750; letter-spacing: -.02em; }
+    #cm-lab .app-brand svg { width: 29px; height: 29px; }
+    #cm-lab .nav-section { color: hsl(var(--subtle)); font-size: 9px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; padding: 14px 10px 6px; }
+    #cm-lab .nav-item { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: hsl(var(--muted)); padding: 9px 10px; border-radius: var(--radius-s); cursor: pointer; text-align: left; font-size: 12px; }
+    #cm-lab .nav-item:hover { background: hsl(var(--hover)); color: hsl(var(--text)); }
+    #cm-lab .nav-item.active { background: hsl(var(--selected)); color: hsl(var(--accent-strong)); font-weight: 680; }
+    #cm-lab .nav-item .count { margin-left: auto; font-size: 10px; color: hsl(var(--subtle)); }
+    #cm-lab[data-direction="b"] .app-sidebar { padding-inline: 10px; }
+    #cm-lab[data-direction="b"] .app-sidebar .nav-label, #cm-lab[data-direction="b"] .app-sidebar .nav-section, #cm-lab[data-direction="b"] .app-sidebar .count, #cm-lab[data-direction="b"] .app-sidebar .brand-word { display: none; }
+    #cm-lab[data-direction="b"] .app-sidebar .nav-item { justify-content: center; padding: 11px; }
+    #cm-lab[data-direction="b"] .app-brand { justify-content: center; padding-inline: 0; }
+    #cm-lab .main-content { min-width: 0; padding: 20px; }
+    #cm-lab .main-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #cm-lab .main-title { font-size: 22px; font-weight: 740; letter-spacing: -.035em; margin: 0; }
+    #cm-lab .main-subtitle { color: hsl(var(--muted)); font-size: 11px; margin-top: 3px; }
+    #cm-lab .main-search { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding: 9px 11px; background: hsl(var(--hover)); border: 1px solid transparent; border-radius: var(--radius-s); }
+    #cm-lab .main-search:focus-within { border-color: hsl(var(--accent) / .55); background: hsl(var(--panel)); }
+    #cm-lab .main-search input { border: 0; outline: 0; background: transparent; color: hsl(var(--text)); width: 100%; font-size: 12px; }
+    #cm-lab .filter-row { display: flex; gap: 6px; margin: 13px 0; overflow-x: auto; }
+    #cm-lab .filter-chip { border: 1px solid hsl(var(--border)); background: transparent; color: hsl(var(--muted)); padding: 5px 10px; border-radius: 999px; font-size: 10px; cursor: pointer; white-space: nowrap; }
+    #cm-lab .filter-chip.active { color: hsl(var(--accent-strong)); background: hsl(var(--accent-soft)); border-color: hsl(var(--accent) / .25); }
+    #cm-lab .history-list { display: grid; gap: 5px; }
+    #cm-lab .history-item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 11px; border: 1px solid transparent; border-radius: var(--radius-s); background: transparent; text-align: left; cursor: pointer; }
+    #cm-lab .history-item:hover { background: hsl(var(--hover)); }
+    #cm-lab .history-item.selected { border-color: hsl(var(--accent) / .26); background: hsl(var(--selected)); }
+    #cm-lab .history-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; }
+    #cm-lab .history-actions { display: flex; gap: 3px; color: hsl(var(--subtle)); }
+    #cm-lab .inspector { min-width: 0; border-left: 1px solid hsl(var(--border)); background: hsl(var(--panel-raised)); padding: 20px; }
+    #cm-lab .inspector-label { color: hsl(var(--subtle)); font-size: 9px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    #cm-lab .inspector h3 { font-size: 15px; line-height: 1.45; margin: 12px 0 8px; overflow-wrap: anywhere; }
+    #cm-lab .inspector-body { color: hsl(var(--muted)); font-size: 11px; line-height: 1.75; margin: 12px 0; overflow-wrap: anywhere; }
+    #cm-lab .metadata { display: grid; gap: 9px; padding: 14px 0; margin: 14px 0; border-top: 1px solid hsl(var(--border)); border-bottom: 1px solid hsl(var(--border)); }
+    #cm-lab .metadata div { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: hsl(var(--muted)); }
+    #cm-lab .metadata span:last-child { color: hsl(var(--text)); }
+    #cm-lab .inspector-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+    #cm-lab .empty-state { display: grid; place-items: center; min-height: 260px; text-align: center; color: hsl(var(--muted)); }
+    #cm-lab .empty-state svg { color: hsl(var(--accent)); margin-bottom: 10px; }
+    #cm-lab .settings-shell { display: grid; grid-template-columns: 205px minmax(0, 1fr); min-height: 584px; }
+    #cm-lab .settings-content { padding: 28px 34px; max-width: 780px; }
+    #cm-lab .settings-content h2 { margin: 0; font-size: 24px; letter-spacing: -.035em; }
+    #cm-lab .settings-lead { color: hsl(var(--muted)); margin: 5px 0 24px; font-size: 12px; }
+    #cm-lab .setting-group { margin-bottom: 20px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-m); overflow: hidden; }
+    #cm-lab .setting-group-title { padding: 10px 15px; background: hsl(var(--panel-raised)); border-bottom: 1px solid hsl(var(--border)); color: hsl(var(--muted)); font-size: 10px; font-weight: 700; }
+    #cm-lab .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 15px; border-bottom: 1px solid hsl(var(--border)); }
+    #cm-lab .setting-row:last-child { border-bottom: 0; }
+    #cm-lab .setting-name { font-size: 12px; font-weight: 620; }
+    #cm-lab .setting-desc { color: hsl(var(--muted)); font-size: 10px; margin-top: 3px; max-width: 460px; }
+    #cm-lab .toggle { width: 38px; height: 22px; flex: 0 0 auto; border: 0; border-radius: 999px; background: hsl(var(--border)); padding: 3px; cursor: pointer; transition: background .18s ease; }
+    #cm-lab .toggle::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 4px hsl(var(--shadow) / .2); transition: transform .18s ease; }
+    #cm-lab .toggle.on { background: hsl(var(--accent-strong)); }
+    #cm-lab .toggle.on::after { transform: translateX(16px); }
+    #cm-lab .select { color: hsl(var(--text)); background: hsl(var(--panel-raised)); border: 1px solid hsl(var(--border)); border-radius: var(--radius-s); padding: 7px 10px; font-size: 11px; }
+    #cm-lab .hotkey { display: inline-flex; gap: 4px; }
+    #cm-lab .hotkey kbd { font-size: 12px; padding: 5px 9px; }
+    #cm-lab .logo-lab { position: relative; padding: 30px; }
+    #cm-lab .logo-lab-header { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 24px; }
+    #cm-lab .logo-lab-header h2 { margin: 0; font-size: 28px; letter-spacing: -.04em; }
+    #cm-lab .logo-lab-header p { margin: 5px 0 0; color: hsl(var(--muted)); font-size: 12px; }
+    #cm-lab .logo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    #cm-lab .logo-card { border: 1px solid hsl(var(--border)); background: hsl(var(--panel)); border-radius: var(--radius-l); padding: 20px; text-align: center; transition: border-color .16s ease, transform .16s ease; }
+    #cm-lab .logo-card:hover { transform: translateY(-3px); }
+    #cm-lab .logo-card.active { border-color: hsl(var(--accent)); box-shadow: 0 12px 32px hsl(var(--accent) / .1); }
+    #cm-lab .logo-hero { width: 132px; height: 132px; margin: 0 auto 16px; filter: drop-shadow(0 16px 22px hsl(var(--shadow) / .16)); }
+    #cm-lab .logo-hero svg { width: 100%; height: 100%; }
+    #cm-lab .logo-card h3 { margin: 0; font-size: 16px; }
+    #cm-lab .logo-card p { color: hsl(var(--muted)); font-size: 11px; min-height: 50px; }
+    #cm-lab .size-test { display: flex; justify-content: center; align-items: end; gap: 12px; padding: 14px; margin: 14px 0; background: hsl(var(--panel-raised)); border-radius: var(--radius-m); }
+    #cm-lab .size-test svg { display: block; }
+    #cm-lab .size-16 { width: 16px; height: 16px; }
+    #cm-lab .size-24 { width: 24px; height: 24px; }
+    #cm-lab .size-32 { width: 32px; height: 32px; }
+    #cm-lab .size-48 { width: 48px; height: 48px; }
+    #cm-lab .logo-card-actions { display: flex; justify-content: center; gap: 7px; }
+    #cm-lab .mono-test { margin-top: 22px; padding: 20px; border-radius: var(--radius-l); background: hsl(var(--text)); color: hsl(var(--panel)); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    #cm-lab .mono-marks { display: flex; gap: 18px; align-items: center; }
+    #cm-lab .mono-marks svg { width: 38px; height: 38px; color: hsl(var(--panel)); }
+    #cm-lab .toast { position: absolute; left: 50%; bottom: 24px; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; background: hsl(var(--text)); color: hsl(var(--panel)); border-radius: 999px; padding: 9px 16px; font-size: 11px; box-shadow: 0 10px 28px hsl(var(--shadow) / .2); transition: opacity .18s ease, transform .18s ease; z-index: 20; white-space: nowrap; }
+    #cm-lab .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #cm-lab .masked { filter: blur(7px); user-select: none; pointer-events: none; }
+    #cm-lab .lab-footer { display: flex; justify-content: space-between; gap: 16px; color: hsl(var(--muted)); font-size: 11px; margin-top: 18px; padding: 0 4px; }
+    #cm-lab .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 1120px) {
+      #cm-lab .preview-layout { grid-template-columns: 1fr; }
+      #cm-lab .side-panel { position: static; grid-template-columns: 1fr 1fr; }
+      #cm-lab .app-shell { grid-template-columns: 180px minmax(320px, 1fr); }
+      #cm-lab .inspector { display: none; }
+      #cm-lab[data-direction="b"] .app-shell { grid-template-columns: 76px minmax(320px, 1fr); }
+    }
+    @media (max-width: 760px) {
+      #cm-lab .lab-wrap { width: min(100% - 20px, 1500px); padding-top: 14px; }
+      #cm-lab .lab-header { align-items: flex-start; }
+      #cm-lab .lab-status { display: none; }
+      #cm-lab .direction-grid, #cm-lab .logo-grid { grid-template-columns: 1fr; }
+      #cm-lab .direction-card { grid-template-columns: 44px 1fr auto; }
+      #cm-lab .toolbar-row { align-items: flex-start; }
+      #cm-lab .preview-stage { min-height: 620px; }
+      #cm-lab .window { margin: 10px; min-height: 600px; }
+      #cm-lab .app-shell, #cm-lab[data-direction="b"] .app-shell { grid-template-columns: 64px minmax(0, 1fr); }
+      #cm-lab .app-sidebar .nav-label, #cm-lab .app-sidebar .nav-section, #cm-lab .app-sidebar .count, #cm-lab .app-sidebar .brand-word { display: none; }
+      #cm-lab .app-sidebar .nav-item { justify-content: center; }
+      #cm-lab .main-content { padding: 14px; }
+      #cm-lab[data-direction="b"] .quick-content { grid-template-columns: 1fr; }
+      #cm-lab[data-direction="b"] .quick-preview { display: none; }
+      #cm-lab .settings-shell { grid-template-columns: 64px minmax(0, 1fr); }
+      #cm-lab .settings-content { padding: 20px 16px; }
+      #cm-lab .side-panel { grid-template-columns: 1fr; }
+      #cm-lab .logo-lab { padding: 18px; }
+      #cm-lab .mono-test { align-items: flex-start; flex-direction: column; }
+      #cm-lab .lab-footer { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #cm-lab *, #cm-lab *::before, #cm-lab *::after { transition: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
+
+  <div class="lab-wrap">
+    <header class="lab-header">
+      <div class="brand-lockup">
+        <div class="brand-mark" id="brand-mark"></div>
+        <div>
+          <div class="eyebrow">ClipMemory 3.0 · Design exploration</div>
+          <h1>让记忆随手可取，让界面退到后台</h1>
+        </div>
+      </div>
+      <div class="lab-status"><span class="status-dot"></span>概念原型 · 未修改生产 UI</div>
+    </header>
+
+    <section class="control-deck" aria-label="设计方向与预览控制">
+      <div class="direction-grid" id="direction-grid"></div>
+      <div class="toolbar-row">
+        <div class="control-group">
+          <span class="control-label">界面</span>
+          <div class="segmented" id="surface-tabs">
+            <button class="segment active" data-action="surface" data-value="quick">QuickBar</button>
+            <button class="segment" data-action="surface" data-value="main">主窗口</button>
+            <button class="segment" data-action="surface" data-value="settings">设置</button>
+            <button class="segment" data-action="surface" data-value="logo">Logo 与令牌</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <span class="control-label">平台</span>
+          <div class="segmented" id="platform-tabs">
+            <button class="segment active" data-action="platform" data-value="mac">macOS</button>
+            <button class="segment" data-action="platform" data-value="windows">Windows</button>
+            <button class="segment" data-action="platform" data-value="linux">Linux</button>
+          </div>
+          <button class="theme-button" data-action="theme" id="theme-button"></button>
+        </div>
+      </div>
+    </section>
+
+    <div class="preview-layout">
+      <main class="preview-stage" id="preview-stage" aria-live="polite">
+        <div id="surface-root"></div>
+        <div class="toast" id="toast" role="status"></div>
+      </main>
+      <aside class="side-panel">
+        <section class="info-card" id="direction-info"></section>
+        <section class="info-card" id="token-info"></section>
+      </aside>
+    </div>
+    <footer class="lab-footer">
+      <span>操作：点击条目选择；搜索框内 ↑/↓ 导航，Enter 模拟回贴，Esc 清空搜索。</span>
+      <span>下一步：方向确认后再做 Tauri / Slint 同链路原型与无障碍验收。</span>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById('cm-lab');
+      const state = { direction: 'a', theme: 'light', platform: 'mac', surface: 'quick', query: '', selected: 1, filter: 'all', locked: false, paused: false, settingsTab: 'general', toggles: { launch: true, clipboard: true, lock: true, sensitive: true, exclude: true, ocr: false, backup: true, reduceMotion: false } };
+      const directions = {
+        a: { name: 'A · 叠忆工作台', short: '克制、清晰、均衡', title: 'Memory Stack', description: '以内容为中心的日常工具。三层记忆符号、靛蓝与暖桃色，保留足够信息密度，也保留呼吸感。', principles: ['QuickBar 保持单列，选中态明确', '主窗口增加按需详情，不强迫卡片化', '跨平台共享令牌，窗口行为尊重系统'] },
+        b: { name: 'B · 键盘命令台', short: '紧凑、暗色、效率', title: 'Paste Loop', description: '为高频键盘用户设计。更紧凑的导航、列表与预览并列，循环符号表达复制到回贴的连续动作。', principles: ['QuickBar 列表与预览并排', '侧栏可收缩为纯图标轨道', '快捷键与焦点状态始终可见'] },
+        c: { name: 'C · 本地保险匣', short: '温和、可信、隐私', title: 'Local Vault', description: '把本地加密转化为可感知的视觉语言。温暖纸色、森林绿与盾牌负形，强调内容只属于这台设备。', principles: ['隐私状态进入第一层信息层级', '更大的圆角与间距降低工具压迫感', '敏感内容默认遮蔽，按需揭示'] }
+      };
+      const items = [
+        { id: 1, type: 'image', title: '晨雾山脊 · 设计参考', sub: '图片 · 1536 × 1024', time: '刚刚', tag: '设计', content: '一张用于新一轮界面方向讨论的抽象山脊图。本地原图与缩略图分开加载。' },
+        { id: 2, type: 'doc', title: 'QuickBar 键盘导航与焦点恢复', sub: '文本 · 来自设计文档', time: '4 分钟', tag: '工作', content: '全局唤起后搜索框自动聚焦；↑/↓ 选择，Enter 回贴，Esc 关闭并恢复先前应用焦点。' },
+        { id: 3, type: 'link', title: 'github.com/irykelee/clipmemory', sub: '链接 · GitHub', time: '18 分钟', tag: '开发', content: 'https://github.com/irykelee/clipmemory' },
+        { id: 4, type: 'code', title: 'brew install --cask clipmemory', sub: '代码 · Terminal', time: '42 分钟', tag: '开发', content: 'brew install --cask clipmemory' },
+        { id: 5, type: 'lock', title: '本地根密钥已安全保存', sub: '敏感条目 · 已隐藏', time: '1 小时', tag: '隐私', content: '敏感内容仅在解锁后显示，锁定时不进入预览、日志或持久化搜索索引。', sensitive: true },
+        { id: 6, type: 'doc', title: 'AES-GCM · 本地优先 · 无使用统计', sub: '富文本 · 产品原则', time: '2 小时', tag: '产品', content: 'ClipMemory 的核心不是收集更多数据，而是让已有记忆在正确时刻安全地重新出现。' }
+      ];
+      let logoId = 0;
+      let toastTimer;
+
+      function icon(name, size = 18) {
+        const paths = {
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+          doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/>',
+          image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 17 5-4 4 3 3-2 5 4"/>',
+          link: '<path d="M10 14a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>',
+          code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+          lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+          unlock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 7-2M12 14v3"/>',
+          pause: '<path d="M8 5v14M16 5v14"/>',
+          play: '<path d="m8 5 11 7-11 7z"/>',
+          layers: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+          clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+          shield: '<path d="M12 3 20 6v6c0 5-3 8-8 10-5-2-8-5-8-10V6z"/><path d="m9 12 2 2 4-5"/>',
+          star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+          trash: '<path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14M10 11v6M14 11v6"/>',
+          settings: '<circle cx="12" cy="12" r="3"/><path d="M19 13.5v-3l-2-.7-.6-1.4.9-1.9-2.1-2.1-1.9.9-1.4-.6-.7-2h-3l-.7 2-1.4.6-1.9-.9-2.1 2.1.9 1.9-.6 1.4-2 .7v3l2 .7.6 1.4-.9 1.9 2.1 2.1 1.9-.9 1.4.6.7 2h3l.7-2 1.4-.6 1.9.9 2.1-2.1-.9-1.9.6-1.4z"/>',
+          copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
+          download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
+          sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+          moon: '<path d="M20 15.5A9 9 0 0 1 8.5 4 9 9 0 1 0 20 15.5z"/>',
+          check: '<path d="m5 12 4 4L19 6"/>',
+          eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          chevron: '<path d="m9 6 6 6-6 6"/>'
+        };
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.doc}</svg>`;
+      }
+
+      function logoSVG(direction, extraClass = '') {
+        const id = `lg${++logoId}`;
+        if (direction === 'b') return `<svg xmlns="http://www.w3.org/2000/svg" class="${extraClass}" viewBox="0 0 512 512" role="img" aria-label="Paste Loop Logo"><defs><linearGradient id="b${id}" x1="70" y1="40" x2="450" y2="480"><stop stop-color="#24242D"/><stop offset="1" stop-color="#111217"/></linearGradient><linearGradient id="l${id}" x1="142" y1="144" x2="376" y2="374"><stop stop-color="#B7A6FF"/><stop offset="1" stop-color="#8CF0D0"/></linearGradient></defs><rect x="32" y="32" width="448" height="448" rx="108" fill="url(#b${id})"/><rect x="40" y="40" width="432" height="432" rx="100" fill="none" stroke="#FFFFFF" stroke-opacity=".08" stroke-width="2"/><path d="M342 170a118 118 0 0 0-188 66" fill="none" stroke="url(#l${id})" stroke-width="42" stroke-linecap="round"/><path d="M154 158v78h78" fill="none" stroke="#B7A6FF" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><path d="M170 342a118 118 0 0 0 188-66" fill="none" stroke="url(#l${id})" stroke-width="42" stroke-linecap="round"/><path d="M358 354v-78h-78" fill="none" stroke="#8CF0D0" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><circle cx="256" cy="256" r="30" fill="#FFFFFF"/></svg>`;
+        if (direction === 'c') return `<svg xmlns="http://www.w3.org/2000/svg" class="${extraClass}" viewBox="0 0 512 512" role="img" aria-label="Local Vault Logo"><defs><linearGradient id="b${id}" x1="90" y1="52" x2="430" y2="468"><stop stop-color="#2D7565"/><stop offset="1" stop-color="#17483F"/></linearGradient></defs><rect x="32" y="32" width="448" height="448" rx="108" fill="url(#b${id})"/><path d="M256 112l116 43v94c0 79-47 126-116 155-69-29-116-76-116-155v-94l116-43z" fill="#FFF9E9"/><path d="M256 143l88 32v72c0 61-34 98-88 123-54-25-88-62-88-123v-72l88-32z" fill="#225B4F"/><g fill="#FFF9E9"><rect x="199" y="211" width="114" height="24" rx="12"/><rect x="199" y="254" width="86" height="24" rx="12" opacity=".75"/><rect x="199" y="297" width="58" height="24" rx="12" opacity=".5"/></g><circle cx="326" cy="320" r="45" fill="#F2BE72"/><circle cx="326" cy="311" r="10" fill="#5B452C"/><path d="M326 320v18" stroke="#5B452C" stroke-width="10" stroke-linecap="round"/></svg>`;
+        return `<svg xmlns="http://www.w3.org/2000/svg" class="${extraClass}" viewBox="0 0 512 512" role="img" aria-label="Memory Stack Logo"><defs><linearGradient id="b${id}" x1="80" y1="64" x2="432" y2="448"><stop stop-color="#746DE7"/><stop offset="1" stop-color="#456FCB"/></linearGradient></defs><rect x="32" y="32" width="448" height="448" rx="108" fill="url(#b${id})"/><path d="M327 151a126 126 0 1 0 0 210" fill="none" stroke="#FFFFFF" stroke-width="48" stroke-linecap="round"/><path d="M327 151l42 32" fill="none" stroke="#FFD1B5" stroke-width="48" stroke-linecap="round"/><g fill="#FFFFFF"><rect x="189" y="211" width="104" height="25" rx="12.5"/><rect x="189" y="256" width="78" height="25" rx="12.5" opacity=".76"/><rect x="189" y="301" width="54" height="25" rx="12.5" opacity=".52"/></g></svg>`;
+      }
+
+      function monoLogoSVG(direction) {
+        const common = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true"';
+        if (direction === 'b') return `<svg ${common}><g fill="none" stroke="currentColor" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"><path d="M342 170a118 118 0 0 0-188 66"/><path d="M154 158v78h78"/><path d="M170 342a118 118 0 0 0 188-66"/><path d="M358 354v-78h-78"/></g><circle cx="256" cy="256" r="30" fill="currentColor"/></svg>`;
+        if (direction === 'c') return `<svg ${common}><path d="M256 112l116 43v94c0 79-47 126-116 155-69-29-116-76-116-155v-94l116-43z" fill="none" stroke="currentColor" stroke-width="28" stroke-linejoin="round"/><g fill="currentColor"><rect x="199" y="211" width="114" height="24" rx="12"/><rect x="199" y="254" width="86" height="24" rx="12"/><rect x="199" y="297" width="58" height="24" rx="12"/></g><circle cx="326" cy="320" r="35" fill="none" stroke="currentColor" stroke-width="18"/><path d="M326 311v27" stroke="currentColor" stroke-width="12" stroke-linecap="round"/></svg>`;
+        return `<svg ${common}><path d="M327 151a126 126 0 1 0 0 210M327 151l42 32" fill="none" stroke="currentColor" stroke-width="48" stroke-linecap="round"/><g fill="currentColor"><rect x="189" y="211" width="104" height="25" rx="12.5"/><rect x="189" y="256" width="78" height="25" rx="12.5"/><rect x="189" y="301" width="54" height="25" rx="12.5"/></g></svg>`;
+      }
+
+      function visibleItems() {
+        const query = state.query.trim().toLowerCase();
+        return items.filter(item => {
+          const filterMatch = state.filter === 'all' || (state.filter === 'text' && ['doc','code'].includes(item.type)) || item.type === state.filter || (state.filter === 'pinned' && item.id === 2);
+          const queryMatch = !query || `${item.title} ${item.sub} ${item.content} ${item.tag}`.toLowerCase().includes(query);
+          return filterMatch && queryMatch;
+        });
+      }
+
+      function selectedItem(list) {
+        return list.find(item => item.id === state.selected) || list[0] || items[0];
+      }
+
+      function hotkey() { return state.platform === 'mac' ? '⌘⇧V' : 'Ctrl ⇧ V'; }
+      function chrome(title) {
+        const controls = state.platform === 'mac' ? '<div class="traffic"><i></i><i></i><i></i></div>' : '<span></span>';
+        const right = state.platform === 'windows' ? '<div class="win-controls"><span>—</span><span>□</span><span>×</span></div>' : state.platform === 'linux' ? '<span>GNOME / Wayland</span>' : '<span>本地加密已开启</span>';
+        return `<div class="window-chrome">${controls}<span>${title}</span>${right}</div>`;
+      }
+
+      function itemIcon(item, size = 17) { return icon(item.type, size); }
+      function quickItem(item, list) {
+        const sensitiveHidden = state.locked && item.sensitive;
+        return `<button class="quick-item ${selectedItem(list).id === item.id ? 'selected' : ''}" data-action="select" data-id="${item.id}"><span class="type-icon">${itemIcon(item)}</span><span><span class="item-title ${sensitiveHidden ? 'masked' : ''}">${item.title}</span><span class="item-sub">${item.sub}</span></span><span class="item-time">${item.time}</span></button>`;
+      }
+
+      function quickPreview(item) {
+        const masked = state.locked && item.sensitive;
+        return `<div class="quick-preview"><div class="inspector-label">即时预览</div>${item.type === 'image' ? `<img class="preview-image ${masked ? 'masked' : ''}" src="v3-abstract-landscape.png" alt="晨雾山脊缩略图">` : ''}<p class="quick-preview-text ${masked ? 'masked' : ''}">${item.content}</p><button class="soft-button" data-action="paste">${icon('copy',14)} 回贴所选</button></div>`;
+      }
+
+      function renderQuick() {
+        const list = visibleItems();
+        const selected = selectedItem(list);
+        return `<div class="quick-wrap"><section class="quick-panel" aria-label="QuickBar 原型"><div class="quick-search">${icon('search',20)}<input class="search-input" data-input="search" value="${state.query}" placeholder="搜索记忆，或直接输入命令…" aria-label="搜索剪贴板"><kbd>${hotkey()}</kbd></div>${state.paused ? `<div class="privacy-strip">${icon('pause',14)}捕获已暂停 · 新复制内容不会进入历史</div>` : state.locked ? `<div class="privacy-strip">${icon('lock',14)}隐私模式 · 敏感内容已遮蔽</div>` : ''}<div class="quick-status"><span>${list.length} 条记忆 · 本地加密</span><span>↑↓ 选择 · Enter 回贴</span></div><div class="quick-content ${list.length ? '' : 'is-empty'}"><div class="quick-list">${list.length ? list.map(item => quickItem(item,list)).join('') : `<div class="empty-state"><div>${icon('search',28)}<div>没有匹配的记忆</div><small>试试“设计”或“AES”</small></div></div>`}</div>${list.length ? quickPreview(selected) : ''}</div><div class="quick-footer"><div class="footer-actions"><button class="icon-button" title="${state.paused ? '恢复捕获' : '暂停捕获'}" data-action="pause">${icon(state.paused ? 'play' : 'pause',15)}</button><button class="icon-button" title="${state.locked ? '解锁' : '锁定'}" data-action="lock">${icon(state.locked ? 'unlock' : 'lock',15)}</button><button class="icon-button" title="设置" data-action="surface" data-value="settings">${icon('settings',15)}</button></div><button class="soft-button" data-action="surface" data-value="main">打开主窗口 ${icon('chevron',12)}</button></div></section></div>`;
+      }
+
+      function navItems() {
+        return `<div class="app-brand">${logoSVG(state.direction)}<span class="brand-word">ClipMemory</span></div><div class="nav-section">记忆</div>${[['all','layers','全部',items.length],['text','doc','文本',4],['image','image','图片',1],['link','link','链接',1],['pinned','star','已收藏',1]].map(([id,ic,label,count]) => `<button class="nav-item ${state.filter === id ? 'active' : ''}" data-action="filter" data-value="${id}">${icon(ic,16)}<span class="nav-label">${label}</span><span class="count">${count}</span></button>`).join('')}<div class="nav-section">资料库</div><button class="nav-item" data-action="toast" data-message="收藏板将在方向确认后展开">${icon('layers',16)}<span class="nav-label">收藏板</span></button><button class="nav-item" data-action="toast" data-message="回收站保留期：30 天">${icon('trash',16)}<span class="nav-label">回收站</span><span class="count">3</span></button>`;
+      }
+
+      function historyItem(item, list) {
+        const masked = state.locked && item.sensitive;
+        return `<button class="history-item ${selectedItem(list).id === item.id ? 'selected' : ''}" data-action="select" data-id="${item.id}">${item.type === 'image' ? `<img class="history-thumb" src="v3-abstract-landscape.png" alt="">` : `<span class="type-icon">${itemIcon(item)}</span>`}<span><span class="item-title ${masked ? 'masked' : ''}">${item.title}</span><span class="item-sub">${item.sub} · ${item.tag}</span></span><span class="history-actions"><span class="item-time">${item.time}</span>${item.id === 2 ? icon('star',14) : ''}</span></button>`;
+      }
+
+      function inspector(item) {
+        const masked = state.locked && item.sensitive;
+        return `<aside class="inspector"><div class="inspector-label">条目详情</div><h3 class="${masked ? 'masked' : ''}">${item.title}</h3>${item.type === 'image' ? `<img class="preview-image" src="v3-abstract-landscape.png" alt="晨雾山脊预览">` : ''}<p class="inspector-body ${masked ? 'masked' : ''}">${item.content}</p><div class="metadata"><div><span>来源</span><span>${item.sub.split('·').pop()}</span></div><div><span>复制时间</span><span>${item.time}</span></div><div><span>标签</span><span>${item.tag}</span></div><div><span>存储</span><span>AES-GCM 本地</span></div></div><div class="inspector-actions"><button class="primary-button" data-action="paste">回贴</button><button class="soft-button" data-action="toast" data-message="已加入收藏板">${icon('star',13)} 收藏</button><button class="icon-button" title="更多操作" data-action="toast" data-message="标签、导出与删除操作">${icon('plus',14)}</button></div></aside>`;
+      }
+
+      function renderMain() {
+        const list = visibleItems();
+        const selected = selectedItem(list);
+        return `<section class="window">${chrome('ClipMemory · 本地记忆库')}<div class="app-shell"><aside class="app-sidebar">${navItems()}<div class="nav-section">系统</div><button class="nav-item" data-action="surface" data-value="settings">${icon('settings',16)}<span class="nav-label">设置</span></button></aside><div class="main-content"><div class="main-header"><div><h2 class="main-title">所有记忆</h2><div class="main-subtitle">已加密保存 · 最近同步于刚刚</div></div><button class="icon-button" data-action="lock" title="${state.locked ? '解锁' : '锁定'}">${icon(state.locked ? 'unlock' : 'lock',15)}</button></div><div class="main-search">${icon('search',16)}<input class="search-input" data-input="search" value="${state.query}" placeholder="搜索内容、标签或来源应用…" aria-label="搜索主窗口"><kbd>/</kbd></div><div class="filter-row">${[['all','全部'],['text','文本'],['image','图片'],['link','链接'],['pinned','已收藏']].map(([id,label]) => `<button class="filter-chip ${state.filter === id ? 'active' : ''}" data-action="filter" data-value="${id}">${label}</button>`).join('')}</div><div class="history-list">${list.length ? list.map(item => historyItem(item,list)).join('') : `<div class="empty-state"><div>${icon('search',30)}<div>没有找到相关内容</div><small>清除搜索或切换内容类型</small></div></div>`}</div></div>${inspector(selected)}</div></section>`;
+      }
+
+      function toggleRow(key, name, desc) {
+        return `<div class="setting-row"><div><div class="setting-name">${name}</div><div class="setting-desc">${desc}</div></div><button class="toggle ${state.toggles[key] ? 'on' : ''}" role="switch" aria-checked="${state.toggles[key]}" aria-label="${name}" data-action="toggle" data-value="${key}"></button></div>`;
+      }
+
+      function settingsPanel() {
+        const hot = `<div class="hotkey"><kbd>${state.platform === 'mac' ? '⌘' : 'Ctrl'}</kbd><kbd>⇧</kbd><kbd>V</kbd></div>`;
+        if (state.settingsTab === 'privacy') return `<h2>隐私与锁定</h2><p class="settings-lead">明文只在需要时出现，锁定即销毁内存搜索索引。</p><div class="setting-group"><div class="setting-group-title">应用锁</div>${toggleRow('lock','打开历史前验证身份','macOS 使用 Touch ID，Windows 使用 Hello，Linux 使用系统认证。')}${toggleRow('sensitive','默认遮蔽敏感条目','密码、令牌和私聊内容不进入预览与菜单栏摘要。')}<div class="setting-row"><div><div class="setting-name">自动锁定</div><div class="setting-desc">无操作或系统锁屏后立即保护历史。</div></div><select class="select"><option>5 分钟</option><option>15 分钟</option><option>立即</option></select></div></div>`;
+        if (state.settingsTab === 'capture') return `<h2>捕获与排除</h2><p class="settings-lead">只记录你真正需要的内容。</p><div class="setting-group"><div class="setting-group-title">剪贴板</div>${toggleRow('clipboard','启动时自动捕获','文本、链接、富文本与图片使用各自的原生表示。')}${toggleRow('exclude','排除指定应用','密码管理器和隐私应用中的复制永远不进入历史。')}${toggleRow('ocr','设备端图片文字识别','默认可选关闭；识别不上传图片，索引不持久化明文。')}</div>`;
+        if (state.settingsTab === 'appearance') return `<h2>外观与反馈</h2><p class="settings-lead">一套语义令牌，尊重每个平台的窗口与输入习惯。</p><div class="setting-group"><div class="setting-group-title">主题</div><div class="setting-row"><div><div class="setting-name">深浅色外观</div><div class="setting-desc">当前：${state.theme === 'light' ? '浅色' : '深色'}，方向：${directions[state.direction].name}</div></div><button class="soft-button" data-action="theme">切换外观</button></div>${toggleRow('reduceMotion','减少动态效果','关闭非必要过渡与位移动画，保留清晰状态反馈。')}</div>`;
+        if (state.settingsTab === 'backup') return `<h2>备份与迁移</h2><p class="settings-lead">v3 独立建库，v2 只读导入，原数据不自动删除。</p><div class="setting-group"><div class="setting-group-title">本地加密备份</div>${toggleRow('backup','每日自动备份','保留 7 份；备份失败必须可见且可重试。')}<div class="setting-row"><div><div class="setting-name">立即创建加密快照</div><div class="setting-desc">原型操作，不会读取或写入真实剪贴板数据。</div></div><button class="primary-button" data-action="toast" data-message="原型：加密快照已创建">立即备份</button></div></div>`;
+        return `<h2>通用</h2><p class="settings-lead">把最常用的动作放在最短路径上。</p><div class="setting-group"><div class="setting-group-title">启动与唤起</div>${toggleRow('launch','登录后启动','仅启动轻量捕获核心，窗口按需创建。')}<div class="setting-row"><div><div class="setting-name">唤起 QuickBar</div><div class="setting-desc">可在录制后重新绑定；冲突时明确提示。</div></div><button class="soft-button" data-action="toast" data-message="原型：快捷键录制已就绪">${hot}</button></div></div><div class="setting-group"><div class="setting-group-title">语言</div><div class="setting-row"><div><div class="setting-name">界面语言</div><div class="setting-desc">运行时切换，支持 7 语种与复数规则。</div></div><select class="select"><option>简体中文</option><option>English</option><option>日本語</option></select></div></div>`;
+      }
+
+      function renderSettings() {
+        const tabs = [['general','settings','通用'],['capture','copy','捕获'],['privacy','shield','隐私'],['appearance','eye','外观'],['backup','layers','备份']];
+        return `<section class="window">${chrome('ClipMemory · 设置')}<div class="settings-shell"><aside class="app-sidebar"><div class="app-brand">${logoSVG(state.direction)}<span class="brand-word">设置</span></div>${tabs.map(([id,ic,label]) => `<button class="nav-item ${state.settingsTab === id ? 'active' : ''}" data-action="settings-tab" data-value="${id}">${icon(ic,16)}<span class="nav-label">${label}</span></button>`).join('')}</aside><div class="settings-content">${settingsPanel()}</div></div></section>`;
+      }
+
+      function renderLogoLab() {
+        return `<div class="logo-lab"><div class="logo-lab-header"><div><h2>一个符号，三种记忆模型</h2><p>全部去除图标内文字，优先保证小尺寸轮廓与跨平台辨识度。</p></div><button class="soft-button" data-action="export-logo">${icon('download',14)} 导出当前 SVG</button></div><div class="logo-grid">${Object.entries(directions).map(([id,d]) => `<article class="logo-card ${state.direction === id ? 'active' : ''}"><div class="logo-hero">${logoSVG(id)}</div><h3>${d.title}</h3><p>${id === 'a' ? 'C 形轮廓包住三层记忆，暖桃色标记最新一次复制。' : id === 'b' ? '两条连续路径表达复制、搜索与回贴，适合暗色命令台。' : '盾牌与分层内容组合，强调本地加密和敏感信息边界。'}</p><div class="size-test">${logoSVG(id,'size-16')}${logoSVG(id,'size-24')}${logoSVG(id,'size-32')}${logoSVG(id,'size-48')}</div><div class="logo-card-actions"><button class="soft-button" data-action="direction" data-value="${id}">${state.direction === id ? icon('check',13) + ' 当前方向' : '采用此方向'}</button></div></article>`).join('')}</div><div class="mono-test"><div><strong>单色与小尺寸检查</strong><div style="opacity:.65;font-size:11px;margin-top:4px">最终图标仍需在真实 Dock、任务栏和系统托盘中复核。</div></div><div class="mono-marks">${monoLogoSVG('a')}${monoLogoSVG('b')}${monoLogoSVG('c')}</div></div></div>`;
+      }
+
+      function renderInfo() {
+        const d = directions[state.direction];
+        document.getElementById('direction-info').innerHTML = `<div class="eyebrow">当前方向</div><h2>${d.name}</h2><p>${d.description}</p><ul class="principles">${d.principles.map(p => `<li>${icon('check',14)}<span>${p}</span></li>`).join('')}</ul>`;
+        const colors = state.direction === 'a' ? ['244 62% 64%','21 84% 72%','231 24% 15%','240 24% 97%'] : state.direction === 'b' ? ['163 62% 54%','249 78% 75%','240 13% 7%','240 16% 96%'] : ['164 43% 38%','35 78% 64%','166 24% 15%','42 30% 96%'];
+        document.getElementById('token-info').innerHTML = `<h3>设计令牌</h3><div class="token-row">${colors.map(c => `<span class="swatch" style="--swatch:${c}"></span>`).join('')}</div><div class="token-meta"><div><span>字体</span><code>System / PingFang</code></div><div><span>基础间距</span><code>4 · 8 · 12 · 16 · 24</code></div><div><span>圆角</span><code>${state.direction === 'b' ? '6 / 10 / 14 / 20' : state.direction === 'c' ? '10 / 14 / 20 / 28' : '8 / 12 / 18 / 26'}</code></div><div><span>动效</span><code>160–240 ms</code></div></div>`;
+      }
+
+      function render() {
+        root.dataset.direction = state.direction;
+        root.dataset.theme = state.theme;
+        document.getElementById('brand-mark').innerHTML = logoSVG(state.direction);
+        document.getElementById('direction-grid').innerHTML = Object.entries(directions).map(([id,d]) => `<button class="direction-card ${state.direction === id ? 'active' : ''}" data-action="direction" data-value="${id}">${logoSVG(id)}<span><span class="direction-name">${d.name}</span><span class="direction-desc">${d.short}</span></span>${id === 'a' ? '<span class="recommend">推荐</span>' : ''}</button>`).join('');
+        document.querySelectorAll('[data-action="surface"]').forEach(button => button.classList.toggle('active', button.dataset.value === state.surface && button.classList.contains('segment')));
+        document.querySelectorAll('[data-action="platform"]').forEach(button => button.classList.toggle('active', button.dataset.value === state.platform));
+        document.getElementById('theme-button').innerHTML = `${icon(state.theme === 'light' ? 'moon' : 'sun',14)} ${state.theme === 'light' ? '深色' : '浅色'}`;
+        const html = state.surface === 'quick' ? renderQuick() : state.surface === 'main' ? renderMain() : state.surface === 'settings' ? renderSettings() : renderLogoLab();
+        document.getElementById('surface-root').innerHTML = html;
+        renderInfo();
+      }
+
+      function showToast(message) {
+        const toast = document.getElementById('toast');
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+
+      root.addEventListener('click', event => {
+        const button = event.target.closest('[data-action]');
+        if (!button) return;
+        const action = button.dataset.action;
+        const value = button.dataset.value;
+        if (action === 'direction') state.direction = value;
+        if (action === 'surface') { state.surface = value; state.query = ''; state.filter = 'all'; }
+        if (action === 'platform') state.platform = value;
+        if (action === 'theme') state.theme = state.theme === 'light' ? 'dark' : 'light';
+        if (action === 'filter') state.filter = value;
+        if (action === 'settings-tab') state.settingsTab = value;
+        if (action === 'select') state.selected = Number(button.dataset.id);
+        if (action === 'pause') { state.paused = !state.paused; showToast(state.paused ? '捕获已暂停' : '捕获已恢复'); }
+        if (action === 'lock') { state.locked = !state.locked; showToast(state.locked ? '隐私模式已开启' : '已解锁当前会话'); }
+        if (action === 'toggle') state.toggles[value] = !state.toggles[value];
+        if (action === 'paste') showToast(`原型：已准备回贴「${selectedItem(visibleItems()).title}」`);
+        if (action === 'toast') showToast(button.dataset.message);
+        if (action === 'export-logo') {
+          const svg = logoSVG(state.direction).replace('class=""', '');
+          const blob = new Blob([svg], { type: 'image/svg+xml' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url; link.download = `clipmemory-${directions[state.direction].title.toLowerCase().replaceAll(' ','-')}.svg`; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('当前 Logo SVG 已导出');
+        }
+        render();
+      });
+
+      root.addEventListener('input', event => {
+        if (event.target.dataset.input !== 'search') return;
+        state.query = event.target.value;
+        const list = visibleItems();
+        if (list.length && !list.some(item => item.id === state.selected)) state.selected = list[0].id;
+        render();
+        const input = document.querySelector('.search-input');
+        if (input) { input.focus(); input.setSelectionRange(state.query.length,state.query.length); }
+      });
+
+      root.addEventListener('keydown', event => {
+        if (event.target.dataset.input !== 'search') return;
+        if (event.key === 'Escape') { state.query = ''; render(); return; }
+        const list = visibleItems();
+        if (!list.length) return;
+        const index = Math.max(0,list.findIndex(item => item.id === state.selected));
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          state.selected = list[(index + delta + list.length) % list.length].id;
+          render();
+          const input = document.querySelector('.search-input');
+          if (input) input.focus();
+        }
+        if (event.key === 'Enter') { event.preventDefault(); showToast(`原型：已准备回贴「${selectedItem(list).title}」`); }
+      });
+
+      render();
+    })();
+  </script>
+</div>

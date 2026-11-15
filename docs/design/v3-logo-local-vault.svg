@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title>ClipMemory Local Vault logo concept</title>
+  <defs>
+    <linearGradient id="bg" x1="90" y1="52" x2="430" y2="468" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2D7565"/>
+      <stop offset="1" stop-color="#17483F"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="196" y1="138" x2="318" y2="374" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF9E9"/>
+      <stop offset="1" stop-color="#E9E2C9"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="108" fill="url(#bg)"/>
+  <path d="M256 112l116 43v94c0 79-47 126-116 155-69-29-116-76-116-155v-94l116-43z" fill="url(#paper)"/>
+  <path d="M256 143l88 32v72c0 61-34 98-88 123-54-25-88-62-88-123v-72l88-32z" fill="#225B4F"/>
+  <g fill="#FFF9E9">
+    <rect x="199" y="211" width="114" height="24" rx="12"/>
+    <rect x="199" y="254" width="86" height="24" rx="12" opacity=".75"/>
+    <rect x="199" y="297" width="58" height="24" rx="12" opacity=".5"/>
+  </g>
+  <circle cx="326" cy="320" r="45" fill="#F2BE72"/>
+  <circle cx="326" cy="311" r="10" fill="#5B452C"/>
+  <path d="M326 320v18" stroke="#5B452C" stroke-width="10" stroke-linecap="round"/>
+</svg>

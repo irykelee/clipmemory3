@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title>ClipMemory Memory Stack logo concept</title>
+  <defs>
+    <linearGradient id="bg" x1="80" y1="64" x2="432" y2="448" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#746DE7"/>
+      <stop offset="1" stop-color="#456FCB"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="256" y1="48" x2="256" y2="340" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="108" fill="url(#bg)"/>
+  <rect x="33" y="33" width="446" height="446" rx="107" fill="url(#sheen)"/>
+  <path d="M327 151a126 126 0 1 0 0 210" fill="none" stroke="#FFFFFF" stroke-width="48" stroke-linecap="round"/>
+  <path d="M327 151l42 32" fill="none" stroke="#FFD1B5" stroke-width="48" stroke-linecap="round"/>
+  <g fill="#FFFFFF">
+    <rect x="189" y="211" width="104" height="25" rx="12.5" opacity=".96"/>
+    <rect x="189" y="256" width="78" height="25" rx="12.5" opacity=".76"/>
+    <rect x="189" y="301" width="54" height="25" rx="12.5" opacity=".52"/>
+  </g>
+</svg>

@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClipMemory 3.0 · Continuum</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --label: #1d1d1f;
+      --secondary: rgba(29, 29, 31, .62);
+      --tertiary: rgba(29, 29, 31, .4);
+      --content: rgba(247, 247, 250, .97);
+      --content-solid: #f5f5f7;
+      --row: #ffffff;
+      --row-hover: rgba(0, 122, 255, .07);
+      --glass: rgba(242, 245, 250, .66);
+      --glass-strong: rgba(248, 249, 252, .84);
+      --glass-border: rgba(255, 255, 255, .72);
+      --line: rgba(60, 60, 67, .15);
+      --fill: rgba(120, 120, 128, .12);
+      --accent: #007aff;
+      --accent-soft: rgba(0, 122, 255, .14);
+      --brand: #ff6b4a;
+      --green: #28a745;
+      --shadow: 0 28px 80px rgba(37, 52, 79, .22), 0 3px 12px rgba(37, 52, 79, .1);
+      --glass-shadow: 0 18px 50px rgba(41, 55, 81, .18), inset 0 1px 0 rgba(255,255,255,.5);
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --label: #f5f5f7;
+      --secondary: rgba(245, 245, 247, .64);
+      --tertiary: rgba(245, 245, 247, .4);
+      --content: rgba(28, 28, 31, .97);
+      --content-solid: #202022;
+      --row: #2c2c2f;
+      --row-hover: rgba(10, 132, 255, .14);
+      --glass: rgba(31, 34, 41, .64);
+      --glass-strong: rgba(37, 39, 46, .86);
+      --glass-border: rgba(255, 255, 255, .13);
+      --line: rgba(255, 255, 255, .12);
+      --fill: rgba(120, 120, 128, .22);
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, .24);
+      --brand: #ff7961;
+      --green: #30d158;
+      --shadow: 0 30px 90px rgba(0, 0, 0, .48), 0 3px 14px rgba(0, 0, 0, .26);
+      --glass-shadow: 0 20px 54px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255,255,255,.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      color: var(--label);
+      background: #cad6e8;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif;
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background:
+        radial-gradient(ellipse at 15% 12%, rgba(255, 211, 181, .95) 0, transparent 42%),
+        radial-gradient(ellipse at 83% 16%, rgba(171, 203, 255, .95) 0, transparent 45%),
+        radial-gradient(ellipse at 72% 88%, rgba(180, 164, 236, .85) 0, transparent 44%),
+        linear-gradient(145deg, #e7eef5, #b9c9df 55%, #d6cbe5);
+    }
+    html[data-theme="dark"] body { background: #111827; }
+    html[data-theme="dark"] body::before {
+      background:
+        radial-gradient(ellipse at 15% 12%, rgba(116, 70, 83, .8) 0, transparent 43%),
+        radial-gradient(ellipse at 83% 16%, rgba(46, 84, 133, .9) 0, transparent 46%),
+        radial-gradient(ellipse at 72% 88%, rgba(77, 60, 119, .82) 0, transparent 46%),
+        linear-gradient(145deg, #202d3e, #111827 58%, #282038);
+    }
+    button, input, select { font: inherit; }
+    button { color: inherit; }
+    button, select { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(0,122,255,.38); outline-offset: 2px; }
+    button { -webkit-tap-highlight-color: transparent; }
+    .glass {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: blur(28px) saturate(1.45);
+      backdrop-filter: blur(28px) saturate(1.45);
+    }
+    html.reduced .glass {
+      background: var(--glass-strong);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .lab-header {
+      width: min(1420px, calc(100% - 32px));
+      min-height: 68px;
+      margin: 16px auto 0;
+      padding: 10px 12px 10px 18px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .identity { display: flex; align-items: center; gap: 11px; min-width: 218px; }
+    .identity svg { width: 36px; height: 36px; }
+    .identity strong { display: block; font-size: 15px; letter-spacing: -.02em; }
+    .identity span { display: block; margin-top: 2px; color: var(--secondary); font-size: 10px; letter-spacing: .11em; text-transform: uppercase; }
+    .lab-tabs { display: flex; gap: 3px; padding: 4px; border-radius: 12px; background: var(--fill); overflow-x: auto; }
+    .lab-tabs button { border: 0; background: transparent; border-radius: 9px; padding: 8px 13px; white-space: nowrap; color: var(--secondary); }
+    .lab-tabs button.active { color: var(--label); background: var(--row); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    .lab-controls { margin-left: auto; display: flex; gap: 7px; }
+    .pill-button, .icon-button {
+      border: 1px solid var(--line);
+      background: var(--fill);
+      border-radius: 10px;
+      min-height: 34px;
+      padding: 0 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .icon-button { width: 34px; padding: 0; }
+    .pill-button:hover, .icon-button:hover { background: var(--accent-soft); }
+    .pill-button.active { color: var(--accent); background: var(--accent-soft); }
+    .stage {
+      width: min(1420px, calc(100% - 32px));
+      height: calc(100vh - 112px);
+      min-height: 750px;
+      margin: 0 auto;
+      padding: 22px 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stage.quick-stage { align-items: flex-end; }
+    .quick-wrap { width: min(1180px, 100%); position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .quick-caption { align-self: flex-start; margin-left: 12px; color: rgba(255,255,255,.9); text-shadow: 0 1px 8px rgba(0,0,0,.24); }
+    .quick-caption strong { display: block; font-size: 22px; letter-spacing: -.03em; }
+    .quick-caption span { display: block; margin-top: 4px; font-size: 12px; }
+    html[data-theme="light"] .quick-caption { color: #24324a; text-shadow: 0 1px 10px rgba(255,255,255,.4); }
+    .recall-panel { width: 100%; border-radius: 25px; padding: 13px; }
+    .recall-search-row { display: flex; align-items: center; gap: 9px; }
+    .search-box { min-width: 0; flex: 1; height: 43px; border-radius: 13px; background: var(--fill); border: 1px solid transparent; display: flex; align-items: center; gap: 9px; padding: 0 12px; }
+    .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search-box svg { color: var(--secondary); flex: none; }
+    .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--label); font-size: 15px; }
+    .search-box input::placeholder { color: var(--secondary); }
+    .key { border: 1px solid var(--line); border-bottom-width: 2px; background: var(--row); color: var(--secondary); border-radius: 5px; padding: 2px 6px; font-size: 10px; white-space: nowrap; }
+    .privacy-button { border: 0; border-radius: 11px; min-height: 38px; padding: 0 11px; display: flex; align-items: center; gap: 6px; color: var(--green); background: var(--fill); }
+    .memory-rail { display: flex; gap: 9px; overflow-x: auto; padding: 13px 2px 8px; scrollbar-width: thin; }
+    .memory-cell { flex: 0 0 145px; height: 112px; padding: 0; text-align: left; border: 2px solid transparent; border-radius: 15px; background: var(--row); overflow: hidden; position: relative; box-shadow: 0 1px 4px rgba(0,0,0,.08); transition: transform .16s ease, border-color .16s ease; }
+    .memory-cell:hover { transform: translateY(-2px); }
+    .memory-cell.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .cell-body { height: 77px; padding: 11px; overflow: hidden; font-size: 11px; line-height: 1.48; color: var(--label); }
+    .cell-body.code { font-family: "SF Mono", ui-monospace, monospace; font-size: 9px; white-space: pre-wrap; }
+    .cell-body.image { padding: 0; }
+    .cell-body.image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cell-body.link { display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+    .cell-body.link strong { color: var(--accent); font-size: 12px; }
+    .cell-footer { height: 31px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 9px; color: var(--secondary); font-size: 10px; }
+    .pin-dot { color: var(--brand); }
+    .rail-footer { display: flex; align-items: center; gap: 14px; min-height: 27px; padding: 1px 4px 0; color: var(--secondary); font-size: 11px; }
+    .rail-footer .footer-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+    .text-button { border: 0; background: transparent; color: var(--accent); padding: 5px; }
+    .capture-banner { margin-top: 9px; padding: 9px 11px; border-radius: 10px; background: rgba(255,107,74,.14); color: var(--brand); }
+    .empty-state { width: 100%; padding: 36px 20px; text-align: center; color: var(--secondary); }
+    .empty-state strong { display: block; color: var(--label); font-size: 15px; margin-bottom: 6px; }
+    .quick-preview, .command-menu { width: min(620px, calc(100% - 32px)); border-radius: 22px; padding: 18px; align-self: center; }
+    .preview-header { display: flex; align-items: center; gap: 8px; color: var(--secondary); font-size: 11px; }
+    .preview-header strong { color: var(--label); font-size: 13px; }
+    .preview-header .icon-button { margin-left: auto; }
+    .preview-content { margin: 15px 0; max-height: 250px; overflow: auto; line-height: 1.65; font-size: 15px; }
+    .preview-content img { width: 100%; max-height: 240px; object-fit: cover; border-radius: 13px; display: block; }
+    .preview-content pre { margin: 0; white-space: pre-wrap; font: 12px/1.65 "SF Mono", ui-monospace, monospace; }
+    .preview-actions { display: flex; align-items: center; gap: 8px; }
+    .primary-button, .secondary-button { min-height: 34px; border-radius: 9px; padding: 0 14px; border: 0; }
+    .primary-button { color: white; background: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.24); }
+    .secondary-button { background: var(--fill); border: 1px solid var(--line); }
+    .preview-actions .secondary-button:last-child { margin-left: auto; }
+    .command-menu h2 { margin: 0 0 12px; font-size: 16px; }
+    .command-list { display: grid; gap: 4px; margin-top: 10px; }
+    .command-list button { border: 0; background: transparent; border-radius: 10px; padding: 10px; display: flex; align-items: center; gap: 10px; text-align: left; }
+    .command-list button:hover { background: var(--accent-soft); }
+    .command-list button span { margin-left: auto; color: var(--secondary); font-size: 11px; }
+    .native-window { width: 100%; height: 100%; min-height: 680px; position: relative; display: grid; grid-template-columns: 218px minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr); border: 1px solid var(--glass-border); border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); background: var(--content); }
+    .traffic { position: absolute; z-index: 4; left: 18px; top: 23px; display: flex; gap: 8px; }
+    .traffic i { display: block; width: 12px; height: 12px; border-radius: 50%; }
+    .traffic i:nth-child(1) { background: #ff5f57; }
+    .traffic i:nth-child(2) { background: #febc2e; }
+    .traffic i:nth-child(3) { background: #28c840; }
+    .window-toolbar { grid-column: 2; grid-row: 1; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 0 15px; background: var(--glass); border-bottom: 1px solid var(--line); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
+    html.reduced .window-toolbar { background: var(--glass-strong); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .window-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
+    .toolbar-spacer { flex: 1; }
+    .segmented { display: flex; padding: 3px; border-radius: 9px; background: var(--fill); }
+    .segmented button { border: 0; min-width: 56px; padding: 5px 9px; border-radius: 7px; background: transparent; color: var(--secondary); }
+    .segmented button.active { background: var(--row); color: var(--label); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .toolbar-search { width: 190px; height: 31px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: var(--fill); padding: 0 8px; color: var(--secondary); }
+    .toolbar-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--label); }
+    .sidebar { grid-column: 1; grid-row: 1 / 3; position: relative; padding: 61px 11px 14px; border-right: 1px solid var(--glass-border); overflow: hidden; }
+    .sidebar::after { content: ""; position: absolute; inset: auto -30px -40px 30px; height: 180px; background: url('v3-abstract-landscape.png') center/cover; filter: blur(28px); opacity: .2; pointer-events: none; }
+    .sidebar-section { position: relative; z-index: 1; margin: 12px 8px 7px; color: var(--secondary); font-size: 11px; font-weight: 600; }
+    .sidebar button { position: relative; z-index: 1; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; display: flex; align-items: center; gap: 9px; text-align: left; color: var(--label); }
+    .sidebar button:hover { background: var(--fill); }
+    .sidebar button.active { background: var(--accent-soft); color: var(--accent); }
+    .sidebar button .count { margin-left: auto; color: var(--secondary); font-size: 11px; }
+    .sidebar-status { position: absolute; z-index: 1; left: 18px; right: 18px; bottom: 17px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 11px; line-height: 1.6; }
+    .sidebar-status strong { display: flex; align-items: center; gap: 6px; color: var(--green); font-weight: 500; }
+    .main-content { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; background: var(--content); }
+    .main-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 286px; }
+    .main-layout.no-inspector { grid-template-columns: minmax(0, 1fr); }
+    .main-layout.no-inspector .inspector { display: none; }
+    .history-content { min-width: 0; overflow: auto; padding: 18px 20px 30px; }
+    .content-heading { display: flex; align-items: baseline; gap: 9px; margin: 2px 4px 14px; }
+    .content-heading h1 { margin: 0; font-size: 25px; letter-spacing: -.035em; }
+    .content-heading span { color: var(--secondary); }
+    .date-heading { margin: 20px 7px 7px; color: var(--secondary); font-size: 11px; font-weight: 600; }
+    .history-list { display: grid; gap: 3px; }
+    .history-row { width: 100%; min-height: 66px; border: 0; border-radius: 11px; background: transparent; display: grid; grid-template-columns: 42px minmax(0,1fr) auto; align-items: center; gap: 11px; padding: 8px 11px; text-align: left; }
+    .history-row:hover { background: var(--row-hover); }
+    .history-row.selected { background: var(--accent); color: white; }
+    .type-thumbnail { width: 42px; height: 42px; border-radius: 9px; background: var(--row); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--accent); overflow: hidden; }
+    .type-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+    .row-copy { min-width: 0; }
+    .row-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+    .row-copy span { display: block; margin-top: 5px; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .history-row.selected .row-copy span, .history-row.selected .row-time { color: rgba(255,255,255,.74); }
+    .row-time { color: var(--secondary); font-size: 10px; white-space: nowrap; }
+    .inspector { min-width: 0; padding: 20px 18px; border-left: 1px solid var(--line); background: var(--content-solid); overflow: auto; }
+    .inspector-eyebrow { color: var(--secondary); font-size: 11px; }
+    .inspector h2 { margin: 7px 0 15px; font-size: 18px; letter-spacing: -.025em; }
+    .inspector-preview { min-height: 150px; max-height: 230px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--row); padding: 15px; line-height: 1.6; }
+    .inspector-preview img { width: calc(100% + 30px); height: 150px; margin: -15px -15px 12px; object-fit: cover; display: block; }
+    .inspector-preview pre { margin: 0; white-space: pre-wrap; font: 10px/1.55 "SF Mono", ui-monospace, monospace; }
+    .metadata { margin: 17px 0; display: grid; gap: 10px; }
+    .metadata div { display: flex; justify-content: space-between; gap: 15px; font-size: 11px; }
+    .metadata dt { color: var(--secondary); }
+    .metadata dd { margin: 0; text-align: right; }
+    .inspector-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .inspector-actions .primary-button { grid-column: 1 / 3; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; }
+    .gallery-card { min-height: 160px; border: 2px solid transparent; border-radius: 14px; background: var(--row); padding: 0; overflow: hidden; text-align: left; }
+    .gallery-card.selected { border-color: var(--accent); }
+    .gallery-card .cell-body { height: 116px; }
+    .gallery-card .cell-footer { height: 40px; }
+    .settings-content { height: 100%; overflow: auto; padding: 25px 32px 40px; background: var(--content); }
+    .settings-content h1 { margin: 0 0 23px; font-size: 27px; letter-spacing: -.035em; }
+    .settings-group { margin-bottom: 20px; }
+    .settings-group > h2 { margin: 0 0 7px 12px; color: var(--secondary); font-size: 11px; font-weight: 500; }
+    .form-card { border: 1px solid var(--line); border-radius: 13px; background: var(--row); overflow: hidden; }
+    .form-row { min-height: 51px; padding: 10px 14px; display: flex; align-items: center; gap: 18px; border-bottom: 1px solid var(--line); }
+    .form-row:last-child { border-bottom: 0; }
+    .form-label { flex: 1; min-width: 0; }
+    .form-label strong { display: block; font-weight: 500; }
+    .form-label span { display: block; margin-top: 4px; color: var(--secondary); font-size: 11px; line-height: 1.4; }
+    .switch { position: relative; width: 42px; height: 25px; flex: none; }
+    .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .switch span { position: absolute; inset: 0; border-radius: 20px; background: rgba(120,120,128,.3); transition: background .16s ease; }
+    .switch span::after { content: ""; position: absolute; width: 21px; height: 21px; left: 2px; top: 2px; border-radius: 50%; background: white; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform .16s ease; }
+    .switch input:checked + span { background: var(--accent); }
+    .switch input:checked + span::after { transform: translateX(17px); }
+    .switch input:focus-visible + span { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+    .form-row select { min-width: 130px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; background: var(--fill); color: var(--label); }
+    .shortcut { min-width: 105px; text-align: center; }
+    .icon-content { height: 100%; overflow: auto; padding: 28px 34px; background: var(--content); }
+    .icon-content h1 { margin: 0; font-size: 27px; letter-spacing: -.035em; }
+    .icon-intro { max-width: 620px; margin: 8px 0 26px; color: var(--secondary); line-height: 1.6; }
+    .icon-showcase { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+    .icon-hero { border: 1px solid var(--line); border-radius: 20px; min-height: 350px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--row); }
+    .icon-hero svg { width: 210px; height: 210px; filter: drop-shadow(0 18px 24px rgba(33,72,132,.22)); }
+    .icon-hero strong { margin-top: 20px; font-size: 17px; }
+    .icon-hero span { margin-top: 5px; color: var(--secondary); }
+    .icon-variants { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .icon-variant { min-height: 165px; border: 1px solid var(--line); border-radius: 17px; background: var(--row); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--secondary); }
+    .icon-variant.dark { background: #202126; color: rgba(255,255,255,.65); }
+    .icon-variant.tinted { background: #e8dfcf; color: #756b5b; }
+    .icon-variant svg { width: 82px; height: 82px; }
+    .icon-spec { margin-top: 22px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .spec { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--row); }
+    .spec strong { display: block; margin-bottom: 5px; }
+    .spec span { color: var(--secondary); font-size: 11px; line-height: 1.5; }
+    .icon-export { margin-top: 20px; }
+    .toast { position: fixed; z-index: 20; left: 50%; bottom: 26px; transform: translateX(-50%); padding: 11px 17px; border-radius: 12px; background: var(--glass-strong); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); color: var(--label); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+    svg.symbol { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    @media (max-width: 1050px) {
+      .lab-header { flex-wrap: wrap; gap: 10px; }
+      .identity { min-width: 180px; }
+      .lab-tabs { order: 3; width: 100%; }
+      .stage { height: auto; min-height: 780px; }
+      .native-window { grid-template-columns: 184px minmax(0,1fr); }
+      .main-layout { grid-template-columns: minmax(0,1fr) 240px; }
+      .toolbar-search { width: 145px; }
+      .window-title { display: none; }
+      .icon-showcase { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 760px) {
+      .lab-header { width: calc(100% - 20px); margin-top: 10px; padding: 10px; }
+      .identity { min-width: 0; }
+      .identity span { display: none; }
+      .lab-controls { gap: 4px; }
+      .lab-controls .pill-button { padding: 0 8px; font-size: 11px; }
+      .stage { width: calc(100% - 20px); padding: 14px 0 20px; min-height: 720px; }
+      .quick-caption { margin-left: 4px; }
+      .recall-panel { padding: 10px; border-radius: 20px; }
+      .privacy-button span, .rail-footer > span:nth-child(n+3) { display: none; }
+      .memory-cell { flex-basis: 132px; }
+      .native-window { min-height: 680px; grid-template-columns: minmax(0,1fr); grid-template-rows: 106px minmax(0,1fr); }
+      .traffic { top: 17px; }
+      .window-toolbar { grid-column: 1; grid-row: 1; padding: 42px 10px 8px; flex-wrap: wrap; gap: 6px; }
+      .window-toolbar > .icon-button:first-of-type { position: absolute; top: 7px; right: 10px; }
+      .toolbar-spacer { display: none; }
+      .toolbar-search { flex: 1; width: auto; }
+      .sidebar { display: none; }
+      .main-content { grid-column: 1; grid-row: 2; }
+      .main-layout { grid-template-columns: minmax(0,1fr); }
+      .inspector { display: none; }
+      .history-content { padding: 15px 10px 24px; }
+      .content-heading h1 { font-size: 23px; }
+      .settings-content, .icon-content { padding: 20px 15px 30px; }
+      .icon-spec { grid-template-columns: 1fr; }
+      .icon-hero { min-height: 290px; }
+      .icon-hero svg { width: 165px; height: 165px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="native-lab"></div>
+  <script>
+    const items = [
+      { id: 'notes', kind: 'text', title: '把记忆留在手边', content: '三代不再试图成为另一个启动器。它只做好一件事：让刚刚复制的内容，在需要时安静地回到手边。', source: '备忘录', time: '09:41', day: '今天' },
+      { id: 'code', kind: 'code', title: '本地采集命令', content: 'clipmemory capture \\\n  --store local \\\n  --encrypt aes-gcm \\\n  --index memory-only', source: '终端', time: '09:38', day: '今天' },
+      { id: 'image', kind: 'image', title: '晨雾山脊', content: '晨雾中的山脊，图片剪贴板预览。', source: 'Figma', time: '09:32', day: '今天' },
+      { id: 'link', kind: 'link', title: 'ClipMemory 项目仓库', content: 'https://github.com/irykelee/clipmemory', source: 'Safari', time: '09:18', day: '今天' },
+      { id: 'secret', kind: 'text', title: '临时验证码', content: '824 106', source: '信息', time: '08:54', day: '今天', sensitive: true },
+      { id: 'json', kind: 'code', title: '隐私配置', content: '{\n  "cloudSync": false,\n  "plaintextIndex": "memory",\n  "lockOnSleep": true\n}', source: 'Xcode', time: '昨天 22:16', day: '昨天' },
+      { id: 'mail', kind: 'text', title: '设计评审回复', content: '这版保留内容优先的路径，同时让窗口和控件更接近系统原生的使用习惯。', source: '邮件', time: '昨天 18:07', day: '昨天' }
+    ];
+    const state = {
+      view: 'quick', theme: 'light', reduced: false,
+      query: '', actionQuery: '', selected: 'notes', filter: 'all',
+      preview: false, actions: false, inspector: true, display: 'list',
+      settingsTab: 'privacy', locked: false, paused: false, toast: '',
+      pinned: new Set(['notes']), deleted: new Set(),
+      toggles: { capture: true, exclude: true, lock: true, mask: true, ocr: false, backup: true }
+    };
+    const root = document.getElementById('native-lab');
+    let toastTimer;
+    const paths = {
+      search: '<circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path>',
+      lock: '<rect x="6" y="10" width="12" height="10" rx="3"></rect><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3"></path>',
+      pause: '<path d="M9 6v12M15 6v12"></path>',
+      gear: '<circle cx="12" cy="12" r="3"></circle><path d="M19 13.5v-3l-2-.7a7 7 0 0 0-.7-1.6l.9-1.9-2.1-2.1-1.9.9a7 7 0 0 0-1.6-.7L10.5 2h-3l-.7 2a7 7 0 0 0-1.6.7l-1.9-.9-2.1 2.1.9 1.9a7 7 0 0 0-.7 1.6l-2 .7v3l2 .7a7 7 0 0 0 .7 1.6l-.9 1.9 2.1 2.1 1.9-.9a7 7 0 0 0 1.6.7l.7 2h3l.7-2a7 7 0 0 0 1.6-.7l1.9.9 2.1-2.1-.9-1.9a7 7 0 0 0 .7-1.6z" transform="translate(3) scale(.75)"></path>',
+      sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M9 4v16"></path>',
+      list: '<path d="M9 6h11M9 12h11M9 18h11"></path><circle cx="4.5" cy="6" r=".8"></circle><circle cx="4.5" cy="12" r=".8"></circle><circle cx="4.5" cy="18" r=".8"></circle>',
+      grid: '<rect x="4" y="4" width="6" height="6" rx="1"></rect><rect x="14" y="4" width="6" height="6" rx="1"></rect><rect x="4" y="14" width="6" height="6" rx="1"></rect><rect x="14" y="14" width="6" height="6" rx="1"></rect>',
+      pin: '<path d="m9 3 6 6M7 10l7-7 4 4-7 7M12 12l-7 7M5 19l-2 2"></path>',
+      copy: '<rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path>',
+      trash: '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"></path>',
+      close: '<path d="m7 7 10 10M17 7 7 17"></path>',
+      more: '<circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle>',
+      text: '<path d="M5 5h14M12 5v14M8 19h8"></path>',
+      code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"></path>',
+      link: '<path d="m10 14 4-4M8 16l-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0M16 8l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" transform="translate(-1)"></path>',
+      image: '<rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m4 17 5-5 4 4 3-3 5 5"></path>',
+      check: '<path d="m5 12 4 4L19 6"></path>',
+      sun: '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"></path>',
+      moon: '<path d="M20 15a8 8 0 0 1-11-11 8 8 0 1 0 11 11z"></path>'
+    };
+    function symbol(name) { return `<svg class="symbol" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.text}</svg>`; }
+    function logoSVG(variant = 'default') {
+      const palettes = {
+        default: ['#287cef', '#a9d9ff', '#f5f9ff', '#ff7256'],
+        dark: ['#172334', '#527a9f', '#dce9f5', '#ff7961'],
+        clear: ['#dce8f4', '#b4c9dc', '#f7fbff', '#e76650'],
+        tinted: ['#b8aa91', '#d8cdb9', '#eee7da', '#7c6e58']
+      };
+      const p = palettes[variant] || palettes.default;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="ClipMemory Continuum 分层图标"><rect x="3" y="3" width="90" height="90" rx="23" fill="${p[0]}"/><rect x="22" y="18" width="53" height="60" rx="15" fill="${p[1]}" opacity=".66" transform="rotate(-7 48 48)"/><rect x="19" y="19" width="55" height="58" rx="15" fill="${p[2]}" opacity=".88"/><path d="M60 31H35v34h25V53h-8V41h8z" fill="${p[0]}" opacity=".82"/><rect x="50" y="41" width="28" height="18" rx="5" fill="${p[3]}"/><path d="M25 24h38" stroke="#fff" stroke-opacity=".52" stroke-width="2" stroke-linecap="round"/></svg>`;
+    }
+    function visibleItems() {
+      const q = state.query.trim().toLowerCase();
+      return items.filter(item => !state.deleted.has(item.id))
+        .filter(item => state.filter === 'all' || (state.filter === 'pinned' ? state.pinned.has(item.id) : item.kind === state.filter))
+        .filter(item => !q || `${item.title} ${item.content} ${item.source}`.toLowerCase().includes(q));
+    }
+    function currentItem() {
+      const list = visibleItems();
+      return list.find(item => item.id === state.selected) || list[0] || null;
+    }
+    function safeContent(item) {
+      return state.locked && item.sensitive ? '敏感内容已隐藏，解锁后可以查看。' : item.content;
+    }
+    function typeIcon(kind) { return symbol(kind === 'text' ? 'text' : kind); }
+    function cellMarkup(item, gallery = false) {
+      const content = item.kind === 'image'
+        ? '<img src="v3-abstract-landscape.png" alt="晨雾山脊">'
+        : item.kind === 'link'
+          ? `<strong>github.com</strong><span>/irykelee/clipmemory</span>`
+          : safeContent(item);
+      return `<button class="${gallery ? 'gallery-card' : 'memory-cell'}${item.id === state.selected ? ' selected' : ''}" data-id="${item.id}" aria-label="选择 ${item.title}"><div class="cell-body ${item.kind}">${content}</div><div class="cell-footer"><span>${item.source}</span><span>${state.pinned.has(item.id) ? '<i class="pin-dot">●</i> ' : ''}${item.time}</span></div></button>`;
+    }
+    function quickPreview(item) {
+      if (!item) return '';
+      const body = item.kind === 'image' ? '<img src="v3-abstract-landscape.png" alt="晨雾山脊预览">' : item.kind === 'code' ? `<pre>${safeContent(item)}</pre>` : safeContent(item);
+      return `<section class="quick-preview glass" aria-label="内容预览"><div class="preview-header">${typeIcon(item.kind)}<strong>${item.title}</strong><span>${item.source} · ${item.time}</span><button class="icon-button" data-action="close-preview" aria-label="关闭预览">${symbol('close')}</button></div><div class="preview-content">${body}</div><div class="preview-actions"><button class="primary-button" data-action="paste">回贴 <span class="key">↵</span></button><button class="secondary-button" data-action="pin">${state.pinned.has(item.id) ? '取消固定' : '固定'}</button><button class="secondary-button" data-action="copy">复制内容</button></div></section>`;
+    }
+    function commandMenu() {
+      const commands = [
+        ['paste', '回贴所选内容', '↵', 'copy'], ['pin', state.pinned.has(state.selected) ? '取消固定' : '固定到顶部', '⌘ P', 'pin'],
+        ['copy', '复制而不回贴', '⌘ C', 'copy'], ['lock', state.locked ? '解锁剪贴板' : '锁定剪贴板', '⌘ L', 'lock'],
+        ['open-settings', '打开设置', '⌘ ,', 'gear'], ['delete', '移除这条记录', '⌫', 'trash']
+      ].filter(command => !state.actionQuery || command[1].toLowerCase().includes(state.actionQuery.toLowerCase()));
+      return `<section class="command-menu glass"><h2>对所选内容执行</h2><div class="search-box">${symbol('search')}<input id="action-search" data-input="action" value="${state.actionQuery}" placeholder="搜索动作" aria-label="搜索动作"></div><div class="command-list">${commands.map(command => `<button data-action="${command[0]}">${symbol(command[3])}${command[1]}<span>${command[2]}</span></button>`).join('') || '<div class="empty-state">没有匹配的动作</div>'}</div></section>`;
+    }
+    function quickView() {
+      const list = visibleItems();
+      return `<main class="stage quick-stage"><div class="quick-wrap"><div class="quick-caption"><strong>继续刚才的工作。</strong><span>复制过的内容，只在需要时出现。</span></div>${state.preview ? quickPreview(currentItem()) : ''}${state.actions ? commandMenu() : ''}<section class="recall-panel glass" aria-label="ClipMemory QuickBar"><div class="recall-search-row"><div class="search-box">${symbol('search')}<input id="quick-search" data-input="search" value="${state.query}" placeholder="搜索复制过的内容" aria-label="搜索剪贴板"><span class="key">⌘ K</span></div><button class="privacy-button" data-action="lock">${symbol('lock')}<span>${state.locked ? '已锁定' : '仅本机 · 已解锁'}</span></button><button class="icon-button" data-action="pause" aria-label="${state.paused ? '继续捕获' : '暂停捕获'}">${symbol('pause')}</button><button class="icon-button" data-action="open-settings" aria-label="设置">${symbol('gear')}</button></div>${state.paused ? '<div class="capture-banner">捕获已暂停。现有内容仍可搜索和回贴。</div>' : ''}${list.length ? `<div class="memory-rail">${list.map(item => cellMarkup(item)).join('')}</div>` : '<div class="empty-state"><strong>没有找到匹配内容</strong>换个关键词，或清除搜索查看全部记录。</div>'}<div class="rail-footer"><span>${list.length} 条记忆</span><span>← → 选择</span><span>Space 预览</span><span>Enter 回贴</span><div class="footer-actions"><button class="text-button" data-action="actions">动作 ⌘K</button><button class="text-button" data-view="main">全部历史</button></div></div></section></div></main>`;
+    }
+    function sidebarMarkup(settings = false) {
+      if (settings) {
+        const tabs = [['general','gear','通用'],['privacy','lock','隐私与安全'],['storage','copy','存储'],['shortcuts','code','快捷键']];
+        return `<aside class="sidebar glass"><div class="traffic"><i></i><i></i><i></i></div><div class="sidebar-section">ClipMemory</div>${tabs.map(tab => `<button class="${state.settingsTab === tab[0] ? 'active' : ''}" data-settings="${tab[0]}">${symbol(tab[1])}${tab[2]}</button>`).join('')}<div class="sidebar-status"><strong>${symbol('lock')}本地加密已开启</strong>搜索索引只保存在内存中</div></aside>`;
+      }
+      const filters = [['all','sidebar','全部记录'],['pinned','pin','已固定'],['text','text','文本'],['link','link','链接'],['image','image','图片'],['code','code','代码']];
+      return `<aside class="sidebar glass"><div class="traffic"><i></i><i></i><i></i></div><div class="sidebar-section">资料库</div>${filters.map(filter => `<button class="${state.filter === filter[0] ? 'active' : ''}" data-filter="${filter[0]}">${symbol(filter[1])}${filter[2]}${filter[0] === 'all' ? `<span class="count">${items.length - state.deleted.size}</span>` : ''}</button>`).join('')}<div class="sidebar-section">状态</div><button data-action="pause">${symbol('pause')}${state.paused ? '继续捕获' : '暂停捕获'}</button><button data-action="lock">${symbol('lock')}${state.locked ? '解锁' : '立即锁定'}</button><div class="sidebar-status"><strong>${symbol('lock')}${state.locked ? '剪贴板已锁定' : '本地加密已开启'}</strong>搜索索引只保存在内存中</div></aside>`;
+    }
+    function rowMarkup(item) {
+      return `<button class="history-row${item.id === state.selected ? ' selected' : ''}" data-id="${item.id}"><span class="type-thumbnail">${item.kind === 'image' ? '<img src="v3-abstract-landscape.png" alt="">' : typeIcon(item.kind)}</span><span class="row-copy"><strong>${item.title}${state.pinned.has(item.id) ? ' · 已固定' : ''}</strong><span>${item.source} · ${safeContent(item)}</span></span><span class="row-time">${item.time}</span></button>`;
+    }
+    function inspectorMarkup(item) {
+      if (!item) return '<aside class="inspector"><div class="empty-state">选择一条记录查看详情</div></aside>';
+      const body = item.kind === 'image' ? '<img src="v3-abstract-landscape.png" alt="晨雾山脊">' : item.kind === 'code' ? `<pre>${safeContent(item)}</pre>` : safeContent(item);
+      return `<aside class="inspector"><div class="inspector-eyebrow">${item.kind.toUpperCase()} / ${item.day}</div><h2>${item.title}</h2><div class="inspector-preview">${body}</div><dl class="metadata"><div><dt>来源</dt><dd>${item.source}</dd></div><div><dt>复制时间</dt><dd>${item.time}</dd></div><div><dt>存储</dt><dd>AES-GCM · 本机</dd></div><div><dt>状态</dt><dd>${state.pinned.has(item.id) ? '已固定' : '普通记录'}</dd></div></dl><div class="inspector-actions"><button class="primary-button" data-action="paste">回贴到当前应用</button><button class="secondary-button" data-action="pin">${state.pinned.has(item.id) ? '取消固定' : '固定'}</button><button class="secondary-button" data-action="delete">移除</button></div></aside>`;
+    }
+    function mainView() {
+      const list = visibleItems();
+      const groups = ['今天','昨天'].map(day => ({ day, entries: list.filter(item => item.day === day) })).filter(group => group.entries.length);
+      const content = state.display === 'gallery'
+        ? `<div class="gallery-grid">${list.map(item => cellMarkup(item, true)).join('')}</div>`
+        : groups.map(group => `<div class="date-heading">${group.day}</div><div class="history-list">${group.entries.map(rowMarkup).join('')}</div>`).join('');
+      return `<main class="stage"><section class="native-window">${sidebarMarkup()}<header class="window-toolbar"><button class="icon-button" data-action="toggle-sidebar" aria-label="侧栏">${symbol('sidebar')}</button><span class="window-title">ClipMemory</span><div class="toolbar-spacer"></div><div class="segmented"><button class="${state.display === 'list' ? 'active' : ''}" data-display="list">列表</button><button class="${state.display === 'gallery' ? 'active' : ''}" data-display="gallery">画廊</button></div><div class="toolbar-search">${symbol('search')}<input id="main-search" data-input="search" value="${state.query}" placeholder="搜索" aria-label="搜索历史"></div><button class="icon-button${state.inspector ? ' active' : ''}" data-action="inspector" aria-label="切换检查器">${symbol('sidebar')}</button></header><div class="main-content"><div class="main-layout${state.inspector ? '' : ' no-inspector'}"><section class="history-content"><div class="content-heading"><h1>${state.filter === 'pinned' ? '已固定' : '剪贴板'}</h1><span>${list.length} 条</span></div>${list.length ? content : '<div class="empty-state"><strong>这里还没有匹配内容</strong>清除搜索或切换左侧分类。</div>'}</section>${inspectorMarkup(currentItem())}</div></div></section></main>`;
+    }
+    function switchMarkup(key) {
+      return `<label class="switch"><input type="checkbox" data-toggle="${key}" ${state.toggles[key] ? 'checked' : ''} aria-label="切换设置"><span></span></label>`;
+    }
+    function settingsForm() {
+      if (state.settingsTab === 'general') return `<div class="settings-group"><h2>启动与捕获</h2><div class="form-card"><div class="form-row"><div class="form-label"><strong>登录后启动 ClipMemory</strong><span>在后台等待快捷键唤醒</span></div>${switchMarkup('capture')}</div><div class="form-row"><div class="form-label"><strong>菜单栏图标</strong><span>显示当前捕获与锁定状态</span></div>${switchMarkup('backup')}</div></div></div>`;
+      if (state.settingsTab === 'storage') return `<div class="settings-group"><h2>历史记录</h2><div class="form-card"><div class="form-row"><div class="form-label"><strong>保留期限</strong><span>固定内容不会自动过期</span></div><select data-setting="retention" aria-label="保留期限"><option>30 天</option><option>90 天</option><option>1 年</option></select></div><div class="form-row"><div class="form-label"><strong>存储位置</strong><span>仅保存在这台 Mac 上</span></div><button class="secondary-button" data-action="backup">导出加密备份</button></div></div></div>`;
+      if (state.settingsTab === 'shortcuts') return `<div class="settings-group"><h2>全局快捷键</h2><div class="form-card"><div class="form-row"><div class="form-label"><strong>显示 QuickBar</strong></div><span class="key shortcut">⌥ Space</span></div><div class="form-row"><div class="form-label"><strong>显示动作菜单</strong></div><span class="key shortcut">⌘ K</span></div><div class="form-row"><div class="form-label"><strong>立即锁定</strong></div><span class="key shortcut">⌘ L</span></div></div></div>`;
+      return `<div class="settings-group"><h2>隐私</h2><div class="form-card"><div class="form-row"><div class="form-label"><strong>忽略密码管理器</strong><span>不保存来自密码管理器和其他排除应用的内容</span></div>${switchMarkup('exclude')}</div><div class="form-row"><div class="form-label"><strong>隐藏敏感内容</strong><span>预览和列表中隐藏可能的验证码与密钥</span></div>${switchMarkup('mask')}</div><div class="form-row"><div class="form-label"><strong>睡眠时锁定</strong><span>再次解锁前不创建明文搜索索引</span></div>${switchMarkup('lock')}</div></div></div><div class="settings-group"><h2>本地识别</h2><div class="form-card"><div class="form-row"><div class="form-label"><strong>图片文字识别</strong><span>完全在设备上处理，不上传图片</span></div>${switchMarkup('ocr')}</div><div class="form-row"><div class="form-label"><strong>加密备份提醒</strong><span>只提醒，不自动上传到云服务</span></div>${switchMarkup('backup')}</div></div></div>`;
+    }
+    function settingsView() {
+      const names = { general: '通用', privacy: '隐私与安全', storage: '存储', shortcuts: '快捷键' };
+      return `<main class="stage"><section class="native-window">${sidebarMarkup(true)}<header class="window-toolbar"><span class="window-title">设置</span><div class="toolbar-spacer"></div><button class="pill-button" data-view="quick">返回 QuickBar</button></header><div class="main-content"><section class="settings-content"><h1>${names[state.settingsTab]}</h1>${settingsForm()}</section></div></section></main>`;
+    }
+    function iconView() {
+      return `<main class="stage"><section class="native-window" style="grid-template-columns:minmax(0,1fr)"><header class="window-toolbar" style="grid-column:1"><div class="traffic" style="position:static;margin-right:8px"><i></i><i></i><i></i></div><span class="window-title">Continuum 图标系统</span><div class="toolbar-spacer"></div><button class="pill-button" data-view="quick">返回 QuickBar</button></header><div class="main-content" style="grid-column:1"><section class="icon-content"><h1>同一个槽位，新的系统材质。</h1><p class="icon-intro">延续 Local Slot 的识别特征，把线框符号拆成背景、半透明内容层与品牌色内容块。系统负责最终的圆角、折射、阴影和高光，图标本身保持简单。</p><div class="icon-showcase"><div class="icon-hero">${logoSVG(state.theme === 'dark' ? 'dark' : 'default')}<strong>ClipMemory</strong><span>Continuum · layered app icon</span></div><div class="icon-variants"><div class="icon-variant">${logoSVG('default')}<span>默认</span></div><div class="icon-variant dark">${logoSVG('dark')}<span>深色</span></div><div class="icon-variant">${logoSVG('clear')}<span>透明</span></div><div class="icon-variant tinted">${logoSVG('tinted')}<span>着色</span></div></div></div><div class="icon-spec"><div class="spec"><strong>背景层</strong><span>纯实色，不把系统最终材质预先画死。</span></div><div class="spec"><strong>内容层</strong><span>大面积半透明叠片，保留开放槽位轮廓。</span></div><div class="spec"><strong>定位层</strong><span>唯一品牌暖色，表示内容回到手边。</span></div></div><button class="primary-button icon-export" data-action="export">导出概念 SVG</button></section></div></section></main>`;
+    }
+    function render() {
+      const active = document.activeElement;
+      const focusId = active && active.id;
+      const cursor = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+      document.documentElement.dataset.theme = state.theme;
+      document.documentElement.classList.toggle('reduced', state.reduced);
+      const views = { quick: quickView, main: mainView, settings: settingsView, icon: iconView };
+      const tabs = [['quick','QuickBar'],['main','主窗口'],['settings','设置'],['icon','图标与材质']];
+      root.innerHTML = `<header class="lab-header glass"><div class="identity">${logoSVG(state.theme === 'dark' ? 'dark' : 'default')}<div><strong>ClipMemory / Continuum</strong><span>风格 B · macOS 27 native</span></div></div><nav class="lab-tabs" aria-label="设计视图">${tabs.map(tab => `<button class="${state.view === tab[0] ? 'active' : ''}" data-view="${tab[0]}">${tab[1]}</button>`).join('')}</nav><div class="lab-controls"><button class="pill-button${state.reduced ? ' active' : ''}" data-action="transparency">${state.reduced ? '已降低透明度' : '标准材质'}</button><button class="icon-button" data-action="theme" aria-label="切换深浅色">${symbol(state.theme === 'light' ? 'moon' : 'sun')}</button></div></header>${views[state.view]()}${state.toast ? `<div class="toast" role="status">${state.toast}</div>` : ''}`;
+      if (focusId) {
+        const next = document.getElementById(focusId);
+        if (next) { next.focus(); if (cursor !== null && next.setSelectionRange) next.setSelectionRange(cursor, cursor); }
+      }
+    }
+    function notify(message) {
+      state.toast = message;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { state.toast = ''; render(); }, 1800);
+    }
+    function choose(id) {
+      state.selected = id;
+      state.preview = state.view === 'quick' ? state.preview : true;
+      state.actions = false;
+    }
+    function runAction(action) {
+      const item = currentItem();
+      if (action === 'theme') state.theme = state.theme === 'light' ? 'dark' : 'light';
+      else if (action === 'transparency') state.reduced = !state.reduced;
+      else if (action === 'inspector') state.inspector = !state.inspector;
+      else if (action === 'close-preview') state.preview = false;
+      else if (action === 'actions') { state.actions = !state.actions; state.actionQuery = ''; }
+      else if (action === 'open-settings') { state.view = 'settings'; state.actions = false; }
+      else if (action === 'lock') { state.locked = !state.locked; state.actions = false; notify(state.locked ? '已锁定，敏感内容已隐藏' : '已解锁，搜索索引仅在内存中'); }
+      else if (action === 'pause') { state.paused = !state.paused; notify(state.paused ? '已暂停捕获' : '已继续捕获'); }
+      else if (action === 'paste') { if (item) notify(`已回贴「${item.title}」（演示）`); state.preview = false; state.actions = false; }
+      else if (action === 'copy') { if (item) notify('已复制内容（演示）'); state.actions = false; }
+      else if (action === 'pin' && item) { state.pinned.has(item.id) ? state.pinned.delete(item.id) : state.pinned.add(item.id); notify(state.pinned.has(item.id) ? '已固定' : '已取消固定'); state.actions = false; }
+      else if (action === 'delete' && item) { state.deleted.add(item.id); state.selected = visibleItems()[0]?.id || ''; state.preview = false; state.actions = false; notify('已移除这条记录（演示）'); }
+      else if (action === 'backup') notify('加密备份已准备好（演示）');
+      else if (action === 'export') {
+        const blob = new Blob([logoSVG('default')], { type: 'image/svg+xml' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'clipmemory-continuum-icon.svg';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        notify('概念 SVG 已导出');
+      }
+      render();
+    }
+    root.addEventListener('click', event => {
+      const view = event.target.closest('[data-view]');
+      const id = event.target.closest('[data-id]');
+      const filter = event.target.closest('[data-filter]');
+      const settings = event.target.closest('[data-settings]');
+      const display = event.target.closest('[data-display]');
+      const action = event.target.closest('button[data-action]');
+      if (view) { state.view = view.dataset.view; state.actions = false; state.preview = false; state.query = ''; render(); }
+      else if (id) { choose(id.dataset.id); render(); }
+      else if (filter) { state.filter = filter.dataset.filter; state.selected = visibleItems()[0]?.id || ''; render(); }
+      else if (settings) { state.settingsTab = settings.dataset.settings; render(); }
+      else if (display) { state.display = display.dataset.display; render(); }
+      else if (action) runAction(action.dataset.action);
+    });
+    root.addEventListener('input', event => {
+      if (event.target.dataset.input === 'search') { state.query = event.target.value; state.selected = visibleItems()[0]?.id || ''; state.preview = false; render(); }
+      if (event.target.dataset.input === 'action') { state.actionQuery = event.target.value; render(); }
+    });
+    root.addEventListener('change', event => {
+      if (event.target.dataset.toggle) { state.toggles[event.target.dataset.toggle] = event.target.checked; notify('设置已更新'); render(); }
+      if (event.target.dataset.setting) { notify('保留期限已更新'); render(); }
+    });
+    document.addEventListener('keydown', event => {
+      const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); state.view = 'quick'; state.actions = !state.actions; state.actionQuery = ''; render(); document.getElementById('action-search')?.focus(); return; }
+      if (event.key === 'Escape') { state.actions = false; state.preview = false; state.actionQuery = ''; if (state.query) { state.query = ''; state.selected = visibleItems()[0]?.id || ''; } render(); return; }
+      if (typing && state.view === 'quick' && event.key === 'Enter') { event.preventDefault(); runAction('paste'); return; }
+      if (typing || state.view !== 'quick' || !visibleItems().length) return;
+      const list = visibleItems();
+      let index = Math.max(0, list.findIndex(item => item.id === state.selected));
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); index = (index + (event.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length; state.selected = list[index].id; render(); }
+      if (event.key === ' ') { event.preventDefault(); state.preview = !state.preview; render(); }
+      if (event.key === 'Enter') { event.preventDefault(); runAction('paste'); }
+    });
+    render();
+  </script>
+</body>
+</html>
