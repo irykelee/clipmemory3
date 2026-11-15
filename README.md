@@ -12,6 +12,8 @@
 | 应用锁语义契约（锁定态可见性单一事实源） | [`docs/design/ui-lock-contract.md`](docs/design/ui-lock-contract.md) |
 | **阶段 0 支持矩阵**（G0-5 / G0-6 的唯一事实源；实测与计划严格分列） | [`docs/design/stage0-support-matrix.md`](docs/design/stage0-support-matrix.md) |
 | 视觉方向并排样稿（G1-7 的输入） | [`docs/design/v3-compare/index.html`](docs/design/v3-compare/index.html) |
+| **共享 design-tokens**（统一语义角色 + 三套原型变量映射 + 键盘契约收敛点） | [`design/design-tokens.md`](design/design-tokens.md) |
+| 阶段 1 前的仓库整理清单（9 项体检，带状态） | [`docs/design/stage0-pre-stage1-cleanup.md`](docs/design/stage0-pre-stage1-cleanup.md) |
 | 项目审查报告（2026-11-13 冻结快照） | [`docs/PROJECT_REVIEW_2026-11-13.md`](docs/PROJECT_REVIEW_2026-11-13.md) |
 | 2.x 生产仓（历史资产、缺陷知识、加密格式） | 仓库 `irykelee/clipmemory`（见下方「与 2.x 仓的关系」） |
 
@@ -50,6 +52,7 @@
 
 ```text
 core/                        Rust 平台无关核心（类型 + ClipboardPort trait；无任何 OS 依赖）
+design/                      共享设计令牌与 UI 验收基线（design-tokens.md 骨架已立，值待 G1-7 定稿）
   tests/architecture.rs        机器守卫：core 无依赖 / platform 不重定义 core 类型
 platform/
   common/                      arboard 剪贴板层（三平台共享）
