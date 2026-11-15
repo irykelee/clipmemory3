@@ -61,6 +61,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 | **R3** | 必须存在**手动**的列表 / 画廊切换控件 | 静态扫描（两态控件同时存在） |
 | **R4** | 任何渲染了条目网格的文件，**必须显式声明**自己是主窗口形态文件（`<!-- g1-8:main-window -->`） | 静态扫描：含条目网格规则却无标记 ⇒ 报红 |
 | **R5** | 内联样式声明 `grid-template-columns` 时，元素**必须**带语义类名 | 静态扫描：否则守卫无法判定它是条目网格还是外壳 ⇒ 报红 |
+| **R6** | 样式**不得**由 JS 在运行时注入 | 静态扫描：`insertRule` / `createElement('style')` / `style.cssText` / `style.textContent` ⇒ 报红（静态守卫看不见这些规则的内容） |
 
 **运行时判据（样稿页内置读数，需真实浏览器渲染）**
 
@@ -179,7 +180,7 @@ cd /Users/iryke/Projects/ClipMemory3
 # 守卫（静态判据 R1 / R1b / R2 / R3 / R4 / R5）
 python3 Scripts/lint-main-window-layout.py
 
-# 守卫的变异验证（21 项违规注入 + 4 项假阳性；CI 同跑这一条）
+# 守卫的变异验证（27 项违规注入 + 4 项假阳性；CI 同跑这一条）
 python3 Scripts/lint-main-window-layout-mutation-suite.py
 
 # 样稿（运行时读数 W1 / W2 / W3）

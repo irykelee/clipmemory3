@@ -73,7 +73,7 @@ tools/
 Scripts/
   lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
   lint-main-window-layout-mutation-suite.py
-                                  守卫的变异验证（21 项注入 + 4 项假阳性；CI 同跑）
+                                  守卫的变异验证（27 项注入 + 4 项假阳性；CI 同跑）
   frozen-design-candidates.json  冻结的历史候选清单（sha256 锚定 + 淘汰理由）
 docs/
   design/                    总纲、设计候选文档、原型、预览图、支持矩阵、logo
@@ -145,8 +145,9 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 7. **CI 绿不等于能力具备**：CI 只能覆盖可自动化部分；「未验证」列由真实桌面实测补齐。
    探针的「未验证」清单是**能力缺口清单**，不是待办装饰。
 8. **设计侧也有机器守卫**：`python3 Scripts/lint-main-window-layout.py`
-   强制 G1-8 的 R1 / R1b / R2 / R3 / R4（条目栅格用 `auto-fit`、条目容器不预留 `min-height`、
-   主窗口提供列表/画廊两态手动切换、**渲染条目网格的文件必须显式声明自己是主窗口形态文件**）。
+   强制 G1-8 的 R1 / R1b / R2 / R3 / R4 / R5 / R6（条目栅格用 `auto-fit`、条目容器不预留 `min-height`、
+   主窗口提供列表/画廊两态手动切换、**渲染条目网格的文件必须显式声明自己是主窗口形态文件**、
+   内联栅格元素必须有语义类名、样式不得由 JS 运行时注入）。
    改 CSS 前先跑一遍；守卫扫**全仓**的 HTML / CSS；
    判定范围（哪些选择器算「条目网格 / 条目容器」）写在脚本顶部常量里 —— **新增网格时顺手把名字加进去**。
 

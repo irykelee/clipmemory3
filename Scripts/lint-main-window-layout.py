@@ -133,11 +133,20 @@ def strip_comments(css: str) -> str:
     return css
 
 
-# 内联 style 属性：连同所在标签一起抓，才能拿到它的类名（守卫按**语义类名**判定角色）
+# 内联 style 属性：连同所在标签一起抓，才能拿到它的类名（守卫按**语义类名**判定角色）。
+#
+# ⚠️ HTML 的属性名与引号都有多种写法，漏一种就是一个绕过：
+#     style="..."   style='...'   style = "..."   STYLE="..."
+#     style=grid-template-columns:repeat(3,minmax(0,1fr))   ← 无引号
+# ⇒ 三种引号写法 + 无引号 + 大小写全部支持（实测漏过单引号与大写）。
 INLINE_STYLE_RE = re.compile(
-    r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>[^>]*?)\bstyle\s*=\s*\"(?P<decl>[^\"]*)\"[^>]*>",
-    re.S,
+    r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>[^>]*?)\bstyle\s*=\s*"
+    r"(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<uq>[^\s>]+))",
+    re.S | re.I,
 )
+
+# class 属性：同样支持单引号 / 大写
+CLASS_ATTR_RE = re.compile(r"\bclass\s*=\s*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)')", re.I)
 
 
 def extract_css(text: str) -> list[tuple[str | None, str, int]]:
@@ -153,12 +162,20 @@ def extract_css(text: str) -> list[tuple[str | None, str, int]]:
         chunks.append((None, m.group(1), line))
     for m in INLINE_STYLE_RE.finditer(text):
         line = text.count("\n", 0, m.start()) + 1
-        cls = re.search(r"class\s*=\s*\"([^\"]*)\"", m.group("attrs"))
-        if cls and cls.group(1).strip():
-            sel = "".join("." + c for c in cls.group(1).split())
+        decl = m.group("dq")
+        if decl is None:
+            decl = m.group("sq")
+        if decl is None:
+            decl = m.group("uq") or ""
+        cls = CLASS_ATTR_RE.search(m.group("attrs"))
+        cls_text = ""
+        if cls:
+            cls_text = cls.group("dq") if cls.group("dq") is not None else (cls.group("sq") or "")
+        if cls_text.strip():
+            sel = "".join("." + c for c in cls_text.split())
         else:
             sel = m.group("tag")
-        chunks.append((sel, m.group("decl"), line))
+        chunks.append((sel, decl, line))
     return chunks
 
 
@@ -318,6 +335,23 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
                 "R5", rel, line,
                 f"内联样式声明了 `grid-template-columns` 但元素没有语义类名（标签 <{_sel}>）—— "
                 f"守卫无法判定它是条目网格还是外壳 ⇒ 请给它一个类名（如 class=\"entries-grid\"）"))
+
+    # ── R6：JS 注入样式 ⇒ 静态守卫看不见它的内容 ⇒ 报红 ──
+    # 静态守卫只能看 <style> / .css / 内联 style=。
+    # 样式若由 JS 在运行时注入（createElement('style') / insertRule / cssText /
+    # style.textContent），守卫对它**完全失明** ⇒ 明确要求把样式移出 JS。
+    for pat, hint in (
+        (r"insertRule\s*\(", "insertRule()"),
+        (r"createElement\s*\(\s*['\"]style['\"]\s*\)", "createElement('style')"),
+        (r"\.style\.cssText\s*=", "element.style.cssText ="),
+        (r"\.style\.textContent\s*=", "element.style.textContent ="),
+    ):
+        m = re.search(pat, text)
+        if m:
+            viol.append(Violation(
+                "R6", rel, text.count("\n", 0, m.start()) + 1,
+                f"文件用 JS 注入样式（{hint}）—— 静态守卫看不见这些规则的内容 ⇒ "
+                f"请把样式写在 <style> 块或 .css 文件里"))
 
     # ── R4 / R1b / R3：由文件显式声明「我是主窗口形态文件」 ──
     has_marker = MAIN_WINDOW_MARKER in text

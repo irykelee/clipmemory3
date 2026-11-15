@@ -108,6 +108,38 @@ case("R2 .main 上的 min-height", mutate=edit(PREVIEW_REL,
 case("R2 .css 文件里的 min-height", mutate=write("docs/design/evil2.css",
     ".entries-list { display: grid; min-height: 700px; }\n"))
 
+
+# ── 内联样式的**引号 / 大小写 / 无引号**变体（每一种都是绕过） ──
+case("内联 style 单引号", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<div class="entries-grid" style='grid-template-columns: repeat(3, minmax(0,1fr));'></div>
+'''))
+case("内联 STYLE 大写", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<div class="entries-grid" STYLE="grid-template-columns: repeat(3, minmax(0,1fr));"></div>
+'''))
+case("内联 class 单引号", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<div class='entries-grid' style='grid-template-columns: repeat(3, minmax(0,1fr));'></div>
+'''))
+case("内联 style 无引号", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<div class="entries-grid" style=grid-template-columns:repeat(3,minmax(0,1fr));></div>
+'''))
+case("内联 CLASS 大写", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<div CLASS="entries-grid" style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>
+'''))
+case("R6 JS 注入样式", mutate=edit(PREVIEW_REL,
+    '<div id="stage"></div>',
+    '''<div id="stage"></div>
+<script>var st=document.createElement("style");st.textContent=".entries-grid{grid-template-columns:repeat(3,1fr)}";document.head.appendChild(st);</script>
+'''))
 # ── 静态判据 R3 ─────────────────────────────────────────────
 case("R3 删掉全部 data-mode=gallery", mutate=edit(PREVIEW_REL,
     'data-mode="gallery"', 'data-mode="GALLERYX"', count=-1))
