@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- g1-8:main-window -->
 <html lang="zh-Hans" data-theme="light">
 <head>
 <meta charset="utf-8">
@@ -275,7 +276,7 @@
     <tr>
       <td><code>G1-8-R2</code></td>
       <td>承载条目的容器<b>不得</b>声明 <code>min-height</code>（任何值）—— 高度由内容或用户拖拽决定</td>
-      <td>静态扫描：<code>.content</code> / <code>.entries-list</code> / <code>.entries-grid</code> / <code>.main</code> 规则中不得出现 <code>min-height</code></td>
+      <td>静态扫描：条目容器规则（<code>.content</code> / <code>.entries-list</code> / <code>.entries-grid</code> / <code>.main</code> 等）不得出现 <code>min-height</code> / <code>min-block-size</code></td>
       <td class="dim">由守卫强制</td>
     </tr>
     <tr>
@@ -285,21 +286,21 @@
       <td class="dim">由守卫强制</td>
     </tr>
     <tr>
-      <td><code>G1-8-R4</code></td>
+      <td><code>G1-8-W1</code></td>
       <td>稀疏态<b>不出现为密集态预留的版式空白</b>：条目容器自身高度 = 内容高度</td>
       <td>运行时量测：条目容器（<code>.entries-list</code> / <code>.entries-grid</code>）底边 − 最后一条目底边 = <b>0px</b></td>
       <td id="r4-cell">—</td>
     </tr>
     <tr>
-      <td><code>G1-8-R5</code></td>
+      <td><code>G1-8-W2</code></td>
       <td>同一份数据在两形态下<b>条目数一致、选中项不丢</b></td>
       <td>运行时量测：切换形态前后条目数与 <code>selected</code> id 比对</td>
       <td id="r5-cell">—</td>
     </tr>
     <tr>
-      <td><code>G1-8-R6</code></td>
+      <td><code>G1-8-W3</code></td>
       <td>画廊形态下，<b>1 条</b>与<b>3 条</b>均<b>不出现空轨道</b>（<code>auto-fit</code> 折叠空轨道）</td>
-      <td>运行时量测：内容区内容右边界 − 最右条目右边界 = <b>0px</b></td>
+      <td>运行时量测：<b>网格容器</b>右边界 − 最右条目右边界 = <b>0px</b>（基准取网格容器而非内容区：内容区有 15px 滚动条，比错基准会读出假阳性）</td>
       <td id="r6-cell">—</td>
     </tr>
   </tbody>
@@ -324,10 +325,15 @@
   <p style="margin:0 0 8px">本样稿的 CSS 约束由 <code>Scripts/lint-main-window-layout.py</code> 机器守卫，CI 与本地同一条命令：</p>
   <p class="mono" style="margin:0 0 8px; background:var(--soft); padding:10px 12px; border-radius:4px">python3 Scripts/lint-main-window-layout.py</p>
   <p style="margin:0">
-    守卫检查三件事：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code>；
-    <b>R2</b> 条目容器无 <code>min-height</code>；<b>R3</b> 存在手动形态切换控件。
-    旧的 <code>clipmemory-v3-slot.html</code> / <code>clipmemory-v3-native.html</code> 是<b>冻结的历史候选</b>（G1-8 已判定其主窗口形态被淘汰），
+    守卫检查六件事（静态判据）：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code> / 显式多轨；
+    <b>R1b</b> 主窗口形态文件必须真的用上 <code>auto-fit</code>；<b>R2</b> 条目容器无 <code>min-height</code> / <code>min-block-size</code>；
+    <b>R3</b> 存在手动形态切换控件；<b>R4</b> 渲染条目网格的文件必须声明 <code>&lt;!-- g1-8:main-window --&gt;</code>；
+    <b>R5</b> 内联栅格元素必须带语义类名。<br>
+    页面上的三条运行时读数（<b>W1</b> 预留空白 / <b>W2</b> 形态切换保真 / <b>W3</b> 空轨道）是<b>每次渲染重算</b>的，不是常量。
+    旧的 <code>clipmemory-v3-slot.html</code> / <code>clipmemory-v3-native.html</code> / <code>clipmemory-v3-design.html</code>
+    是<b>冻结的历史候选</b>（G1-8 已判定其主窗口形态被淘汰），
     守卫把它们列在「已知偏差」里并用 sha256 锚定 —— <b>改动这些冻结文件会让守卫报红</b>，逼出一次显式重新评估。
+    守卫扫<b>全仓</b>的 HTML / CSS ⇒ 实现代码放在 <code>crates/</code> 下同样在扫描范围内。
   </p>
 </div>
 
@@ -475,12 +481,18 @@
       + '</aside>';
   }
 
+  // 形态切换前后的快照 —— R5 判据的真数据源。
+  // ⚠️ 早先这里的 R5 读数是**写死的 PASS**（无条件输出）⇒ 仪表是假的。
+  //    现在改成：切换形态时比对「条目数」与「选中项」，不一致就报 FAIL。
+  let lastSnapshot = null;
+
   function render() {
     document.documentElement.setAttribute('data-theme', state.theme);
     const items = visibleItems();
     if (!items.some(function (it) { return it.id === state.selected; })) {
       state.selected = items.length ? items[0].id : '';
     }
+    const prev = lastSnapshot;
     const groups = ['今天', '昨天', '更早'].map(function (day) {
       return { day: day, entries: items.filter(function (it) { return it.day === day; }) };
     }).filter(function (g) { return g.entries.length; });
@@ -520,10 +532,12 @@
       + '<span>AES-GCM · LOCAL</span></footer>'
       + '</div></section>';
 
-    measure();
+    const current = { mode: state.mode, count: items.length, selected: state.selected };
+    lastSnapshot = current;
+    measure(prev, current);
   }
 
-  function measure() {
+  function measure(prev, current) {
     const content = stage.querySelector('.content');
     if (!content) return;
     const groupEls = [...stage.querySelectorAll('.entries-list, .entries-grid')];
@@ -580,14 +594,29 @@
     if (r6) {
       r6.innerHTML = state.mode === 'gallery'
         ? (emptyTrackRight <= 1
-            ? '<span class="ok">PASS</span> · 最右条目右边界贴齐内容区，空轨道 <b>' + emptyTrackRight + 'px</b>'
+            ? '<span class="ok">PASS</span> · 最右条目右边界贴齐网格容器，空轨道 <b>' + emptyTrackRight + 'px</b>'
             : '<span class="bad">FAIL</span> · 空轨道 ' + emptyTrackRight + 'px')
         : '<span class="dim">仅画廊形态适用（列表为单列，横向天然无空轨道）</span>';
     }
     const r5 = document.getElementById('r5-cell');
     if (r5) {
-      r5.innerHTML = '<span class="ok">PASS</span> · 列表与画廊同源同数（<b>' + rs.length + '</b> 条），切换保留选中项 <code>'
-        + esc(state.selected) + '</code>';
+      if (prev && prev.mode !== current.mode) {
+        // 真比对：切换形态前后，条目数与选中项都必须一致
+        const countOk = prev.count === current.count;
+        const selOk = prev.selected === current.selected;
+        r5.innerHTML = (countOk && selOk)
+          ? '<span class="ok">PASS</span> · 切换 <code>' + esc(prev.mode) + '</code> → <code>' + esc(current.mode)
+            + '</code>：条目数 ' + prev.count + ' → ' + current.count + ' 一致，选中项 <code>'
+            + esc(current.selected) + '</code> 保留'
+          : '<span class="bad">FAIL</span> · 切换 <code>' + esc(prev.mode) + '</code> → <code>' + esc(current.mode)
+            + '</code>：条目数 ' + prev.count + ' → ' + current.count
+            + (countOk ? '' : '（**条目数变了**）')
+            + '，选中项 <code>' + esc(prev.selected) + '</code> → <code>' + esc(current.selected) + '</code>'
+            + (selOk ? '' : '（**选中项丢了**）');
+      } else {
+        r5.innerHTML = '<span class="dim">尚未验证</span> · 切一次形态即可在此看到'
+          + '「条目数一致 + 选中项保留」的真实比对结果（本读数不是写死的）';
+      }
     }
 
     legend.innerHTML = '本次量测（' + state.mode + ' / ' + state.count + ' 条）：'

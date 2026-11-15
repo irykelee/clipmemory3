@@ -10,13 +10,16 @@
 
 设计要点（踩过的坑，别改）：
 
-* **跳过输入必须报红，不能静默。**
-  历史候选原型（clipmemory-v3-slot.html / clipmemory-v3-native.html）违反 R1/R2，
-  但它们是 G1-8 已淘汰的历史形态，不能靠"忽略"来让守卫变绿。
+* **被豁免的输入必须被看见，不能静默消失。**
+  历史候选原型（clipmemory-v3-slot.html / clipmemory-v3-native.html /
+  clipmemory-v3-design.html）违反 R1/R2/R4，但它们是 G1-8 已淘汰的历史形态，
+  不能靠"忽略"来让守卫变绿。
   ⇒ 它们登记在 frozen-design-candidates.json 里，守卫**照常扫描**，
-  把违规**打印出来**（带规则号与行号），只是不计入退出码；
+  把违规**逐条打印出来**（带规则号与行号），只是**不计入退出码**；
   同时用 sha256 锚定文件内容：**改动冻结文件 = 守卫报红**，
   逼出一次显式的重新评估，而不是让已淘汰的东西悄悄回流。
+  ⚠️ 精确说法：豁免项**不报红**，但**一定可见**（在输出里逐条列出）；
+  另外两条"报红"是真的报红：冻结文件被改动、清单条目失效。
 
 * **清单条目不许腐烂。**
   冻结清单里的文件若已不再违反任何规则 ⇒ 报红（清单条目失效），
@@ -36,16 +39,32 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# ── 扫描范围 ────────────────────────────────────────────────
-SCAN_GLOBS = ("docs/design/**/*.html", "docs/design/**/*.css", "design/**/*.css")
+# ── 扫描范围：全仓的 HTML / CSS ─────────────────────────────
+# ⚠️ `.css` 文件**整份**作为一段 CSS 解析（早先只把 HTML 的 <style> 抠出来，
+#    .css 被计入"扫描文件"却从不被解析 ⇒ 假阴性；实测已复现）。
+# ⚠️ 早先只扫 docs/design/ 与 design/ ⇒ **实现代码放在别处就完全看不见**
+#    （实测：`crates/clipmemory-ui/main_window.html` 里的 `min-height:700px`
+#      与 `repeat(3, …)` 一条都没报出来）。⇒ 改为全仓扫描。
+SCAN_SUFFIXES = (".html", ".css")
+# 构建产物 / VCS / 依赖目录：不扫（噪声 + 慢）
+EXCLUDE_DIR_NAMES = {
+    "target", "node_modules", "dist", "build", "vendor",
+    "DerivedData", ".git", ".venv", "venv", "__pycache__",
+}
 
-# ── R3 的适用范围：路径里含这些片段的文件被视为「主窗口形态文件」 ──
-MAIN_WINDOW_HINTS = ("main-window", "main_window")
+# ── R3 / R1b 的适用范围：**由文件显式声明**，不靠文件名猜 ──
+# 渲染了条目网格的文件，必须在文件里写一行标记声明自己是主窗口形态文件：
+#     <!-- g1-8:main-window -->
+# 声明了就必须满足 R1b（存在 auto-fit 栅格）与 R3（列表/画廊两态切换）；
+# 没声明 ⇒ R4 报红（无法判断它是否受这两条约束 ⇒ 静默放过 = 失明）。
+# ⚠️ 早先用「路径里含 main-window」来判定 ⇒ 文件改个名就绕过守卫（实测漏检）。
+MAIN_WINDOW_MARKER = "<!-- g1-8:main-window -->"
 
 # ── R1 的判定范围：选择器命中任一片段即视为「条目网格」 ──
 #    只管条目网格；设计展示用的三列栅格（.logo-grid / .icon-spec / .research-strip）不在其列。
@@ -66,6 +85,7 @@ ENTRY_GRID_HINTS = (
 #    卡片内部的 .card-body 不在其列 —— 卡片自身的最小高度不是「为密集态预留的空间」。
 ENTRY_CONTAINER_HINTS = (
     "entries",
+    ".main",
     "contact-sheet",
     "history-list",
     "history-content",
@@ -78,7 +98,15 @@ ENTRY_CONTAINER_HINTS = (
 )
 
 # min-height: 0 是「允许收缩」的惯用写法，与「预留固定高度」语义相反 ⇒ 不算违规。
+# ⚠️ 必须剥掉 `!important` 再比 —— `min-height: 0 !important` 同样是「允许收缩」。
 ZERO_MIN_HEIGHT = {"0", "0px", "0%", "0em", "0rem"}
+
+
+def normalize_min_height(value: str) -> str:
+    """归一化 min-height 取值：去 !important、去空格、转小写。"""
+    v = value.strip().lower()
+    v = v.replace("!important", "").strip()
+    return v
 
 FROZEN_MANIFEST = "Scripts/frozen-design-candidates.json"
 
@@ -105,15 +133,32 @@ def strip_comments(css: str) -> str:
     return css
 
 
-def extract_css(text: str) -> list[tuple[str, int]]:
-    """返回 [(css 文本, 起始行号)]：<style> 块 + 内联 style 属性。"""
-    chunks: list[tuple[str, int]] = []
+# 内联 style 属性：连同所在标签一起抓，才能拿到它的类名（守卫按**语义类名**判定角色）
+INLINE_STYLE_RE = re.compile(
+    r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>[^>]*?)\bstyle\s*=\s*\"(?P<decl>[^\"]*)\"[^>]*>",
+    re.S,
+)
+
+
+def extract_css(text: str) -> list[tuple[str | None, str, int]]:
+    """返回 [(选择器 or None, css 文本, 起始行号)]。
+
+    · `<style>` 块 → 选择器 None（交给 iter_rules 逐规则解析）
+    · 内联 `style="..."` → 选择器 = 该元素的语义类名（`.a.b`；无类名时用标签名）
+      ⚠️ 内联样式**没有花括号**，不能走 iter_rules —— 早先被提取却从不判定 ⇒ 假阴性。
+    """
+    chunks: list[tuple[str | None, str, int]] = []
     for m in re.finditer(r"<style\b[^>]*>(.*?)</style>", text, flags=re.S | re.I):
         line = text.count("\n", 0, m.start()) + 1
-        chunks.append((m.group(1), line))
-    for m in re.finditer(r"\bstyle\s*=\s*\"([^\"]*)\"", text, flags=re.I):
+        chunks.append((None, m.group(1), line))
+    for m in INLINE_STYLE_RE.finditer(text):
         line = text.count("\n", 0, m.start()) + 1
-        chunks.append((m.group(1), line))
+        cls = re.search(r"class\s*=\s*\"([^\"]*)\"", m.group("attrs"))
+        if cls and cls.group(1).strip():
+            sel = "".join("." + c for c in cls.group(1).split())
+        else:
+            sel = m.group("tag")
+        chunks.append((sel, m.group("decl"), line))
     return chunks
 
 
@@ -173,7 +218,27 @@ def css_prop(decl_text: str, prop: str) -> list[str]:
 
 # ── 规则检查 ────────────────────────────────────────────────
 REPEAT_FIXED = re.compile(r"repeat\(\s*(\d+)\s*,", re.I)
-REPEAT_AUTO = re.compile(r"repeat\(\s*(auto-fit|auto-fill)\s*,", re.I)
+
+
+def count_tracks(value: str) -> int:
+    """数 grid-template-columns 的**顶层**轨道数（括号内的空格不算分隔）。"""
+    depth = 0
+    tokens: list[str] = []
+    cur: list[str] = []
+    for ch in value:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch.isspace() and depth == 0:
+            if cur:
+                tokens.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        tokens.append("".join(cur))
+    return len(tokens)
 
 
 def is_entry_grid(selector: str) -> bool:
@@ -190,15 +255,28 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
     viol: list[Violation] = []
-    stats = {"auto_fit": False, "min_height_hits": 0, "grid_col_rules": 0}
+    stats = {"auto_fit": False, "min_height_hits": 0, "grid_col_rules": 0,
+             "entry_grid_rules": 0}
 
-    for css, base_line in extract_css(text):
-        for selector, decl_text, start_line in iter_rules(css, base_line):
+    if path.suffix.lower() == ".css":
+        # .css 文件：整份作为一段 CSS（基线行号 1）
+        css_chunks: list[tuple[str | None, str, int]] = [(None, text, 1)]
+    else:
+        css_chunks = extract_css(text)
+
+    for selector_override, css, base_line in css_chunks:
+        if selector_override is not None:
+            # 内联 style=：没有花括号，直接当作一条规则的声明体
+            rules = [(selector_override, css, base_line)]
+        else:
+            rules = iter_rules(css, base_line)
+        for selector, decl_text, start_line in rules:
 
             # ── R1：条目网格的列数 ──
             if is_entry_grid(selector):
                 for value in css_prop(decl_text, "grid-template-columns"):
                     stats["grid_col_rules"] += 1
+                    stats["entry_grid_rules"] += 1
                     if REPEAT_FIXED.search(value):
                         viol.append(Violation(
                             "R1", rel, start_line,
@@ -209,26 +287,50 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
                             f"`auto-fill` 会保留空轨道（稀疏时右侧留白）—— 必须用 auto-fit（选择器：{selector[:60]}）"))
                     if re.search(r"auto-fit", value, re.I):
                         stats["auto_fit"] = True
+                    elif not REPEAT_FIXED.search(value):
+                        # 显式多轨列表（如 `1fr 1fr`）同样是固定列数
+                        tracks = count_tracks(value)
+                        if tracks >= 2:
+                            viol.append(Violation(
+                                "R1", rel, start_line,
+                                f"固定列数栅格 `{value}`（{tracks} 条显式轨道）—— "
+                                f"条目网格必须用 auto-fit（选择器：{selector[:60]}）"))
 
             # ── R2：条目容器不得预留高度 ──
             if is_entry_container(selector):
-                for value in css_prop(decl_text, "min-height"):
-                    if value.strip().lower() in ZERO_MIN_HEIGHT:
-                        continue
-                    stats["min_height_hits"] += 1
-                    viol.append(Violation(
-                        "R2", rel, start_line,
-                        f"条目容器声明 `min-height: {value}` —— 预留了为密集态准备的固定高度（选择器：{selector[:60]}）"))
+                for prop in ("min-height", "min-block-size"):
+                    for value in css_prop(decl_text, prop):
+                        if normalize_min_height(value) in ZERO_MIN_HEIGHT:
+                            continue
+                        stats["min_height_hits"] += 1
+                        viol.append(Violation(
+                            "R2", rel, start_line,
+                            f"条目容器声明 `{prop}: {value}` —— 预留了为密集态准备的固定高度（选择器：{selector[:60]}）"))
 
-    # ── R1 收尾：主窗口形态文件必须真的用上 auto-fit ──
-    is_main_window = any(h in rel.lower() for h in MAIN_WINDOW_HINTS)
-    if is_main_window and not stats["auto_fit"]:
+    # ── R5：无法判定角色的内联栅格（fail-closed，不静默放过） ──
+    # 内联样式按**语义类名**判定角色；没有类名 ⇒ 守卫看不出它是条目网格还是外壳
+    # ⇒ 报红并要求补类名，而不是猜一个结论。
+    for _sel, decl, line in (extract_css(text) if path.suffix.lower() != ".css" else []):
+        if _sel is None:
+            continue
+        if re.match(r"^[a-zA-Z][\w:-]*$", _sel) and "grid-template-columns" in decl:
+            viol.append(Violation(
+                "R5", rel, line,
+                f"内联样式声明了 `grid-template-columns` 但元素没有语义类名（标签 <{_sel}>）—— "
+                f"守卫无法判定它是条目网格还是外壳 ⇒ 请给它一个类名（如 class=\"entries-grid\"）"))
+
+    # ── R4 / R1b / R3：由文件显式声明「我是主窗口形态文件」 ──
+    has_marker = MAIN_WINDOW_MARKER in text
+    if stats["entry_grid_rules"] and not has_marker:
         viol.append(Violation(
-            "R1", rel, 1,
-            "主窗口形态文件未发现 `auto-fit` 栅格 —— 条目网格必须用 auto-fit（auto-fill 与固定列数都不合格）"))
-
-    # ── R3：手动形态切换控件 ──
-    if is_main_window:
+            "R4", rel, 1,
+            f"文件渲染了条目网格但未声明 `{MAIN_WINDOW_MARKER}` ⇒ "
+            f"无法判断它是否受 R1b / R3 约束（静默放过 = 失明）"))
+    if has_marker:
+        if not stats["auto_fit"]:
+            viol.append(Violation(
+                "R1", rel, 1,
+                "主窗口形态文件未发现 `auto-fit` 栅格 —— 条目网格必须用 auto-fit（auto-fill 与固定列数都不合格）"))
         has_list = re.search(r'data-(?:mode|display)\s*=\s*"list"', text) is not None
         has_gallery = re.search(r'data-(?:mode|display)\s*=\s*"gallery"', text) is not None
         if not (has_list and has_gallery):
@@ -256,25 +358,27 @@ def load_frozen(root: Path) -> list[dict]:
 
 
 # ── 主流程 ──────────────────────────────────────────────────
+def collect_files(root: Path) -> list[Path]:
+    """全仓收集 HTML / CSS（剪掉构建产物、VCS、依赖目录）。"""
+    out: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames
+                       if d not in EXCLUDE_DIR_NAMES and not d.startswith(".")]
+        for fn in filenames:
+            if fn.lower().endswith(SCAN_SUFFIXES):
+                out.append(Path(dirpath) / fn)
+    return sorted(out)
+
+
 def run(root: Path) -> Report:
     rep = Report()
 
-    files: list[Path] = []
-    for pattern in SCAN_GLOBS:
-        files.extend(sorted(root.glob(pattern)))
-    files = [f for f in files if f.is_file()]
-    # 去重（多个 glob 可能命中同一文件）
-    seen: set[Path] = set()
-    unique: list[Path] = []
-    for f in files:
-        if f not in seen:
-            seen.add(f)
-            unique.append(f)
+    files = collect_files(root)
 
     frozen = load_frozen(root)
     frozen_paths = {e["path"] for e in frozen}
 
-    for path in unique:
+    for path in files:
         rel = path.relative_to(root).as_posix()
         rep.scanned.append(rel)
         viol, _stats = check_file(path, root)
@@ -312,10 +416,9 @@ def run(root: Path) -> Report:
                 f"冻结清单条目已失效：{rel} 现在不再违反任何规则 ⇒ "
                 f"请移除该清单条目（或说明它为何仍需豁免）")
 
-    # ── 反向检查：被当作豁免的文件必须真的登记在清单里 ──
-    for rel in sorted({v.path for v in rep.known}):
-        if rel not in frozen_paths:
-            rep.errors.append(f"内部错误：{rel} 的偏差未经登记")
+    # 注：早先这里有一段「反向检查：被当作豁免的文件必须真的登记在清单里」，
+    # 但 rep.known 只可能来自 frozen_paths ⇒ 该检查恒不触发，是死代码 ⇒ 已删除。
+    # 真正的反向保证在上面的清单校验里：清单里登记了、但文件已不违规 ⇒ 报红（条目失效）。
 
     return rep
 

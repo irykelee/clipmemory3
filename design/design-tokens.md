@@ -97,7 +97,7 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 | 角色 | 值来源 | 状态 |
 |---|---|---|
 | `--font-sans` / `--font-mono` | 第一代 `font-sans` / `font-mono` | ✅ 已有可用值 |
-| `--space-1` … `--space-10`（4/8/12/16/20/24/32/40px） | 第一代 | ✅ 已有可用值 |
+| `--space-1` … `--space-8`（4/8/12/16/20/24/32/40px） | 第一代 | ✅ 已有可用值 |
 | `--radius-s/m/l/xl`（8/12/18/26px） | 第一代 | ✅ 已有可用值 |
 
 > ✅ **这是本次整理中唯一「值已经能定」的一组** ——
