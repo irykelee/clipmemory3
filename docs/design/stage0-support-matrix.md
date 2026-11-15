@@ -132,15 +132,18 @@
 
 ### 2.1 三平台 CI 探针实测（G0-2 的硬证据）
 
-> **来源**：CI run `43712938972`（commit `d36a929`），6 个 job 全绿
+> **来源**：CI run `43713742819`（commit `3ae5e5f`），6 个 job 全绿
 > （lint / MSRV / Wayland 编译性 / probe×3）。
 > 探针 JSON 作为 artifact 上传（`stage0-probe-<label>`）。
+> ⚠️ 该 run 的 CI 校验脚本带**硬断言**（`clipboard_readable` / `write_back_ok` /
+> `roundtrip_ok` / `restore_ok` 均为 `true`，`error is None`）
+> ⇒ 探针能力若退化，CI **会当场报红**，而不是上传一份没人看的 artifact。
 
-| 平台 | `display_server` | `clipboard_readable` | `write_back_ok` | `roundtrip_ok` | `error` |
-|---|---|---|---|---|---|
-| Linux | `x11` | ✅ true | ✅ true | ✅ true | `null` |
-| macOS | `aqua` | ✅ true | ✅ true | ✅ true | `null` |
-| Windows | `Windows 桌面合成器` | ✅ true | ✅ true | ✅ true | `null` |
+| 平台 | `display_server` | `clipboard_readable` | `write_back_ok` | `roundtrip_ok` | `restore_ok` | `error` |
+|---|---|---|---|---|---|---|
+| Linux | `x11` | ✅ true | ✅ true | ✅ true | ✅ true | `null` |
+| macOS | `aqua` | ✅ true | ✅ true | ✅ true | ✅ true | `null` |
+| Windows | `Windows 桌面合成器` | ✅ true | ✅ true | ✅ true | ✅ true | `null` |
 
 三平台均实测：**剪贴板可读 → 写入哨兵 → 读回内容一致 → 恢复原状**。
 
