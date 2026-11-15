@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ClipMemory 3.0 — UI & Logo Concepts</title>
 <div id="cm-lab" class="cm-lab" data-direction="a" data-theme="light">
+    <div style="position:fixed;top:0;left:0;right:0;z-index:9999;padding:8px 14px;background:#8a5a00;color:#fff;font:12px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;">⚠️ 历史候选原型（第一代 3 方向）—— <strong>已废弃</strong>，仅作历史参照。当前候选：Local Slot / Continuum；应用锁语义见 <code>ui-lock-contract.md</code>。</div>
   <style>
     #cm-lab {
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -369,6 +370,7 @@
       }
 
       function visibleItems() {
+        if (state.locked) return [];  // 应用锁：锁定态不返回任何条目（ui-lock-contract.md §2）
         const query = state.query.trim().toLowerCase();
         return items.filter(item => {
           const filterMatch = state.filter === 'all' || (state.filter === 'text' && ['doc','code'].includes(item.type)) || item.type === state.filter || (state.filter === 'pinned' && item.id === 2);
@@ -390,32 +392,32 @@
 
       function itemIcon(item, size = 17) { return icon(item.type, size); }
       function quickItem(item, list) {
-        const sensitiveHidden = state.locked && item.sensitive;
+        const sensitiveHidden = item.sensitive;  // 敏感遮蔽与锁正交（ui-lock-contract.md §4）
         return `<button class="quick-item ${selectedItem(list).id === item.id ? 'selected' : ''}" data-action="select" data-id="${item.id}"><span class="type-icon">${itemIcon(item)}</span><span><span class="item-title ${sensitiveHidden ? 'masked' : ''}">${item.title}</span><span class="item-sub">${item.sub}</span></span><span class="item-time">${item.time}</span></button>`;
       }
 
       function quickPreview(item) {
-        const masked = state.locked && item.sensitive;
+        const masked = item.sensitive;  // 敏感遮蔽与锁正交（ui-lock-contract.md §4）
         return `<div class="quick-preview"><div class="inspector-label">即时预览</div>${item.type === 'image' ? `<img class="preview-image ${masked ? 'masked' : ''}" src="v3-abstract-landscape.png" alt="晨雾山脊缩略图">` : ''}<p class="quick-preview-text ${masked ? 'masked' : ''}">${item.content}</p><button class="soft-button" data-action="paste">${icon('copy',14)} 回贴所选</button></div>`;
       }
 
       function renderQuick() {
         const list = visibleItems();
         const selected = selectedItem(list);
-        return `<div class="quick-wrap"><section class="quick-panel" aria-label="QuickBar 原型"><div class="quick-search">${icon('search',20)}<input class="search-input" data-input="search" value="${state.query}" placeholder="搜索记忆，或直接输入命令…" aria-label="搜索剪贴板"><kbd>${hotkey()}</kbd></div>${state.paused ? `<div class="privacy-strip">${icon('pause',14)}捕获已暂停 · 新复制内容不会进入历史</div>` : state.locked ? `<div class="privacy-strip">${icon('lock',14)}隐私模式 · 敏感内容已遮蔽</div>` : ''}<div class="quick-status"><span>${list.length} 条记忆 · 本地加密</span><span>↑↓ 选择 · Enter 回贴</span></div><div class="quick-content ${list.length ? '' : 'is-empty'}"><div class="quick-list">${list.length ? list.map(item => quickItem(item,list)).join('') : `<div class="empty-state"><div>${icon('search',28)}<div>没有匹配的记忆</div><small>试试“设计”或“AES”</small></div></div>`}</div>${list.length ? quickPreview(selected) : ''}</div><div class="quick-footer"><div class="footer-actions"><button class="icon-button" title="${state.paused ? '恢复捕获' : '暂停捕获'}" data-action="pause">${icon(state.paused ? 'play' : 'pause',15)}</button><button class="icon-button" title="${state.locked ? '解锁' : '锁定'}" data-action="lock">${icon(state.locked ? 'unlock' : 'lock',15)}</button><button class="icon-button" title="设置" data-action="surface" data-value="settings">${icon('settings',15)}</button></div><button class="soft-button" data-action="surface" data-value="main">打开主窗口 ${icon('chevron',12)}</button></div></section></div>`;
+        return `<div class="quick-wrap"><section class="quick-panel" aria-label="QuickBar 原型"><div class="quick-search">${icon('search',20)}<input class="search-input" data-input="search" value="${state.query}" placeholder="搜索记忆，或直接输入命令…" aria-label="搜索剪贴板"><kbd>${hotkey()}</kbd></div>${state.paused ? `<div class="privacy-strip">${icon('pause',14)}捕获已暂停 · 新复制内容不会进入历史</div>` : state.locked ? `<div class="privacy-strip">${icon('lock',14)}隐私模式 · 敏感内容已遮蔽</div>` : ''}<div class="quick-status"><span>${state.locked ? '已锁定' : list.length + ' 条记忆 · 本地加密'}</span><span>↑↓ 选择 · Enter 回贴</span></div><div class="quick-content ${list.length ? '' : 'is-empty'}"><div class="quick-list">${list.length ? list.map(item => quickItem(item,list)).join('') : `<div class="empty-state"><div>${icon('search',28)}<div>没有匹配的记忆</div><small>试试“设计”或“AES”</small></div></div>`}</div>${list.length ? quickPreview(selected) : ''}</div><div class="quick-footer"><div class="footer-actions"><button class="icon-button" title="${state.paused ? '恢复捕获' : '暂停捕获'}" data-action="pause">${icon(state.paused ? 'play' : 'pause',15)}</button><button class="icon-button" title="${state.locked ? '解锁' : '锁定'}" data-action="lock">${icon(state.locked ? 'unlock' : 'lock',15)}</button><button class="icon-button" title="设置" data-action="surface" data-value="settings">${icon('settings',15)}</button></div><button class="soft-button" data-action="surface" data-value="main">打开主窗口 ${icon('chevron',12)}</button></div></section></div>`;
       }
 
       function navItems() {
-        return `<div class="app-brand">${logoSVG(state.direction)}<span class="brand-word">ClipMemory</span></div><div class="nav-section">记忆</div>${[['all','layers','全部',items.length],['text','doc','文本',4],['image','image','图片',1],['link','link','链接',1],['pinned','star','已收藏',1]].map(([id,ic,label,count]) => `<button class="nav-item ${state.filter === id ? 'active' : ''}" data-action="filter" data-value="${id}">${icon(ic,16)}<span class="nav-label">${label}</span><span class="count">${count}</span></button>`).join('')}<div class="nav-section">资料库</div><button class="nav-item" data-action="toast" data-message="收藏板将在方向确认后展开">${icon('layers',16)}<span class="nav-label">收藏板</span></button><button class="nav-item" data-action="toast" data-message="回收站保留期：30 天">${icon('trash',16)}<span class="nav-label">回收站</span><span class="count">3</span></button>`;
+        return `<div class="app-brand">${logoSVG(state.direction)}<span class="brand-word">ClipMemory</span></div><div class="nav-section">记忆</div>${[['all','layers','全部',items.length],['text','doc','文本',4],['image','image','图片',1],['link','link','链接',1],['pinned','star','已收藏',1]].map(([id,ic,label,count]) => `<button class="nav-item ${state.filter === id ? 'active' : ''}" data-action="filter" data-value="${id}">${icon(ic,16)}<span class="nav-label">${label}</span>${state.locked ? '' : `<span class="count">${count}</span>`}</button>`).join('')}<div class="nav-section">资料库</div><button class="nav-item" data-action="toast" data-message="收藏板将在方向确认后展开">${icon('layers',16)}<span class="nav-label">收藏板</span></button><button class="nav-item" data-action="toast" data-message="回收站保留期：30 天">${icon('trash',16)}<span class="nav-label">回收站</span><span class="count">3</span></button>`;
       }
 
       function historyItem(item, list) {
-        const masked = state.locked && item.sensitive;
+        const masked = item.sensitive;  // 敏感遮蔽与锁正交（ui-lock-contract.md §4）
         return `<button class="history-item ${selectedItem(list).id === item.id ? 'selected' : ''}" data-action="select" data-id="${item.id}">${item.type === 'image' ? `<img class="history-thumb" src="v3-abstract-landscape.png" alt="">` : `<span class="type-icon">${itemIcon(item)}</span>`}<span><span class="item-title ${masked ? 'masked' : ''}">${item.title}</span><span class="item-sub">${item.sub} · ${item.tag}</span></span><span class="history-actions"><span class="item-time">${item.time}</span>${item.id === 2 ? icon('star',14) : ''}</span></button>`;
       }
 
       function inspector(item) {
-        const masked = state.locked && item.sensitive;
+        const masked = item.sensitive;  // 敏感遮蔽与锁正交（ui-lock-contract.md §4）
         return `<aside class="inspector"><div class="inspector-label">条目详情</div><h3 class="${masked ? 'masked' : ''}">${item.title}</h3>${item.type === 'image' ? `<img class="preview-image" src="v3-abstract-landscape.png" alt="晨雾山脊预览">` : ''}<p class="inspector-body ${masked ? 'masked' : ''}">${item.content}</p><div class="metadata"><div><span>来源</span><span>${item.sub.split('·').pop()}</span></div><div><span>复制时间</span><span>${item.time}</span></div><div><span>标签</span><span>${item.tag}</span></div><div><span>存储</span><span>AES-GCM 本地</span></div></div><div class="inspector-actions"><button class="primary-button" data-action="paste">回贴</button><button class="soft-button" data-action="toast" data-message="已加入收藏板">${icon('star',13)} 收藏</button><button class="icon-button" title="更多操作" data-action="toast" data-message="标签、导出与删除操作">${icon('plus',14)}</button></div></aside>`;
       }
 
@@ -488,7 +490,7 @@
         if (action === 'settings-tab') state.settingsTab = value;
         if (action === 'select') state.selected = Number(button.dataset.id);
         if (action === 'pause') { state.paused = !state.paused; showToast(state.paused ? '捕获已暂停' : '捕获已恢复'); }
-        if (action === 'lock') { state.locked = !state.locked; showToast(state.locked ? '隐私模式已开启' : '已解锁当前会话'); }
+        if (action === 'lock') { state.locked = !state.locked; showToast(state.locked ? '已锁定，内容与数量已隐藏' : '已解锁当前会话'); }
         if (action === 'toggle') state.toggles[value] = !state.toggles[value];
         if (action === 'paste') showToast(`原型：已准备回贴「${selectedItem(visibleItems()).title}」`);
         if (action === 'toast') showToast(button.dataset.message);

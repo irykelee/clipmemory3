@@ -205,9 +205,10 @@
         <div style="font-family:ui-monospace,monospace;color:var(--ink-3);margin-bottom:4px">spark-output/</div>
         <div style="padding-left:14px;font-family:ui-monospace,monospace">
           ├── context/ <span style="color:var(--ink-3)">(<span id="ctx-count">0</span> 文件)</span><br>
-          ├── output/ <span style="color:var(--ink-3)">(HTML 产物)</span><br>
+          ├── bench/ <span style="color:var(--ink-3)">(竞品拆解产物)</span><br>
           └── dashboard.html <span style="color:var(--ink-3)">(本面板)</span>
         </div>
+        <div style="margin-top:10px;font-size:11px;color:var(--ink-3);line-height:1.6"><strong style="color:var(--ink-2)">范围声明</strong>：本面板只表示<b>设计 Skill 链路</b>的状态，<b>不是</b> 3.0 工程六阶段（阶段 0–6）的进度表，两者没有映射。工程进度以 <code>docs/design/v3.0-reset-plan.md</code> §7 的验收门为准。</div>
       </div>
     </div>
   </aside>
@@ -291,8 +292,8 @@ const ctxOf = id => EFFECTIVE_STATE.contexts[id];
 function getNodeStatus(skill) {
   if (ctxOf(skill.id)?.done) return "done";
   if (skill.reads.length === 0) return "next";
-  const someMet = skill.reads.some(r => ctxOf(r)?.done);
-  return someMet ? "next" : "locked";
+  const allMet = skill.reads.every(r => ctxOf(r)?.done);
+  return allMet ? "next" : "locked";
 }
 
 function getDepsStatus(skill) {

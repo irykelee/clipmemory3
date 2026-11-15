@@ -386,6 +386,7 @@
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="ClipMemory Continuum 分层图标"><rect x="3" y="3" width="90" height="90" rx="23" fill="${p[0]}"/><rect x="22" y="18" width="53" height="60" rx="15" fill="${p[1]}" opacity=".66" transform="rotate(-7 48 48)"/><rect x="19" y="19" width="55" height="58" rx="15" fill="${p[2]}" opacity=".88"/><path d="M60 31H35v34h25V53h-8V41h8z" fill="${p[0]}" opacity=".82"/><rect x="50" y="41" width="28" height="18" rx="5" fill="${p[3]}"/><path d="M25 24h38" stroke="#fff" stroke-opacity=".52" stroke-width="2" stroke-linecap="round"/></svg>`;
     }
     function visibleItems() {
+      if (state.locked) return [];  // 应用锁：锁定态不返回任何条目（ui-lock-contract.md §2）
       const q = state.query.trim().toLowerCase();
       return items.filter(item => !state.deleted.has(item.id))
         .filter(item => state.filter === 'all' || (state.filter === 'pinned' ? state.pinned.has(item.id) : item.kind === state.filter))
@@ -396,7 +397,8 @@
       return list.find(item => item.id === state.selected) || list[0] || null;
     }
     function safeContent(item) {
-      return state.locked && item.sensitive ? '敏感内容已隐藏，解锁后可以查看。' : item.content;
+      if (state.locked) return '';  // 锁定态不渲染任何条目内容（ui-lock-contract.md §2）
+      return item.sensitive ? '敏感内容已隐藏，解锁后可以查看。' : item.content;
     }
     function typeIcon(kind) { return symbol(kind === 'text' ? 'text' : kind); }
     function cellMarkup(item, gallery = false) {
@@ -422,7 +424,11 @@
     }
     function quickView() {
       const list = visibleItems();
-      return `<main class="stage quick-stage"><div class="quick-wrap"><div class="quick-caption"><strong>继续刚才的工作。</strong><span>复制过的内容，只在需要时出现。</span></div>${state.preview ? quickPreview(currentItem()) : ''}${state.actions ? commandMenu() : ''}<section class="recall-panel glass" aria-label="ClipMemory QuickBar"><div class="recall-search-row"><div class="search-box">${symbol('search')}<input id="quick-search" data-input="search" value="${state.query}" placeholder="搜索复制过的内容" aria-label="搜索剪贴板"><span class="key">⌘ K</span></div><button class="privacy-button" data-action="lock">${symbol('lock')}<span>${state.locked ? '已锁定' : '仅本机 · 已解锁'}</span></button><button class="icon-button" data-action="pause" aria-label="${state.paused ? '继续捕获' : '暂停捕获'}">${symbol('pause')}</button><button class="icon-button" data-action="open-settings" aria-label="设置">${symbol('gear')}</button></div>${state.paused ? '<div class="capture-banner">捕获已暂停。现有内容仍可搜索和回贴。</div>' : ''}${list.length ? `<div class="memory-rail">${list.map(item => cellMarkup(item)).join('')}</div>` : '<div class="empty-state"><strong>没有找到匹配内容</strong>换个关键词，或清除搜索查看全部记录。</div>'}<div class="rail-footer"><span>${list.length} 条记忆</span><span>← → 选择</span><span>Space 预览</span><span>Enter 回贴</span><div class="footer-actions"><button class="text-button" data-action="actions">动作 ⌘K</button><button class="text-button" data-view="main">全部历史</button></div></div></section></div></main>`;
+      return `<main class="stage quick-stage"><div class="quick-wrap"><div class="quick-caption"><strong>继续刚才的工作。</strong><span>复制过的内容，只在需要时出现。</span></div>${state.preview ? quickPreview(currentItem()) : ''}${state.actions ? commandMenu() : ''}<section class="recall-panel glass" aria-label="ClipMemory QuickBar"><div class="recall-search-row"><div class="search-box">${symbol('search')}<input id="quick-search" data-input="search" value="${state.query}" placeholder="搜索复制过的内容" aria-label="搜索剪贴板"><span class="key">⌘ K</span></div><button class="privacy-button" data-action="lock">${symbol('lock')}<span>${state.locked ? '已锁定' : '仅本机 · 已解锁'}</span></button><button class="icon-button" data-action="pause" aria-label="${state.paused ? '继续捕获' : '暂停捕获'}">${symbol('pause')}</button><button class="icon-button" data-action="open-settings" aria-label="设置">${symbol('gear')}</button></div>${state.paused ? '<div class="capture-banner">捕获已暂停。现有内容仍可搜索和回贴。</div>' : ''}${list.length ? `<div class="memory-rail">${list.map(item => cellMarkup(item)).join('')}</div>` : state.locked
+          ? '<div class="empty-state"><strong>已锁定</strong>解锁后才能查看内容与数量。</div>'
+          : state.locked
+          ? '<div class="empty-state"><strong>已锁定</strong>解锁后才能查看内容与数量。</div>'
+          : '<div class="empty-state"><strong>没有找到匹配内容</strong>换个关键词，或清除搜索查看全部记录。</div>'}<div class="rail-footer"><span>${state.locked ? '已锁定' : list.length + ' 条记忆'}</span><span>← → 选择</span><span>Space 预览</span><span>Enter 回贴</span><div class="footer-actions"><button class="text-button" data-action="actions">动作 ⌘K</button><button class="text-button" data-view="main">全部历史</button></div></div></section></div></main>`;
     }
     function sidebarMarkup(settings = false) {
       if (settings) {
@@ -430,7 +436,7 @@
         return `<aside class="sidebar glass"><div class="traffic"><i></i><i></i><i></i></div><div class="sidebar-section">ClipMemory</div>${tabs.map(tab => `<button class="${state.settingsTab === tab[0] ? 'active' : ''}" data-settings="${tab[0]}">${symbol(tab[1])}${tab[2]}</button>`).join('')}<div class="sidebar-status"><strong>${symbol('lock')}本地加密已开启</strong>搜索索引只保存在内存中</div></aside>`;
       }
       const filters = [['all','sidebar','全部记录'],['pinned','pin','已固定'],['text','text','文本'],['link','link','链接'],['image','image','图片'],['code','code','代码']];
-      return `<aside class="sidebar glass"><div class="traffic"><i></i><i></i><i></i></div><div class="sidebar-section">资料库</div>${filters.map(filter => `<button class="${state.filter === filter[0] ? 'active' : ''}" data-filter="${filter[0]}">${symbol(filter[1])}${filter[2]}${filter[0] === 'all' ? `<span class="count">${items.length - state.deleted.size}</span>` : ''}</button>`).join('')}<div class="sidebar-section">状态</div><button data-action="pause">${symbol('pause')}${state.paused ? '继续捕获' : '暂停捕获'}</button><button data-action="lock">${symbol('lock')}${state.locked ? '解锁' : '立即锁定'}</button><div class="sidebar-status"><strong>${symbol('lock')}${state.locked ? '剪贴板已锁定' : '本地加密已开启'}</strong>搜索索引只保存在内存中</div></aside>`;
+      return `<aside class="sidebar glass"><div class="traffic"><i></i><i></i><i></i></div><div class="sidebar-section">资料库</div>${filters.map(filter => `<button class="${state.filter === filter[0] ? 'active' : ''}" data-filter="${filter[0]}">${symbol(filter[1])}${filter[2]}${filter[0] === 'all' && !state.locked ? `<span class="count">${items.length - state.deleted.size}</span>` : ''}</button>`).join('')}<div class="sidebar-section">状态</div><button data-action="pause">${symbol('pause')}${state.paused ? '继续捕获' : '暂停捕获'}</button><button data-action="lock">${symbol('lock')}${state.locked ? '解锁' : '立即锁定'}</button><div class="sidebar-status"><strong>${symbol('lock')}${state.locked ? '剪贴板已锁定' : '本地加密已开启'}</strong>搜索索引只保存在内存中</div></aside>`;
     }
     function rowMarkup(item) {
       return `<button class="history-row${item.id === state.selected ? ' selected' : ''}" data-id="${item.id}"><span class="type-thumbnail">${item.kind === 'image' ? '<img src="v3-abstract-landscape.png" alt="">' : typeIcon(item.kind)}</span><span class="row-copy"><strong>${item.title}${state.pinned.has(item.id) ? ' · 已固定' : ''}</strong><span>${item.source} · ${safeContent(item)}</span></span><span class="row-time">${item.time}</span></button>`;
@@ -446,7 +452,11 @@
       const content = state.display === 'gallery'
         ? `<div class="gallery-grid">${list.map(item => cellMarkup(item, true)).join('')}</div>`
         : groups.map(group => `<div class="date-heading">${group.day}</div><div class="history-list">${group.entries.map(rowMarkup).join('')}</div>`).join('');
-      return `<main class="stage"><section class="native-window">${sidebarMarkup()}<header class="window-toolbar"><button class="icon-button" data-action="toggle-sidebar" aria-label="侧栏">${symbol('sidebar')}</button><span class="window-title">ClipMemory</span><div class="toolbar-spacer"></div><div class="segmented"><button class="${state.display === 'list' ? 'active' : ''}" data-display="list">列表</button><button class="${state.display === 'gallery' ? 'active' : ''}" data-display="gallery">画廊</button></div><div class="toolbar-search">${symbol('search')}<input id="main-search" data-input="search" value="${state.query}" placeholder="搜索" aria-label="搜索历史"></div><button class="icon-button${state.inspector ? ' active' : ''}" data-action="inspector" aria-label="切换检查器">${symbol('sidebar')}</button></header><div class="main-content"><div class="main-layout${state.inspector ? '' : ' no-inspector'}"><section class="history-content"><div class="content-heading"><h1>${state.filter === 'pinned' ? '已固定' : '剪贴板'}</h1><span>${list.length} 条</span></div>${list.length ? content : '<div class="empty-state"><strong>这里还没有匹配内容</strong>清除搜索或切换左侧分类。</div>'}</section>${inspectorMarkup(currentItem())}</div></div></section></main>`;
+      return `<main class="stage"><section class="native-window">${sidebarMarkup()}<header class="window-toolbar"><button class="icon-button" data-action="toggle-sidebar" aria-label="侧栏">${symbol('sidebar')}</button><span class="window-title">ClipMemory</span><div class="toolbar-spacer"></div><div class="segmented"><button class="${state.display === 'list' ? 'active' : ''}" data-display="list">列表</button><button class="${state.display === 'gallery' ? 'active' : ''}" data-display="gallery">画廊</button></div><div class="toolbar-search">${symbol('search')}<input id="main-search" data-input="search" value="${state.query}" placeholder="搜索" aria-label="搜索历史"></div><button class="icon-button${state.inspector ? ' active' : ''}" data-action="inspector" aria-label="切换检查器">${symbol('sidebar')}</button></header><div class="main-content"><div class="main-layout${state.inspector ? '' : ' no-inspector'}"><section class="history-content"><div class="content-heading"><h1>${state.filter === 'pinned' ? '已固定' : '剪贴板'}</h1><span>${state.locked ? '已锁定' : list.length + ' 条'}</span></div>${list.length ? content : state.locked
+          ? '<div class="empty-state"><strong>已锁定</strong>解锁后才能查看内容与数量。</div>'
+          : state.locked
+          ? '<div class="empty-state"><strong>已锁定</strong>解锁后才能查看内容与数量。</div>'
+          : '<div class="empty-state"><strong>这里还没有匹配内容</strong>清除搜索或切换左侧分类。</div>'}</section>${inspectorMarkup(currentItem())}</div></div></section></main>`;
     }
     function switchMarkup(key) {
       return `<label class="switch"><input type="checkbox" data-toggle="${key}" ${state.toggles[key] ? 'checked' : ''} aria-label="切换设置"><span></span></label>`;
@@ -496,7 +506,7 @@
       else if (action === 'close-preview') state.preview = false;
       else if (action === 'actions') { state.actions = !state.actions; state.actionQuery = ''; }
       else if (action === 'open-settings') { state.view = 'settings'; state.actions = false; }
-      else if (action === 'lock') { state.locked = !state.locked; state.actions = false; notify(state.locked ? '已锁定，敏感内容已隐藏' : '已解锁，搜索索引仅在内存中'); }
+      else if (action === 'lock') { state.locked = !state.locked; state.actions = false; notify(state.locked ? '已锁定，内容与数量已隐藏' : '已解锁，搜索索引仅在内存中'); }
       else if (action === 'pause') { state.paused = !state.paused; notify(state.paused ? '已暂停捕获' : '已继续捕获'); }
       else if (action === 'paste') { if (item) notify(`已回贴「${item.title}」（演示）`); state.preview = false; state.actions = false; }
       else if (action === 'copy') { if (item) notify('已复制内容（演示）'); state.actions = false; }

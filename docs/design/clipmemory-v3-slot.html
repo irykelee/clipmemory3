@@ -225,7 +225,7 @@
       <div class="control-set"><span class="control-label">Platform</span><button class="text-tab active" data-platform="mac">macOS</button><button class="text-tab" data-platform="windows">Windows</button><button class="text-tab" data-platform="linux">Linux</button><button class="utility-button" data-action="theme" id="theme-button">深色</button></div>
     </div>
     <main class="workspace" id="workspace"><div id="view-root"></div><div class="toast" id="toast" role="status"></div></main>
-    <footer class="lab-foot"><span>← → 选择 · Enter 回贴 · Space 就地预览 · Ctrl/⌘ K 动作</span><span>概念原型 / 不读取真实剪贴板 / 未修改生产 UI</span></footer>
+    <footer class="lab-foot"><span>← → / ↑ ↓ 选择 · Enter 回贴 · Space 就地预览 · Ctrl/⌘ K 动作</span><span>概念原型 / 不读取真实剪贴板 / 未修改生产 UI</span></footer>
   </div>
 
   <script>
@@ -258,6 +258,7 @@
       }
       function hotkey() { return state.platform === 'mac' ? '⌘K' : 'Ctrl K'; }
       function visibleItems(forLibrary = false) {
+        if (state.locked) return [];  // 应用锁：锁定态不返回任何条目（ui-lock-contract.md §2）
         const q = state.query.trim().toLowerCase();
         return items.filter(item => {
           const matchesFilter = state.filter === 'all' || (state.filter === 'text' && item.kind === 'text') || item.kind === state.filter || (state.filter === 'pinned' && item.pinned);
@@ -275,7 +276,7 @@
         state.preview = false;
       }
       function contentMarkup(item, compact = false) {
-        const masked = state.locked && item.sensitive;
+        const masked = item.sensitive;  // 敏感遮蔽与锁正交（ui-lock-contract.md §4）
         if (item.kind === 'image') return `<img class="tile-image ${masked ? 'masked' : ''}" src="v3-abstract-landscape.png" alt="晨雾山脊">`;
         if (item.kind === 'code') return `<pre class="tile-code ${masked ? 'masked' : ''}">${item.content}</pre>`;
         if (item.kind === 'link') return `<div class="tile-link ${masked ? 'masked' : ''}"><span class="link-glyph">↗</span><div><div class="link-domain">github.com</div><div class="link-path">/irykelee/clipmemory</div></div></div>`;
@@ -285,10 +286,12 @@
       function tile(item, list) {
         return `<button class="memory-tile ${currentItem(list).id === item.id ? 'selected' : ''}" data-action="select" data-id="${item.id}" aria-label="选择 ${item.title}"><span class="tile-meta"><span class="tile-kind">${item.kind}${item.pinned ? ' / pin' : ''}</span><span>${item.time}</span></span><span class="tile-content">${contentMarkup(item)}</span><span class="tile-source">${item.source}</span></button>`;
       }
-      function emptyMarkup() { return `<div class="empty"><strong>这里还没有匹配内容</strong>清除搜索，或切换类型与时间。</div>`; }
+      function emptyMarkup() { return state.locked
+        ? `<div class="empty"><strong>已锁定</strong>解锁后才能查看内容与数量。</div>`
+        : `<div class="empty"><strong>这里还没有匹配内容</strong>清除搜索，或切换类型与时间。</div>`; }
       function previewMarkup(item, library = false) {
         const body = item.kind === 'image' ? `<img src="v3-abstract-landscape.png" alt="晨雾山脊预览">` : '';
-        return `<div class="${library ? 'library-preview' : ''}"><div class="inline-preview${item.kind === 'image' ? '' : ' no-media'}">${body}<div><div class="preview-kicker">就地预览 / ${item.kind}</div><div class="preview-title">${item.title}</div><p class="preview-copy ${state.locked && item.sensitive ? 'masked' : ''}">${item.content}</p><div class="preview-meta">${item.source} · ${item.time} · AES-GCM / LOCAL</div></div><button class="paste-button" data-action="paste">回贴 ↵</button></div></div>`;
+        return `<div class="${library ? 'library-preview' : ''}"><div class="inline-preview${item.kind === 'image' ? '' : ' no-media'}">${body}<div><div class="preview-kicker">就地预览 / ${item.kind}</div><div class="preview-title">${item.title}</div><p class="preview-copy ${item.sensitive ? 'masked' : ''}">${item.content}</p><div class="preview-meta">${item.source} · ${item.time} · AES-GCM / LOCAL</div></div><button class="paste-button" data-action="paste">回贴 ↵</button></div></div>`;
       }
       function actionsMarkup() {
         if (!state.actions) return '';
@@ -302,7 +305,7 @@
       function renderQuick() {
         const list = visibleItems();
         const selected = currentItem(list);
-        return `<div class="desktop"><div class="desktop-caption">DESKTOP / RECALL AT POINTER</div><section class="recall-panel" aria-label="横向记忆带"><div class="recall-rail"><span class="rail-brand">${markSVG()} LOCAL SLOT</span><span class="local-state">${state.paused ? '捕获已暂停' : state.locked ? '已锁定 / 敏感内容遮蔽' : '本地加密 / 仅当前会话索引'}</span></div><div class="query-row"><span class="query-prompt">›</span><input class="query-input" data-input="search" value="${state.query}" placeholder="搜索记忆，或输入来源应用…" aria-label="搜索记忆"><button class="filter-token" data-action="filter">[ ${filterNames[state.filter]} ]</button><kbd>${state.platform === 'mac' ? '⌘⇧V' : 'Ctrl ⇧ V'}</kbd></div><div class="strip-meta"><span>${filterNames[state.filter]} / ${String(list.length).padStart(2,'0')} 段记忆</span><button class="link-button ${state.preview ? 'active' : ''}" data-action="preview">${state.preview ? '收起预览' : '就地预览'} [space]</button></div>${list.length ? `<div class="memory-strip">${list.map(item => tile(item,list)).join('')}</div>` : emptyMarkup()}${state.preview && list.length ? previewMarkup(selected) : ''}<div class="recall-footer"><div class="key-flow"><span><kbd>← →</kbd> 选择</span><span><kbd>↵</kbd> 回贴</span><button class="link-button" data-action="actions">动作 [${hotkey()}]</button></div><div class="footer-tools"><button class="square-button ${state.paused ? 'active' : ''}" data-action="pause" title="${state.paused ? '恢复捕获' : '暂停捕获'}">${state.paused ? '▶' : 'Ⅱ'}</button><button class="square-button ${state.locked ? 'active' : ''}" data-action="lock" title="${state.locked ? '解锁' : '锁定'}">${state.locked ? '●' : '○'}</button><button class="square-button" data-view="library" title="打开接触表">↗</button></div></div></section></div>`;
+        return `<div class="desktop"><div class="desktop-caption">DESKTOP / RECALL AT POINTER</div><section class="recall-panel" aria-label="横向记忆带"><div class="recall-rail"><span class="rail-brand">${markSVG()} LOCAL SLOT</span><span class="local-state">${state.paused ? '捕获已暂停' : state.locked ? '已锁定 / 内容与数量已隐藏' : '本地加密 / 仅当前会话索引'}</span></div><div class="query-row"><span class="query-prompt">›</span><input class="query-input" data-input="search" value="${state.query}" placeholder="搜索记忆，或输入来源应用…" aria-label="搜索记忆"><button class="filter-token" data-action="filter">[ ${filterNames[state.filter]} ]</button><kbd>${state.platform === 'mac' ? '⌘⇧V' : 'Ctrl ⇧ V'}</kbd></div><div class="strip-meta"><span>${filterNames[state.filter]} / ${state.locked ? '已锁定' : String(list.length).padStart(2,'0') + ' 段记忆'}</span><button class="link-button ${state.preview ? 'active' : ''}" data-action="preview">${state.preview ? '收起预览' : '就地预览'} [space]</button></div>${list.length ? `<div class="memory-strip">${list.map(item => tile(item,list)).join('')}</div>` : emptyMarkup()}${state.preview && list.length ? previewMarkup(selected) : ''}<div class="recall-footer"><div class="key-flow"><span><kbd>← →</kbd> 选择</span><span><kbd>↵</kbd> 回贴</span><button class="link-button" data-action="actions">动作 [${hotkey()}]</button></div><div class="footer-tools"><button class="square-button ${state.paused ? 'active' : ''}" data-action="pause" title="${state.paused ? '恢复捕获' : '暂停捕获'}">${state.paused ? '▶' : 'Ⅱ'}</button><button class="square-button ${state.locked ? 'active' : ''}" data-action="lock" title="${state.locked ? '解锁' : '锁定'}">${state.locked ? '●' : '○'}</button><button class="square-button" data-view="library" title="打开接触表">↗</button></div></div></section></div>`;
       }
       function nativeChrome(title) {
         const left = state.platform === 'mac' ? '<div class="traffic"><i></i><i></i><i></i></div>' : '<span>ClipMemory</span>';
@@ -312,7 +315,7 @@
       function renderLibrary() {
         const list = visibleItems(true);
         const selected = currentItem(list);
-        return `<section class="window">${nativeChrome('ClipMemory / 接触表')}<div class="library-toolbar"><div><h2 class="section-name">接触表</h2><div class="section-sub">历史与固定内容，同一张表。</div></div><div class="library-search"><span class="query-prompt">›</span><input data-input="search" value="${state.query}" placeholder="搜索这张表…" aria-label="搜索接触表"><button class="filter-token" data-action="filter">[ ${filterNames[state.filter]} ]</button></div><button class="utility-button" data-action="actions">动作 ${hotkey()}</button></div><div class="time-ruler">${[['today','11.13','今天'],['yesterday','11.12','昨天'],['week','11.09—11','本周更早'],['all','ALL','全部时间']].map(([id,date,label]) => `<button class="time-stop ${state.time === id ? 'active' : ''}" data-action="time" data-value="${id}"><strong>${date}</strong><span>${label}</span></button>`).join('')}</div><div class="sheet-caption"><span>${timeNames[state.time]} / ${String(list.length).padStart(2,'0')} FRAMES</span><button class="link-button ${state.preview ? 'active' : ''}" data-action="preview">${state.preview ? '收起预览' : '展开所选'} [space]</button></div>${list.length ? `<div class="contact-sheet">${list.map(item => tile(item,list)).join('')}</div>` : emptyMarkup()}${state.preview && list.length ? previewMarkup(selected,true) : ''}<div class="library-status"><span>${state.locked ? '● 已锁定' : '○ 本地加密已开启'} · 搜索索引仅存于内存</span><span><button class="link-button" data-action="lock">${state.locked ? '解锁' : '锁定'}</button> &nbsp; <button class="link-button" data-action="pause">${state.paused ? '恢复捕获' : '暂停捕获'}</button></span></div></section>`;
+        return `<section class="window">${nativeChrome('ClipMemory / 接触表')}<div class="library-toolbar"><div><h2 class="section-name">接触表</h2><div class="section-sub">历史与固定内容，同一张表。</div></div><div class="library-search"><span class="query-prompt">›</span><input data-input="search" value="${state.query}" placeholder="搜索这张表…" aria-label="搜索接触表"><button class="filter-token" data-action="filter">[ ${filterNames[state.filter]} ]</button></div><button class="utility-button" data-action="actions">动作 ${hotkey()}</button></div><div class="time-ruler">${[['today','11.13','今天'],['yesterday','11.12','昨天'],['week','11.09—11','本周更早'],['all','ALL','全部时间']].map(([id,date,label]) => `<button class="time-stop ${state.time === id ? 'active' : ''}" data-action="time" data-value="${id}"><strong>${date}</strong><span>${label}</span></button>`).join('')}</div><div class="sheet-caption"><span>${timeNames[state.time]} / ${state.locked ? 'LOCKED' : String(list.length).padStart(2,'0') + ' FRAMES'}</span><button class="link-button ${state.preview ? 'active' : ''}" data-action="preview">${state.preview ? '收起预览' : '展开所选'} [space]</button></div>${list.length ? `<div class="contact-sheet">${list.map(item => tile(item,list)).join('')}</div>` : emptyMarkup()}${state.preview && list.length ? previewMarkup(selected,true) : ''}<div class="library-status"><span>${state.locked ? '● 已锁定' : '○ 本地加密已开启'} · 搜索索引仅存于内存</span><span><button class="link-button" data-action="lock">${state.locked ? '解锁' : '锁定'}</button> &nbsp; <button class="link-button" data-action="pause">${state.paused ? '恢复捕获' : '暂停捕获'}</button></span></div></section>`;
       }
       function toggleRow(key, name, desc) {
         return `<div class="setting-row"><div><div class="setting-name">${name}</div><div class="setting-desc">${desc}</div></div><button class="switch ${state.toggles[key] ? 'on' : ''}" role="switch" aria-checked="${state.toggles[key]}" aria-label="${name}" data-action="toggle" data-value="${key}"></button></div>`;
@@ -375,7 +378,7 @@
         if (action === 'close-actions') { closeActions(); return; }
         if (action === 'run-action') { state.actions = false; showToast(`原型动作：${button.querySelector('span').textContent}`); }
         if (action === 'pause') { state.paused = !state.paused; showToast(state.paused ? '捕获已暂停' : '捕获已恢复'); }
-        if (action === 'lock') { state.locked = !state.locked; showToast(state.locked ? '已锁定，敏感内容遮蔽' : '当前会话已解锁'); }
+        if (action === 'lock') { state.locked = !state.locked; showToast(state.locked ? '已锁定，内容与数量已隐藏' : '当前会话已解锁'); }
         if (action === 'settings-tab') state.settingsTab = value;
         if (action === 'toggle') state.toggles[value] = !state.toggles[value];
         if (action === 'paste') showToast(`原型：已准备回贴「${currentItem().title}」`);
