@@ -2,6 +2,9 @@
 
 > **状态**：🟡 **骨架已立，具体值待 G1-7 视觉方向定稿后填入。**
 >
+> ⚠️ **G1-7 已定方向（2026-11-15，混合方向）但令牌值仍为空** ⇒ §2 的值列仍是 ⬜
+> ⇒ **阶段 3 的生产垂直切片仍缺合法输入**（总纲 §7 G1-7 的「未定稿不得进入阶段 3」硬约束仍在生效）。
+>
 > ⚠️ **G1-7 已修订（2026-11-15，用户拍板）：允许「混合方向」**，不再强制二选一
 > ⇒ 但「混合」必须逐项写明哪一部分取自哪个候选，且**视觉语言单一来源**、
 > **信息架构单一来源** ⇒ **令牌体系仍是「一套」**（本文件 §2 的统一语义角色不变），
@@ -102,6 +105,25 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 > ⚠️ 但**跨平台一致性**需另查：A/B 的圆角语义差异较大，
 > 且 macOS 27 的连续圆角与固定 px 圆角不同源 ⇒ 定稿时按平台核对。
 
+### 2.7 主窗口形态（G1-8 定稿后新增）
+
+> G1-8（ID-V3-0011）定稿：主窗口**双形态**（列表 / 画廊），**手动切换**，条目容器**零预留**。
+> ⇒ 令牌必须能表达「形态」这个状态维度，否则两个形态会各长一套颜色。
+
+| 角色 | 用途 | 值 |
+|---|---|---|
+| `--layout-list-row` | 列表行底色（悬停态用 `--surface-row-hover`） | ⬜ |
+| `--layout-list-row-selected` | 列表行选中态底色 | ⬜ |
+| `--layout-card` | 画廊卡底色 | ⬜ |
+| `--layout-card-selected` | 画廊卡选中态描边色（用 `--accent-primary`） | ⬜ |
+| `--layout-form-toggle-active` | 「列表 / 画廊」分段控件的选中态底色 | ⬜ |
+| `--layout-form-toggle-idle` | 分段控件未选中态底色 | ⬜ |
+| `--layout-sidebar` | 侧栏底色 | ⬜ |
+| `--layout-inspector` | 检查器底色 | ⬜ |
+
+> ⚠️ **形态切换不是「深浅色」那种自动跟随**：用户手动选，**不设自动阈值** ⇒
+> 实现上必须**记住上次的形态**（持久化），而不是每次按条目数重算。
+
 ## 3. 三套原型的变量 → 角色映射表
 
 > 填「保留 / 合并 / 弃用」即可完成收编。定稿后把被选中那套的映射结果写进 §2 的值列。
@@ -151,6 +173,10 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 | 列表导航 | 仅 ↑↓ ／ ←→+↑↓ ／ ←→ |
 | Esc 层级 | 单一动作 ／ 多级递进（关面板 → 清搜索 → 清选中） |
 | Enter 语义 | 选中即回贴 ／ 选中仅预览，第二次 Enter 回贴 |
+| **形态切换（G1-8 新增）** | `⌘1` / `⌘2` ／ `Tab` 循环 ／ 无快捷键（只点工具栏分段控件） |
+
+> ⚠️ 「形态切换」是 G1-8 引入的**新动作** ⇒ 键盘契约必须给它一个位置，
+> 否则两个 UI 候选会各自发明一个（这正是 §4 要防的事）。
 
 > 建议随**信息架构**走：A 的视觉语言 + B 的信息架构 ⇒
 > 列表需要「行内预览 + 检查器」⇒ ←→ 与 ↑↓ 都需要（横向切换分组 / 纵向选择行），
@@ -166,6 +192,12 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 5. 落地一条机器守卫：任何 HTML/CSS 里出现**未在 `tokens.css` 定义**的
    `--*` 变量 ⇒ 报红（防止又各自为政）；
 6. 键盘契约写进同目录 `design/interaction.md`，两个 UI 候选按它实现。
+7. **主窗口版式守卫接入 CI**：`Scripts/lint-main-window-layout.py`
+   （已在 `.github/workflows/design-guard.yml` 中运行；CI job `design-guard`）。
+   ⇒ 本仓的 HTML/CSS 一旦出现「固定列数 / `auto-fill` / 条目容器 `min-height` /
+   缺少列表·画廊两态切换」，CI 立即变红。
+   ⚠️ 守卫对**冻结的历史候选**照常扫描并打印违规（不静默跳过），
+   文件内容用 sha256 锚定 —— 改动它们会让 CI 变红，逼出一次显式的重新评估。
 
 ## 6. 相关文件
 
@@ -176,3 +208,5 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 | `../docs/design/v3-compare/index.html` | 并排样稿（G1-7 输入） |
 | `../docs/design/ui-lock-contract.md` | 应用锁契约（锁定态可见性，与令牌正交） |
 | `../docs/design/stage0-pre-stage1-cleanup.md` | 本清单（B5 的来源与状态） |
+| `../docs/design/v3-main-window-form.md` | 主窗口形态定稿（G1-8 / ID-V3-0011）：判据、实测、遗留项 |
+| `../docs/design/v3-main-window-preview/index.html` | 主窗口形态样稿（自带运行时量测读数） |

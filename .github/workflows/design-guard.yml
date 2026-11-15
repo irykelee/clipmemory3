@@ -1,0 +1,34 @@
+name: design-guard
+
+# 主窗口版式守卫的 CI（G1-8 / ID-V3-0011）。
+#
+# 边界（重要）：
+#   · 本 workflow 只做**静态**判定：条目网格是否用 auto-fit、条目容器是否预留了
+#     min-height、主窗口形态文件是否提供 列表/画廊 两态手动切换。
+#   · 「稀疏态实际空白是多少」是**运行时**判定，由样稿页
+#     docs/design/v3-main-window-preview/index.html 内置的量测读数给出，
+#     CI 不复现（需要真实浏览器 + 真实渲染）。⇒ CI 绿 ≠ G1-8 全门通过；
+#     运行时判据见 docs/design/v3-main-window-form.md §3.3。
+#   · 守卫对**冻结的历史候选**照常扫描并打印违规，只是不计入退出码；
+#     文件内容用 sha256 锚定 —— 改动它们会让本 job 变红，逼出显式重新评估。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  main-window-layout:
+    name: 主窗口版式守卫
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 运行守卫
+        run: python3 Scripts/lint-main-window-layout.py

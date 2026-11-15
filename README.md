@@ -13,6 +13,9 @@
 | **阶段 0 支持矩阵**（G0-5 / G0-6 的唯一事实源；实测与计划严格分列） | [`docs/design/stage0-support-matrix.md`](docs/design/stage0-support-matrix.md) |
 | 视觉方向并排样稿（G1-7 的输入） | [`docs/design/v3-compare/index.html`](docs/design/v3-compare/index.html) |
 | **共享 design-tokens**（统一语义角色 + 三套原型变量映射 + 键盘契约收敛点） | [`design/design-tokens.md`](design/design-tokens.md) |
+| **主窗口形态定稿**（G1-8 / ID-V3-0011：双形态 + 手动切换 + 零预留，含实测与遗留项） | [`docs/design/v3-main-window-form.md`](docs/design/v3-main-window-form.md) |
+| 主窗口形态样稿（自带运行时量测读数） | [`docs/design/v3-main-window-preview/index.html`](docs/design/v3-main-window-preview/index.html) |
+| 主窗口版式守卫（R1/R2/R3，CI job `design-guard`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
 | 阶段 1 前的仓库整理清单（9 项体检，带状态） | [`docs/design/stage0-pre-stage1-cleanup.md`](docs/design/stage0-pre-stage1-cleanup.md) |
 | 项目审查报告（2026-11-13 冻结快照） | [`docs/PROJECT_REVIEW_2026-11-13.md`](docs/PROJECT_REVIEW_2026-11-13.md) |
 | 2.x 生产仓（历史资产、缺陷知识、加密格式） | 仓库 `irykelee/clipmemory`（见下方「与 2.x 仓的关系」） |
@@ -37,14 +40,20 @@
 
 ## 如何打开原型
 
-四套 HTML 原型**全部内联 CSS/JS、无 CDN、无远程字体、无 `fetch`** ⇒ 直接用浏览器打开即可，完全离线可用：
+这些 HTML **全部内联 CSS/JS、无 CDN、无远程字体、无 `fetch`** ⇒ 直接用浏览器打开即可，完全离线可用：
 
-| 原型 | 文件 | 对应文档 | 定位 |
+| 原型 / 样稿 | 文件 | 对应文档 | 定位 |
 |---|---|---|---|
-| 第一代（3 个方向） | `docs/design/clipmemory-v3-design.html` | — | 历史候选，**已废弃** |
-| Local Slot | `docs/design/clipmemory-v3-slot.html` | [`v3-style-a-local-slot.md`](docs/design/v3-style-a-local-slot.md) | 跨平台中性候选 |
-| Continuum | `docs/design/clipmemory-v3-native.html` | [`v3-style-b-continuum.md`](docs/design/v3-style-b-continuum.md) | 跨平台系统化候选 |
+| 第一代（3 个方向） | `docs/design/clipmemory-v3-design.html` | — | 历史候选，**已废弃**（冻结） |
+| Local Slot | `docs/design/clipmemory-v3-slot.html` | [`v3-style-a-local-slot.md`](docs/design/v3-style-a-local-slot.md) | **视觉语言**已被采纳；其主窗口版式已被 G1-8 淘汰（冻结） |
+| Continuum | `docs/design/clipmemory-v3-native.html` | [`v3-style-b-continuum.md`](docs/design/v3-style-b-continuum.md) | **信息架构**已被采纳；其主窗口版式已被 G1-8 淘汰（冻结） |
+| 主窗口形态样稿（G1-8） | `docs/design/v3-main-window-preview/index.html` | [`v3-main-window-form.md`](docs/design/v3-main-window-form.md) | **定稿形态**：Local Slot 视觉 + Continuum 架构 + 零预留 |
+| 并排样稿（G1-6/G1-7 输入） | `docs/design/v3-compare/index.html` | — | 方向对比 |
 | 设计 Skill 链路看板 | `spark-output/dashboard.html` | — | 工具视图，非工程阶段 |
+
+⚠️ 「冻结」= 三个历史候选原型被 `Scripts/frozen-design-candidates.json` 用 **sha256 锚定**：
+守卫照常扫描并打印它们的违规（不静默跳过），但**改动它们会让 CI 变红** ——
+逼出一次显式的重新评估，而不是让已淘汰的东西悄悄回流。
 
 预览图在 `docs/design/*-preview/`，竞品参考图在 `docs/design/v3-research/`。
 
@@ -60,6 +69,10 @@ platform/
 tools/
   stage0-probe/                能力探针（默认只读；输出仅元数据与长度）
 .github/workflows/stage0.yml    CI：lint / MSRV / Wayland 编译性 / 三平台探针
+.github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8 的 R1/R2/R3）
+Scripts/
+  lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
+  frozen-design-candidates.json  冻结的历史候选清单（sha256 锚定 + 淘汰理由）
 docs/
   design/                    总纲、设计候选文档、原型、预览图、支持矩阵、logo
   PROJECT_REVIEW_*.md      项目审查报告（冻结快照）
@@ -105,8 +118,15 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   的锁定、解锁、不可用、权限撤销四条路径，均未验证。
 - **G0-6 部分完成**：已有硬件/OS/构建配置/原始输出（见支持矩阵 §1.1），
   但 10K 语料搜索与启动/内存/CPU 基线尚未采集。
-- **视觉方向未拍板**：Local Slot 与 Continuum 并存待评审（样稿见上表）。
-  门 G1-7 要求「唯一视觉方向定稿」后才可进入生产 UI 开发。
+- **视觉方向已拍板，但令牌未落盘**（2026-11-15）：用户选定**混合方向** ——
+  **Local Slot 的视觉语言 + Continuum 的信息架构**；主窗口形态另由 **G1-8** 定稿为
+  「双形态 + 手动切换 + 零预留」（见 [`v3-main-window-form.md`](docs/design/v3-main-window-form.md)）。
+  ⚠️ 但 `design/design-tokens.md` §2 的**令牌值列仍为空** ⇒ 总纲 §7 G1-7 的
+  「未定稿不得进入阶段 3 的生产垂直切片」**硬约束仍在生效**。
+- **主窗口形态已定稿，但仍有已知遗留**（G1-8 §4）：侧栏 chrome 地板约 588px，
+  稀疏态内容区仍会看到纵向空白（属「窗口空白」，可折叠/拖窄消，不是版式预留）；
+  侧栏紧凑化 / 检查器默认折叠需单独立项。
+  键盘契约里的「形态切换」快捷键仍未拍板。
 - **原型截图已过期**：并排样稿引用的预览图取自**应用锁语义修正之前** ⇒
   锁定态一律需在 G1-6 重拍。
 
@@ -122,6 +142,10 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
    不要只看它绿。
 7. **CI 绿不等于能力具备**：CI 只能覆盖可自动化部分；「未验证」列由真实桌面实测补齐。
    探针的「未验证」清单是**能力缺口清单**，不是待办装饰。
+8. **设计侧也有机器守卫**：`python3 Scripts/lint-main-window-layout.py`
+   强制 G1-8 的 R1/R2/R3（条目栅格用 `auto-fit`、条目容器不预留 `min-height`、
+   主窗口提供列表/画廊两态手动切换）。改 CSS 前先跑一遍；
+   守卫的判定范围（哪些选择器算「条目网格 / 条目容器」）写在脚本顶部常量里。
 
 ## 边界
 

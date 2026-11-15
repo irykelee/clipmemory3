@@ -1,0 +1,26 @@
+{
+  "note": "G1-8 冻结清单：这些文件是 G1-8 之前的方向候选，其版式已被 ID-V3-0011 判定淘汰，但其视觉语言 / 信息架构仍被 3.0 采纳。守卫照常扫描它们并把违规打印出来（不静默跳过），只是不计入退出码；sha256 锚定内容 —— 改动这些文件会让守卫报红，逼出一次显式的重新评估。",
+  "entries": [
+    {
+      "path": "docs/design/clipmemory-v3-slot.html",
+      "sha256": "b7ba0b05ebfe87888544005a4058cd3833d3128aa30ea1231f07ada802a30221",
+      "reason": "Local Slot 原型（A 方向完整样稿）。其主窗口版式（固定 3 列接触表 + .window{min-height:700px}）已被 G1-8 判定淘汰（见 ID-V3-0011 §5 淘汰声明），因此它违反 R1/R2。本文件作为历史候选冻结：其视觉语言（纸面 / 墨线 / 信号橙 / 等宽小标签）仍是 3.0 的唯一视觉语言来源，不作废。",
+      "decided_by": "ID-V3-0011",
+      "frozen_at": "2026-11-15"
+    },
+    {
+      "path": "docs/design/clipmemory-v3-native.html",
+      "sha256": "6cfc206db7955b13b4315db620385e8af63e706d4b744927b317ccafdd929db2",
+      "reason": "Continuum 原型（B 方向完整样稿）。其信息架构（侧栏 + 主区 + 检查器 + 列表/画廊）是 3.0 的唯一信息架构来源，但原型的 .native-window{min-height:680px} 与 .gallery-grid{repeat(auto-fill,…)} 违反 R1/R2。作为历史候选冻结，不作废。",
+      "decided_by": "ID-V3-0011",
+      "frozen_at": "2026-11-15"
+    },
+    {
+      "path": "docs/design/clipmemory-v3-design.html",
+      "sha256": "f46001ff0da4e1699ead102498e5c7e4c643c2bf8688c092747c709304ec03a4",
+      "reason": "第一代原型（3 个方向的合集）。G1-7 已把它标记为「历史候选并停止维护」，G1-8 又判定了它的主窗口版式（.window{min-height:630px/600px}）。仅作历史参考，不再维护。",
+      "decided_by": "ID-V3-0011",
+      "frozen_at": "2026-11-15"
+    }
+  ]
+}

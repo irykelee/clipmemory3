@@ -19,3 +19,7 @@ target/
 
 # 阶段 0 探针在 CI 产出的本地 JSON（矩阵结果以 CI artifact 为准，不入库）
 stage0-probe.json
+
+# Python 字节码（守卫脚本 Scripts/lint-main-window-layout.py 的导入缓存）
+__pycache__/
+*.pyc

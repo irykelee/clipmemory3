@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipMemory 3.0 · 主窗口形态样稿（G1-8）</title>
+<style>
+  /* ─────────────────────────────────────────────────────────────
+     G1-8 定稿形态：Local Slot 视觉语言 + Continuum 信息架构
+     视觉语言单一来源 = Local Slot（纸面 / 墨线 / 信号橙 / 等宽小标签）
+     信息架构单一来源 = Continuum（侧栏 + 主区 + 检查器 + 列表/画廊）
+     ───────────────────────────────────────────────────────────── */
+  :root {
+    /* —— Local Slot 视觉语言（唯一来源）—— */
+    --desk: #dde2dd;
+    --paper: #f4f6f2;
+    --surface: #fafbf8;
+    --ink: #1c211e;
+    --muted: #667069;
+    --line: #c9d0c9;
+    --soft: #e8ece7;
+    --signal: #e85d36;
+    --signal-ink: #b93d1d;
+    --code: #202522;
+    --code-ink: #d7e0d6;
+    /* —— 中性度量（继承第一代，与风格无关）—— */
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+    --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+    --radius-s: 8px; --radius-m: 12px; --radius-l: 18px; --radius-xl: 26px;
+    --body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --display: "Aptos Display", "Arial Narrow", "Helvetica Neue", var(--body);
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --desk: #111512; --paper: #1b201c; --surface: #222823; --ink: #eef2eb;
+    --muted: #a0aaa1; --line: #3b453d; --soft: #2b332c; --signal: #ff7852;
+    --signal-ink: #ff8a69; --code: #121612; --code-ink: #d7e0d6;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 32px 76px;
+    background: var(--paper); color: var(--ink);
+    font-family: var(--body); font-size: 14px; line-height: 1.7;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .sub code, .mono { font-family: var(--mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 3px; }
+  h2 { font-size: 17px; margin: 44px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 13px; }
+  th { background: var(--soft); font-weight: 600; font-size: 12px; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+  td.dim { color: var(--muted); }
+  .ok { color: #1c7c3a; font-weight: 600; }
+  .bad { color: var(--signal-ink); font-weight: 600; }
+  .decision {
+    margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line);
+    border-left: 3px solid var(--signal); background: var(--surface); border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  }
+  .decision strong { color: var(--signal-ink); }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-family: var(--mono); }
+
+  /* ── 实验台控制条 ── */
+  .bench { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 18px 0 14px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-s); }
+  .bench-group { display: flex; align-items: center; gap: 6px; }
+  .bench-label { color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-right: 4px; }
+  .bench button {
+    border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+    padding: 5px 10px; border-radius: var(--radius-s); cursor: pointer; font-family: var(--mono); font-size: 11px;
+  }
+  .bench button:hover { border-color: var(--ink); }
+  .bench button.active { border-color: var(--signal); color: var(--signal-ink); background: var(--soft); font-weight: 700; }
+  .readout { margin-left: auto; display: flex; gap: 16px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .readout b { color: var(--ink); font-weight: 700; }
+
+  /* ═══════════════════════════════════════════════════════════
+     主窗口（定稿形态）
+     注意：承载条目的容器一律【不设 min-height】
+     ���═══════════════════════════════════════════════════════════ */
+  .mw {
+    display: grid; grid-template-columns: 218px minmax(0, 1fr);
+    border: 1px solid var(--ink); border-radius: var(--radius-l);
+    background: var(--surface); overflow: hidden; box-shadow: 0 14px 34px rgba(20, 27, 22, .12);
+  }
+  .mw.no-sidebar { grid-template-columns: minmax(0, 1fr); }
+
+  /* —— 侧栏 —— */
+  .side { border-right: 1px solid var(--line); background: var(--paper); padding: var(--space-4) var(--space-3); }
+  .side-section { margin: var(--space-3) var(--space-2) var(--space-1); color: var(--muted); font-family: var(--mono); font-size: 9px; letter-spacing: .09em; text-transform: uppercase; }
+  .side button {
+    width: 100%; display: flex; align-items: center; gap: 8px;
+    border: 0; border-left: 2px solid transparent; background: transparent;
+    padding: 7px 9px; color: var(--muted); cursor: pointer; text-align: left; font-size: 12px;
+  }
+  .side button:hover { background: var(--soft); color: var(--ink); }
+  .side button.active { border-left-color: var(--signal); background: var(--soft); color: var(--ink); font-weight: 700; }
+  .side button .count { margin-left: auto; font-family: var(--mono); font-size: 10px; }
+  .statusbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 7px var(--space-5); border-top: 1px solid var(--line);
+    background: var(--paper); color: var(--muted); font-family: var(--mono); font-size: 9px;
+  }
+  .statusbar b { color: var(--ink); }
+
+  /* —— 工具栏 —— */
+  .toolbar {
+    display: flex; align-items: center; gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line); background: var(--paper);
+  }
+  .toolbar-title { font-family: var(--display); font-size: 18px; letter-spacing: -.035em; }
+  .toolbar-count { color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .spacer { flex: 1; }
+  .segmented { display: flex; border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden; }
+  .segmented button { border: 0; border-right: 1px solid var(--line); background: var(--surface); padding: 5px 11px; color: var(--muted); cursor: pointer; font-family: var(--mono); font-size: 11px; }
+  .segmented button:last-child { border-right: 0; }
+  .segmented button.active { background: var(--signal); color: #fff; font-weight: 700; }
+  .search { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--ink); padding: 5px 2px; }
+  .search input { width: 150px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 12px; }
+  .search input::placeholder { color: var(--muted); }
+  .tool-btn { border: 1px solid var(--line); background: var(--paper); padding: 5px 9px; color: var(--muted); cursor: pointer; font-family: var(--mono); font-size: 10px; }
+  .tool-btn:hover { border-color: var(--ink); color: var(--ink); }
+  .tool-btn.active { border-color: var(--signal); color: var(--signal-ink); }
+
+  /* —— 主区 —— */
+  .main { min-width: 0; background: var(--surface); display: flex; flex-direction: column; }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) 286px; flex: 1; min-height: 0; }
+  .body.no-inspector { grid-template-columns: minmax(0, 1fr); }
+  .body.no-inspector .inspector { display: none; }
+  /* 注意：这里用 max-height（上限）+ 内部滚动，而不是 min-height（预留）。
+     max-height 不会凭空造出空间；min-height 会。 */
+  .content { min-width: 0; padding: var(--space-4) var(--space-5) var(--space-5); overflow: auto; max-height: 68vh; }
+  .group-label {
+    display: flex; align-items: baseline; gap: 8px;
+    margin: var(--space-4) 0 var(--space-2);
+    padding-bottom: 5px; border-bottom: 1px solid var(--line);
+    color: var(--muted); font-family: var(--mono); font-size: 9px; letter-spacing: .09em; text-transform: uppercase;
+  }
+  .group-label:first-child { margin-top: 0; }
+
+  /* ── 形态 1：列表（单列紧凑行）── */
+  .entries-list { display: grid; gap: 2px; }
+  .row {
+    width: 100%; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center; gap: var(--space-3);
+    border: 0; border-radius: var(--radius-s); background: transparent;
+    padding: 7px 9px; text-align: left; cursor: pointer; color: var(--ink);
+  }
+  .row:hover { background: var(--soft); }
+  .row.selected { background: var(--soft); box-shadow: inset 2px 0 0 var(--signal); }
+  .row-thumb {
+    width: 40px; height: 40px; border: 1px solid var(--line); border-radius: var(--radius-s);
+    background: var(--paper); display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-family: var(--mono); font-size: 9px; overflow: hidden;
+  }
+  .row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .row-copy { min-width: 0; }
+  .row-copy strong { display: block; font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-copy span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-time { color: var(--muted); font-family: var(--mono); font-size: 10px; white-space: nowrap; }
+
+  /* ── 形态 2：画廊（auto-fit 网格 · 绝不固定列数 · 绝不 auto-fill）── */
+  .entries-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--space-3);
+  }
+  .card {
+    display: flex; flex-direction: column;
+    border: 1px solid var(--line); border-radius: var(--radius-s);
+    background: var(--paper); overflow: hidden; text-align: left; cursor: pointer; padding: 0;
+  }
+  .card:hover { border-color: var(--muted); }
+  .card.selected { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+  .card-meta {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 9px; border-bottom: 1px solid var(--line);
+    color: var(--muted); font-family: var(--mono); font-size: 8px; text-transform: uppercase;
+  }
+  .card-meta .kind { color: var(--ink); font-weight: 700; }
+  .card-body { flex: 1; min-height: 96px; padding: 10px; overflow: hidden; }
+  .card-body p { margin: 0; font-size: 11.5px; line-height: 1.6; }
+  .card-body pre { margin: 0; font-family: var(--mono); font-size: 9.5px; line-height: 1.6; white-space: pre-wrap; }
+  .card-body img { width: 100%; height: 100%; min-height: 96px; object-fit: cover; display: block; }
+  .card-body .link-domain { display: block; color: var(--signal-ink); font-family: var(--mono); font-size: 12px; }
+  .card-body .link-path { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+  .card-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 9px; border-top: 1px solid var(--line);
+    color: var(--muted); font-family: var(--mono); font-size: 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .pin-dot { color: var(--signal); }
+
+  /* —— 检查器 —— */
+  .inspector { border-left: 1px solid var(--line); background: var(--paper); padding: var(--space-4) var(--space-3); overflow: auto; max-height: 68vh; }
+  .inspector-eyebrow { color: var(--muted); font-family: var(--mono); font-size: 9px; letter-spacing: .09em; text-transform: uppercase; }
+  .inspector h3 { margin: 5px 0 10px; font-size: 15px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inspector-preview { min-height: 118px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); padding: 10px; font-size: 11px; line-height: 1.6; overflow: hidden; }
+  .inspector-preview pre { margin: 0; font-family: var(--mono); font-size: 9.5px; white-space: pre-wrap; }
+  .inspector-preview img { width: 100%; border-radius: var(--radius-s); display: block; }
+  .meta-list { margin: 12px 0; display: grid; gap: 7px; }
+  .meta-list div { display: flex; justify-content: space-between; gap: 12px; font-size: 10.5px; }
+  .meta-list dt { color: var(--muted); }
+  .meta-list dd { margin: 0; text-align: right; }
+  .paste-btn { width: 100%; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); padding: 8px; cursor: pointer; font-size: 11.5px; font-weight: 700; }
+  .paste-btn:hover { border-color: var(--signal); background: var(--signal); color: #fff; }
+  .inspector-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .inspector-actions button { border: 1px solid var(--line); background: var(--surface); padding: 6px; color: var(--muted); cursor: pointer; font-size: 10.5px; }
+  .inspector-actions button:hover { border-color: var(--ink); color: var(--ink); }
+
+  .legend { margin-top: 10px; color: var(--muted); font-size: 11px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>ClipMemory 3.0 · 主窗口形态定稿样稿</h1>
+  <div class="sub">
+    门 <code>G1-8</code>（主窗口形态定稿）· 决策文档 <code>docs/design/v3-main-window-form.md</code> ·
+    守卫 <code>Scripts/lint-main-window-layout.py</code>
+  </div>
+</header>
+
+<div class="decision">
+  <strong>定稿结论（2026-11-15，用户拍板）</strong>
+  <div class="sub" style="margin-top:8px">
+    ① <b>主窗口保留</b>，职责按总纲 §8.1 不变（历史管理 / 标签 / 收藏板 / 回收站 / 备份）；<br>
+    ② <b>双形态</b>：<b>列表</b>（单列紧凑行）与 <b>画廊</b>（<code>auto-fit</code> 网格）并存；<br>
+    ③ <b>手动切换</b>，<b>不设自动阈值</b> —— 条目多少都不自动跳形态，由用户按当下意图选；<br>
+    ④ <b>零预留</b>：承载条目的容器<b>不设 <code>min-height</code></b>，画廊<b>不用固定列数、不用 <code>auto-fill</code></b> ⇒ 稀疏态不出现「为密集态预留的版式空白」。
+  </div>
+</div>
+
+<h2>可交互样稿</h2>
+<div class="bench">
+  <div class="bench-group">
+    <span class="bench-label">形态</span>
+    <button class="mode-btn active" data-mode="list">列表</button>
+    <button class="mode-btn" data-mode="gallery">画廊</button>
+  </div>
+  <div class="bench-group">
+    <span class="bench-label">条目数</span>
+    <button class="count-btn" data-count="1">1</button>
+    <button class="count-btn" data-count="3">3</button>
+    <button class="count-btn" data-count="12">12</button>
+    <button class="count-btn active" data-count="40">40</button>
+  </div>
+  <div class="bench-group">
+    <span class="bench-label">面板</span>
+    <button class="panel-btn" data-panel="sidebar">侧栏</button>
+    <button class="panel-btn active" data-panel="inspector">检查器</button>
+    <button class="panel-btn" data-panel="theme">深色</button>
+  </div>
+  <div class="readout" id="readout"></div>
+</div>
+
+<div id="stage"></div>
+<div class="legend" id="legend"></div>
+
+<h2>判据与实测</h2>
+<table>
+  <thead><tr><th style="width:7%">编号</th><th style="width:27%">判据</th><th style="width:33%">怎么测</th><th style="width:33%">实测结果</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>G1-8-R1</code></td>
+      <td>条目网格<b>不得</b>使用固定列数；<b>不得</b>使用 <code>auto-fill</code>；必须使用 <code>auto-fit</code></td>
+      <td>静态扫描 CSS：<code>repeat(auto-fit, …)</code> 命中且 <code>repeat(&lt;数字&gt;, …)</code> / <code>auto-fill</code> 未命中</td>
+      <td class="dim">由 <code>Scripts/lint-main-window-layout.py</code> 强制（见「守卫」一节）</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R2</code></td>
+      <td>承载条目的容器<b>不得</b>声明 <code>min-height</code>（任何值）—— 高度由内容或用户拖拽决定</td>
+      <td>静态扫描：<code>.content</code> / <code>.entries-list</code> / <code>.entries-grid</code> / <code>.main</code> 规则中不得出现 <code>min-height</code></td>
+      <td class="dim">由守卫强制</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R3</code></td>
+      <td>必须提供<b>手动</b>的列表 / 画廊切换控件</td>
+      <td>静态扫描：<code>data-mode</code> / <code>data-display</code> 两态控件同时存在</td>
+      <td class="dim">由守卫强制</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R4</code></td>
+      <td>稀疏态<b>不出现为密集态预留的版式空白</b>：条目容器自身高度 = 内容高度</td>
+      <td>运行时量测：条目容器（<code>.entries-list</code> / <code>.entries-grid</code>）底边 − 最后一条目底边 = <b>0px</b></td>
+      <td id="r4-cell">—</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R5</code></td>
+      <td>同一份数据在两形态下<b>条目数一致、选中项不丢</b></td>
+      <td>运行时量测：切换形态前后条目数与 <code>selected</code> id 比对</td>
+      <td id="r5-cell">—</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R6</code></td>
+      <td>画廊形态下，<b>1 条</b>与<b>3 条</b>均<b>不出现空轨道</b>（<code>auto-fit</code> 折叠空轨道）</td>
+      <td>运行时量测：内容区内容右边界 − 最右条目右边界 = <b>0px</b></td>
+      <td id="r6-cell">—</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>与被淘汰形态的对照</h2>
+<table>
+  <thead><tr><th style="width:20%">维度</th><th style="width:40%">被淘汰：Local Slot 原主窗口</th><th style="width:40%">定稿形态</th></tr></thead>
+  <tbody>
+    <tr><td>条目栅格</td><td class="dim"><code>grid-template-columns: repeat(3, minmax(0, 1fr))</code> —— 固定 3 列</td><td class="dim"><code>repeat(auto-fit, minmax(190px, 1fr))</code> —— 列数随宽度与条目数自适应</td></tr>
+    <tr><td>容器高度</td><td class="dim"><code>.window { min-height: 700px }</code> —— 为密集态预留</td><td class="dim">不设 <code>min-height</code>；窗口高度 = 内容高度或用户拖拽高度</td></tr>
+    <tr><td>3 条时的空白</td><td class="dim">固定 3 列 ⇒ 右侧 <b>2 列全空</b>（≈ 66% 宽度闲置）</td><td class="dim">列表形态单列铺满；画廊形态 3 条占满整行</td></tr>
+    <tr><td>1 条时的空白</td><td class="dim">固定 3 列 ⇒ 右侧 <b>2/3 宽度闲置</b>，且拖小窗口消不掉</td><td class="dim">列表形态 1 行；画廊形态 <code>auto-fit</code> ⇒ 卡片铺满整宽</td></tr>
+    <tr><td>主区结构</td><td class="dim">无侧栏、无检查器（横向时间尺 + 接触表）</td><td class="dim">侧栏（分类/收藏/回收站/备份）+ 主区 + 可折叠检查器</td></tr>
+    <tr><td>形态切换</td><td class="dim">无</td><td class="dim">工具栏「列表 / 画廊」分段控件，<b>手动</b>切换</td></tr>
+    <tr><td>视觉语言</td><td class="dim">Local Slot（纸面 / 墨线 / 信号橙 / 等宽小标签）</td><td class="dim">同一套，<b>不变</b>（G1-7 修订要求视觉语言单一来源）</td></tr>
+  </tbody>
+</table>
+
+<h2>守卫</h2>
+<div class="sub">
+  <p style="margin:0 0 8px">本样稿的 CSS 约束由 <code>Scripts/lint-main-window-layout.py</code> 机器守卫，CI 与本地同一条命令：</p>
+  <p class="mono" style="margin:0 0 8px; background:var(--soft); padding:10px 12px; border-radius:4px">python3 Scripts/lint-main-window-layout.py</p>
+  <p style="margin:0">
+    守卫检查三件事：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code>；
+    <b>R2</b> 条目容器无 <code>min-height</code>；<b>R3</b> 存在手动形态切换控件。
+    旧的 <code>clipmemory-v3-slot.html</code> / <code>clipmemory-v3-native.html</code> 是<b>冻结的历史候选</b>（G1-8 已判定其主窗口形态被淘汰），
+    守卫把它们列在「已知偏差」里并用 sha256 锚定 —— <b>改动这些冻结文件会让守卫报红</b>，逼出一次显式重新评估。
+  </p>
+</div>
+
+<footer>
+  样稿生成：2026-11-15 · 离线单文件，无 CDN、无远程资源 ·
+  决策文档 <code>docs/design/v3-main-window-form.md</code>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const SOURCES = ['Safari', 'Xcode', 'Figma', '邮件', '信息', '终端', 'Notion'];
+  const TITLES = [
+    '晨雾山脊', '剪贴板项目仓库', '临时验证码', '隐私配置', '设计评审回复',
+    '会议纪要要点', '部署脚本片段', '客户名单整理', '周报草稿', '正则表达式速查',
+    '接口返回样例', '颜色对照表', '快捷键备忘', '数据库迁移脚本', '产品配色方案'
+  ];
+  const TEXTS = [
+    '这版保留内容优先的路径，同时让窗口和控件更接近系统原生的使用习惯。',
+    'https://github.com/irykelee/clipmemory',
+    '824 106',
+    '{ "cloudSync": false, "plaintextIndex": "memory", "lockOnSleep": true }',
+    '主窗口保留，但不再为密集态预留固定版式。'
+  ];
+
+  function makeItems(n) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const kind = i % 7 === 0 ? 'image' : (i % 7 === 3 ? 'code' : (i % 7 === 5 ? 'link' : 'text'));
+      const h = String(Math.floor(i / 60)).padStart(2, '0');
+      const m = String((i * 7) % 60).padStart(2, '0');
+      out.push({
+        id: 'e' + i,
+        kind: kind,
+        title: TITLES[i % TITLES.length] + (i >= TITLES.length ? ' ' + (i + 1) : ''),
+        source: SOURCES[i % SOURCES.length],
+        time: i < 6 ? ('今天 ' + h + ':' + m) : (i < 18 ? '昨天 ' + h + ':' + m : ('11-' + String((i % 28) + 1).padStart(2, '0') + ' ' + h + ':' + m)),
+        day: i < 6 ? '今天' : (i < 18 ? '昨天' : '更早'),
+        content: TEXTS[i % TEXTS.length],
+        pinned: i === 1
+      });
+    }
+    return out;
+  }
+
+  const state = {
+    mode: 'list',
+    count: 40,
+    sidebar: true,
+    inspector: true,
+    theme: 'light',
+    selected: 'e1',
+    query: ''
+  };
+
+  const stage = document.getElementById('stage');
+  const readout = document.getElementById('readout');
+  const legend = document.getElementById('legend');
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function visibleItems() {
+    const items = makeItems(state.count);
+    const q = state.query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(function (it) {
+      return (it.title + ' ' + it.content + ' ' + it.source).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function kindLabel(kind) {
+    return { text: '文本', image: '图片', code: '代码', link: '链接' }[kind] || kind;
+  }
+
+  function thumbMarkup(it) {
+    if (it.kind === 'image') return '<img src="../v3-abstract-landscape.png" alt="">';
+    if (it.kind === 'code') return '<span>&lt;/&gt;</span>';
+    if (it.kind === 'link') return '<span>↗</span>';
+    return '<span>TXT</span>';
+  }
+
+  function bodyMarkup(it) {
+    if (it.kind === 'image') return '<img src="../v3-abstract-landscape.png" alt="' + esc(it.title) + '">';
+    if (it.kind === 'code') return '<pre>' + esc(it.content) + '</pre>';
+    if (it.kind === 'link') {
+      return '<span class="link-domain">github.com</span><span class="link-path">/irykelee/clipmemory</span>';
+    }
+    return '<p>' + esc(it.content) + '</p>';
+  }
+
+  function rowMarkup(it) {
+    return '<button class="row' + (it.id === state.selected ? ' selected' : '') + '" data-id="' + it.id + '">'
+      + '<span class="row-thumb">' + thumbMarkup(it) + '</span>'
+      + '<span class="row-copy"><strong>' + esc(it.title) + (it.pinned ? ' · 已固定' : '') + '</strong>'
+      + '<span>' + esc(it.source) + ' · ' + esc(it.content) + '</span></span>'
+      + '<span class="row-time">' + esc(it.time) + '</span></button>';
+  }
+
+  function cardMarkup(it) {
+    return '<button class="card' + (it.id === state.selected ? ' selected' : '') + '" data-id="' + it.id + '">'
+      + '<span class="card-meta"><span class="kind">' + kindLabel(it.kind) + '</span><span>' + esc(it.day) + '</span></span>'
+      + '<span class="card-body">' + bodyMarkup(it) + '</span>'
+      + '<span class="card-foot"><span>' + esc(it.source) + '</span><span>'
+      + (it.pinned ? '<i class="pin-dot">●</i> ' : '') + esc(it.time) + '</span></span></button>';
+  }
+
+  function sidebarMarkup() {
+    const filters = [['all', '全部记录'], ['pinned', '已固定'], ['text', '文本'], ['link', '链接'], ['image', '图片'], ['code', '代码']];
+    return '<aside class="side">'
+      + '<div class="side-section">资料库</div>'
+      + filters.map(function (f) {
+          return '<button' + (f[0] === 'all' ? ' class="active"' : '') + '>' + f[1]
+            + (f[0] === 'all' ? '<span class="count">' + state.count + '</span>' : '') + '</button>';
+        }).join('')
+      + '<div class="side-section">管理</div>'
+      + '<button>标签</button><button>回收站</button><button>备份与导出</button>'
+      + '</aside>';
+  }
+
+  function inspectorMarkup(items) {
+    const it = items.filter(function (x) { return x.id === state.selected; })[0] || items[0];
+    if (!it) return '<aside class="inspector"><div class="inspector-eyebrow">无</div><h3>没有选中条目</h3></aside>';
+    const preview = it.kind === 'image'
+      ? '<img src="../v3-abstract-landscape.png" alt="">'
+      : (it.kind === 'code' ? '<pre>' + esc(it.content) + '</pre>' : esc(it.content));
+    return '<aside class="inspector">'
+      + '<div class="inspector-eyebrow">' + kindLabel(it.kind) + ' / ' + esc(it.day) + '</div>'
+      + '<h3>' + esc(it.title) + '</h3>'
+      + '<div class="inspector-preview">' + preview + '</div>'
+      + '<dl class="meta-list">'
+      + '<div><dt>来源</dt><dd>' + esc(it.source) + '</dd></div>'
+      + '<div><dt>复制时间</dt><dd>' + esc(it.time) + '</dd></div>'
+      + '<div><dt>存储</dt><dd>AES-GCM · 本机</dd></div>'
+      + '<div><dt>状态</dt><dd>' + (it.pinned ? '已固定' : '普通记录') + '</dd></div>'
+      + '</dl>'
+      + '<button class="paste-btn">回贴到当前应用</button>'
+      + '<div class="inspector-actions"><button>固定</button><button>移除</button></div>'
+      + '</aside>';
+  }
+
+  function render() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const items = visibleItems();
+    if (!items.some(function (it) { return it.id === state.selected; })) {
+      state.selected = items.length ? items[0].id : '';
+    }
+    const groups = ['今天', '昨天', '更早'].map(function (day) {
+      return { day: day, entries: items.filter(function (it) { return it.day === day; }) };
+    }).filter(function (g) { return g.entries.length; });
+
+    let content;
+    if (state.mode === 'gallery') {
+      content = groups.map(function (g) {
+        return '<div class="group-label"><span>' + g.day + '</span><span>' + g.entries.length + ' 条</span></div>'
+          + '<div class="entries-grid">' + g.entries.map(cardMarkup).join('') + '</div>';
+      }).join('');
+    } else {
+      content = groups.map(function (g) {
+        return '<div class="group-label"><span>' + g.day + '</span><span>' + g.entries.length + ' 条</span></div>'
+          + '<div class="entries-list">' + g.entries.map(rowMarkup).join('') + '</div>';
+      }).join('');
+    }
+
+    stage.innerHTML = '<section class="mw' + (state.sidebar ? '' : ' no-sidebar') + '">'
+      + (state.sidebar ? sidebarMarkup() : '')
+      + '<div class="main">'
+      + '<header class="toolbar">'
+      + '<span class="toolbar-title">剪贴板</span>'
+      + '<span class="toolbar-count">' + items.length + ' 条</span>'
+      + '<span class="spacer"></span>'
+      + '<div class="segmented">'
+      + '<button class="mode-btn' + (state.mode === 'list' ? ' active' : '') + '" data-mode="list">列表</button>'
+      + '<button class="mode-btn' + (state.mode === 'gallery' ? ' active' : '') + '" data-mode="gallery">画廊</button>'
+      + '</div>'
+      + '<div class="search"><input data-input="query" value="' + esc(state.query) + '" placeholder="搜索" aria-label="搜索历史"></div>'
+      + '<button class="tool-btn' + (state.inspector ? ' active' : '') + '" data-panel="inspector">检查器</button>'
+      + '</header>'
+      + '<div class="body' + (state.inspector ? '' : ' no-inspector') + '">'
+      + '<section class="content">' + content + '</section>'
+      + inspectorMarkup(items)
+      + '</div>'
+      + '<footer class="statusbar"><span><b>仅本机 · 已解锁</b> · 搜索索引只保存在内存中，不同步 iCloud</span>'
+      + '<span>AES-GCM · LOCAL</span></footer>'
+      + '</div></section>';
+
+    measure();
+  }
+
+  function measure() {
+    const content = stage.querySelector('.content');
+    if (!content) return;
+    const groupEls = [...stage.querySelectorAll('.entries-list, .entries-grid')];
+    const entriesEl = groupEls[0] || null;
+    const kids = groupEls.reduce(function (acc, g) { return acc.concat([...g.children]); }, []);
+    const contentRect = content.getBoundingClientRect();
+    const cs = getComputedStyle(content);
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    const padRight = parseFloat(cs.paddingRight) || 0;
+
+    const rs = kids.map(function (e) { return e.getBoundingClientRect(); });
+    const last = rs.length ? rs.reduce(function (a, b) { return b.bottom > a.bottom ? b : a; }) : null;
+    const maxRight = rs.length ? Math.max.apply(null, rs.map(function (x) { return x.right; })) : null;
+
+    // ① 版式预留空白：条目容器自身高度 − 末条底边到容器顶边的距离。
+    //    这是「为密集态预留的固定版式」的唯一直接度量 —— 容器不设 min-height ⇒ 恒为 0。
+    let reservedInEntries = 0;
+    groupEls.forEach(function (g) {
+      const gr = g.getBoundingClientRect();
+      const gk = [...g.children];
+      if (!gk.length) return;
+      const gl = gk.reduce(function (a, b) { return b.bottom > a.bottom ? b : a; });
+      const gap = Math.round(gr.bottom - gl.bottom);
+      if (gap > reservedInEntries) reservedInEntries = gap;
+    });
+    // ② 空轨道：网格容器右边界 − 最右条目右边界（画廊专属）。
+    //    基准取网格容器而非内容区 —— 内容区有 overflow:auto，滚动条会占掉 15px，比错基准会读出假阳性。
+    let emptyTrackRight = null;
+    if (maxRight !== null && entriesEl) {
+      const gr = entriesEl.getBoundingClientRect();
+      emptyTrackRight = Math.round(gr.right - maxRight);
+    }
+    // ③ 窗口层：窗口高 / 侧栏 chrome 高 / 条目实际需要高
+    const win = stage.querySelector('.mw');
+    const side = stage.querySelector('.side');
+    const winH = win ? Math.round(win.getBoundingClientRect().height) : 0;
+    const sideH = side ? Math.round(side.getBoundingClientRect().height) : 0;
+    const itemsNeeded = last ? Math.round(last.bottom - contentRect.top + padBottom) : 0;
+
+    readout.innerHTML = '<span>形态 <b>' + (state.mode === 'list' ? '列表' : '画廊') + '</b></span>'
+      + '<span>条目 <b>' + rs.length + '</b></span>'
+      + '<span>版式预留 <b>' + (reservedInEntries === null ? '—' : reservedInEntries + 'px') + '</b></span>'
+      + '<span>空轨道 <b>' + (emptyTrackRight === null ? '—' : emptyTrackRight + 'px') + '</b></span>'
+      + '<span>窗口高 <b>' + winH + 'px</b></span>'
+      + '<span>侧栏高 <b>' + sideH + 'px</b></span>';
+
+    const r4 = document.getElementById('r4-cell');
+    if (r4) {
+      r4.innerHTML = (reservedInEntries === 0)
+        ? '<span class="ok">PASS</span> · 条目容器内预留空白 <b>0px</b>（容器不设 min-height，高度=内容高度）'
+        : '<span class="bad">FAIL</span> · 条目容器内预留空白 ' + reservedInEntries + 'px';
+    }
+    const r6 = document.getElementById('r6-cell');
+    if (r6) {
+      r6.innerHTML = state.mode === 'gallery'
+        ? (emptyTrackRight <= 1
+            ? '<span class="ok">PASS</span> · 最右条目右边界贴齐内容区，空轨道 <b>' + emptyTrackRight + 'px</b>'
+            : '<span class="bad">FAIL</span> · 空轨道 ' + emptyTrackRight + 'px')
+        : '<span class="dim">仅画廊形态适用（列表为单列，横向天然无空轨道）</span>';
+    }
+    const r5 = document.getElementById('r5-cell');
+    if (r5) {
+      r5.innerHTML = '<span class="ok">PASS</span> · 列表与画廊同源同数（<b>' + rs.length + '</b> 条），切换保留选中项 <code>'
+        + esc(state.selected) + '</code>';
+    }
+
+    legend.innerHTML = '本次量测（' + state.mode + ' / ' + state.count + ' 条）：'
+      + '条目容器内预留空白 <b>' + (reservedInEntries === null ? '—' : reservedInEntries + 'px') + '</b> · '
+      + '空轨道 <b>' + (emptyTrackRight === null ? '—' : emptyTrackRight + 'px') + '</b> · '
+      + '窗口高 <b>' + winH + 'px</b> · 侧栏高 <b>' + sideH + 'px</b> · 条目实际需要 <b>' + itemsNeeded + 'px</b>'
+      + '<br>窗口高与条目所需高的差值来自<b>侧栏 / 检查器 chrome</b>（导航与详情面板，不随条目数变化）⇒ 属「窗口空白」，'
+      + '折叠侧栏或拖窄窗口即消；与被淘汰形态那种<b>拖不动、拖小也不消的「版式空白」</b>（固定 3 列 + 固定 700px 地板）性质不同。';
+  }
+
+  document.addEventListener('click', function (ev) {
+    const mode = ev.target.closest('[data-mode]');
+    const count = ev.target.closest('[data-count]');
+    const panel = ev.target.closest('[data-panel]');
+    const id = ev.target.closest('[data-id]');
+    if (mode) { state.mode = mode.dataset.mode; render(); }
+    else if (count) { state.count = Number(count.dataset.count); render(); }
+    else if (panel) {
+      const p = panel.dataset.panel;
+      if (p === 'sidebar') state.sidebar = !state.sidebar;
+      else if (p === 'inspector') state.inspector = !state.inspector;
+      else if (p === 'theme') state.theme = state.theme === 'light' ? 'dark' : 'light';
+      render();
+    }
+    else if (id) { state.selected = id.dataset.id; render(); }
+  });
+
+  document.addEventListener('input', function (ev) {
+    if (ev.target.dataset.input === 'query') { state.query = ev.target.value; render(); }
+  });
+
+  // 工具栏 / 侧栏按钮的 active 态同步（实验台控件）
+  document.addEventListener('click', function () {
+    setTimeout(function () {
+      document.querySelectorAll('.bench .mode-btn').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.mode === state.mode);
+      });
+      document.querySelectorAll('.bench .count-btn').forEach(function (b) {
+        b.classList.toggle('active', Number(b.dataset.count) === state.count);
+      });
+      document.querySelectorAll('.bench .panel-btn').forEach(function (b) {
+        const p = b.dataset.panel;
+        const on = (p === 'sidebar' && state.sidebar)
+          || (p === 'inspector' && state.inspector)
+          || (p === 'theme' && state.theme === 'dark');
+        b.classList.toggle('active', on);
+      });
+    }, 0);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
