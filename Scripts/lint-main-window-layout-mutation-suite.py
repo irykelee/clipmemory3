@@ -65,14 +65,30 @@ def error_section(out: str) -> str:
     否则文案恰好出现在别处也会被判成通过。
     ⚠️ 锚点必须是**行首**的「错误：」—— 早先用 `out.find("错误：")` 取首个出现位置，
     于是**文件名里带「错误：」**就会把违规段也包进「错误段」⇒ 错误文案断言能被违规文案顶替。
-    ⇒ 用 `(?m)^错误：` 行首锚点（文件清单行都以「  · 」开头，违规段是「违规：」）。
+    ⇒ 用行首锚点（文件清单行都以「  · 」开头，违规段是「违规：」）。
+    ⚠️ 锚点再收紧到「`错误：N 条`」整行 —— 独立核验第六轮 Minor ③：
+    CSS 取值里的换行会造出「行首 `错误：…`」⇒ 违规文案能把错误段顶掉。
+    ⇒ 双保险：**守卫侧**把违规文案压成一行（`_one_line`），**套件侧**收紧锚点。
     """
-    m = re.search(r"(?m)^错误：", out)
+    m = re.search(r"(?m)^错误：\d+ 条$", out)
     if not m:
         return ""
     tail = out[m.start():]
     j = tail.find("\n主窗口版式守卫：")
     return tail[:j] if j > 0 else tail
+
+
+def _load_guard_module():
+    """直接 import 守卫模块（用于对守卫内部函数做单元自检）。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "g18_guard", str(SRC / "Scripts/lint-main-window-layout.py"))
+    mod = importlib.util.module_from_spec(spec)
+    # ⚠️ 必须先登记进 sys.modules —— dataclass 解析注解时会回查
+    #    `sys.modules[cls.__module__]`（Python 3.14 实测：不登记 ⇒ AttributeError）
+    sys.modules["g18_guard"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def selfcheck(name, ok, detail=""):
@@ -476,6 +492,98 @@ case("R6 <iframe srcdoc=> 里的未转义 <script>（会作为独立文档执行
      mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
      '<div id="stage"></div>\n<iframe srcdoc="<script>document.createElement(\'style\')</script>"></iframe>'))
 
+# ── 第七轮：HTML 分词边界的 16 个真绕过口 + 3 个等价写法 ─────────
+# ⚠️ 全部经 Chromium 实测**真的会执行** ⇒ 守卫必须报红。
+# 根因同一个：早先用一串正则切「JS 上下文」，每条边界都与浏览器对不齐。
+# 现在改成按 HTML5 的**元素类型规则**切区域（见守卫的「HTML 分词」一节）。
+_STYLE_PAYLOAD = "el.style.minHeight='700px';"
+
+# ① 结束标签的写法：浏览器认 `</tag` + (空白 | / | >)，之后可带属性
+case("R6 </script + 空格（结束标签写法：浏览器认 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>{_STYLE_PAYLOAD}</script >"))
+case("R6 </script/>（结束标签带斜杠：浏览器认 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>{_STYLE_PAYLOAD}</script/>"))
+case("R6 </script + 换行（结束标签写法：浏览器认 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>{_STYLE_PAYLOAD}</script\n>"))
+case("R6 </script + 属性（结束标签写法：浏览器认 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>{_STYLE_PAYLOAD}</script foo=\"bar\">"))
+case("R6 </SCRIPT + 空格（大写 + 空格：浏览器认 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>{_STYLE_PAYLOAD}</SCRIPT >"))
+
+# ② raw text 元素的结束标签写法（浏览器在此关闭 ⇒ 后面那段 JS 真的执行）
+for _tag in ("textarea", "iframe", "noscript", "title"):
+    case(f"R6 </{_tag}/> （raw text 结束标签带斜杠 ⇒ 仍须报）", expect_rules={"R6"},
+         mutate=edit(PREVIEW_REL, STAGE,
+                     STAGE + f"\n<{_tag}>x</{_tag}/>\n<script>{_STYLE_PAYLOAD}</script>\n</{_tag}>"))
+case("R6 </textarea class=\"x\"> （raw text 结束标签带属性 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<textarea>x</textarea class=\"x\">\n<script>{_STYLE_PAYLOAD}</script>\n</textarea>"))
+
+# ③ raw text 标签出现在**脚本块内部** ⇒ 浏览器当纯文本 ⇒ 脚本整段仍执行 ⇒ 仍须报
+for _tag in ("textarea", "noscript", "iframe", "title"):
+    case(f"R6 脚本里的 <{_tag}>（浏览器当文本 ⇒ 整段脚本仍执行 ⇒ 仍须报）", expect_rules={"R6"},
+         mutate=edit(PREVIEW_REL, STAGE,
+                     STAGE + f"\n<script>var s='<{_tag}>';\n{_STYLE_PAYLOAD}\nvar e='</{_tag}>';</script>"))
+
+# ④ 注释类：脚本里的 `<!--` 是 **JS Annex B 行注释**，不是 HTML 注释
+case("R6 脚本里的 <!-- （JS 行注释，不是 HTML 注释 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>\n<!--\n{_STYLE_PAYLOAD}\n//-->\n</script>"))
+case("R6 JS 字符串里的 <!-- （字面量，不是注释 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script>var z='<!--';{_STYLE_PAYLOAD}var w='-->';</script>"))
+case("R6 属性值里的 <!-- （字面量，不是注释 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<p title=\"<!--\"></p><script>{_STYLE_PAYLOAD}</script><p>--></p>"))
+
+# ④ 事件属性：**不只 onclick**（`onload` / `onmouseover` / … 同样是事件属性 ⇒ 同样会执行）
+for _evt in ("onload", "onmouseover", "onfocus"):
+    case(f"R6 {_evt}= （事件属性不只 onclick ⇒ 仍须报）", expect_rules={"R6"},
+         mutate=edit(PREVIEW_REL, STAGE,
+                     STAGE + f'\n<div id="stage" {_evt}=document.createElement(\'style\')></div>'))
+
+# ⑤ 绕过 `.style.<属性> =` 的等价写法（Chromium 实测真执行）
+case("R6 Object.assign(el.style, …) （等价写法 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script>Object.assign(el.style,{minHeight:'700px'});</script>"))
+case("R6 Object.defineProperty(el.style, …) （等价写法 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script>Object.defineProperty(el.style,'minHeight',{value:'700px'});</script>"))
+case("R6 Reflect.apply(sheet.insertRule, …) （等价写法 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script>Reflect.apply(sheet.insertRule,sheet,['a{}']);</script>"))
+
+# ⑥ 违规文案里的换行：必须被压成一行（否则会造出「行首 错误：」顶替错误段）
+case("R2 CSS 取值里带换行（违规仍须报，且文案必须是一行）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: 700px\n错误：1 条; }"))
+
+# ── 第七轮新假阳性：惰性区域不许被扫 ───────────────────────────
+case("假阳性 <script type=\"application/json\"> 数据块（浏览器不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script type=\"application/json\">{\"x\":\"document.createElement('style')\"}</script>"))
+case("假阳性 <![CDATA[ … ]]> （bogus comment，不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<![CDATA[ <script>document.createElement('style')</script> ]]>"))
+case("假阳性 <textarea> 里的内联 style（raw text，不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + '\n<textarea><div class="entries-list" style="min-height:700px"></div></textarea>'))
+case("假阳性 <title> 里的内联 style（raw text，不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + '\n<title><div class="entries-list" style="min-height:700px"></div></title>'))
+# ⚠️ 注释里**带 `>`** 时才能区分「真注释」与「bogus comment」：
+#    HTML 的注释到 `-->` 为止 ⇒ 里面的 `<script>` 不执行；
+#    bogus comment（`<!DOCTYPE…>` / `<?…>` / `<![CDATA[…]]>`）到**第一个 `>`** 为止。
+#    ⇒ 这条用例是「`<!--` 分支有牙齿」的证据（把它退化成 bogus comment ⇒ 会变红）。
+case("假阳性 注释里带 > 的 <script>（真注释到 --> 为止，不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<!-- 说明 > 更多说明 <script>document.createElement('style')</script> -->"))
+
 # ── 套件自身辅助函数的单元自检 ───────────────────────────────
 # 诱饵场景：文件名里带「错误：」⇒ 首现位置落在文件清单行 ⇒ 若锚点是「首个出现位置」，
 # 切出的「错误段」会把**违规段**也包进去 ⇒ 错误文案断言能被违规文案顶替 ⇒ 假绿。
@@ -491,6 +599,38 @@ selfcheck(
             "  ✗ 冻结文件已被改动：docs/x.html\n"
             "\n主窗口版式守卫：FAIL\n")),
     "锚点被顶替 ⇒ 违规段文案被当成了错误段文案")
+
+# ⚠️ 第二种顶替形状：**违规文案里的换行**造出「行首 `错误：N 条`」
+#    （独立核验第六轮 Minor ③：CSS 取值里带换行 ⇒ 违规文案能合成一行 `错误：1 条`）
+#    ⇒ 锚点收紧到「整行 `错误：N 条`」后，这种形状不再命中（后面还有别的字）。
+#    守卫侧另有 `_one_line` 压行 ⇒ 结构上不可能出现行首 `错误：`。
+selfcheck(
+    "自检：error_section() 的锚点不被违规文案里的换行顶替",
+    (lambda sec: ("min-height" not in sec) and ("冻结文件已被改动" in sec))(
+        error_section(
+            "扫描文件：1 个\n"
+            "  · docs/x.html\n"
+            "违规：1 条\n"
+            "  ✗ R2 docs/x.html:1 — 条目容器声明 `min-height: 700px\n"
+            "错误：1 条 —— 这里还提到了 min-height` —— 预留了\n"
+            "错误：2 条\n"
+            "  ✗ 冻结文件已被改动：docs/x.html\n"
+            "\n主窗口版式守卫：FAIL\n")),
+    "锚点被顶替 ⇒ 违规段文案被当成了错误段文案")
+
+# ⚠️ 守卫侧的那一半：`_one_line()` 必须把取值里的换行压掉
+#    ⇒ 违规文案永远是**一行** ⇒ 结构上不可能造出「行首 `错误：N 条`」
+#    ⇒ 这是「错误文案断言不被顶替」的**结构性**保障（锚点收紧只是双保险）。
+_GUARD = _load_guard_module()
+selfcheck(
+    "自检：守卫的 _one_line() 把取值里的换行压成一行",
+    (lambda s: ("\n" not in s) and ("\\n" in s))(
+        _GUARD._one_line("700px\n错误：1 条")),
+    "_one_line 没压行 ⇒ 违规文案能造出「行首 错误：」顶替错误段")
+selfcheck(
+    "自检：守卫的 Violation 文案自动压行（构造即生效）",
+    (lambda v: "\n" not in v.detail)(_GUARD.Violation("R2", "x.html", 1, "a\nb")),
+    "Violation 没有压行 ⇒ 违规文案能造出「行首 错误：」顶替错误段")
 
 # ── 汇总 ────────────────────────────────────────────────────
 print()

@@ -157,12 +157,28 @@ def is_zero_length(value: str) -> bool:
 FROZEN_MANIFEST = "Scripts/frozen-design-candidates.json"
 
 
+def _one_line(value: str) -> str:
+    """把一段文本压成**单行**（换行写成可见的 ``\\n``）。
+
+    ⚠️ 守卫的输出是「一行一条违规」⇒ 文案里带换行会破坏格式，
+       还会造出「行首 `错误：…`」⇒ 套件的 `error_section()` 锚点被违规文案顶替
+       （独立核验第六轮 Minor ③）⇒ 统一在这里压行。
+    """
+    return value.replace("\r", "\\r").replace("\n", "\\n")
+
+
 @dataclass
 class Violation:
     rule: str
     path: str
     line: int
     detail: str
+
+    def __post_init__(self):
+        # ⚠️ 违规文案必须**一行一条** —— CSS 取值里的换行会造出「行首 `错误：…`」
+        #    ⇒ 套件的 `error_section()` 锚点会被**违规文案**顶替 ⇒ 错误文案断言假绿
+        #    （独立核验第六轮 Minor ③）。⇒ 在这里统一压行。
+        self.detail = _one_line(self.detail)
 
 
 @dataclass
@@ -201,14 +217,28 @@ TAG_RE = re.compile(
     r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>(?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>",
     re.S,
 )
+# ⚠️ 属性本身改用 `_ATTR_RE`（按**属性名**取）—— 早先的 `\bstyle\s*=` 会把
+#    `data-style="…"` 当成 style（`-` 与 `s` 之间存在词边界）⇒ 现在不会了。
 
-STYLE_ATTR_RE = re.compile(
-    r"\bstyle\s*=\s*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<uq>[^\s>]+))",
-    re.I,
-)
 
-# class 属性：同样支持单引号 / 大写
-CLASS_ATTR_RE = re.compile(r"\bclass\s*=\s*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)')", re.I)
+def _markup_sources(text: str) -> list[tuple[str, str, int]]:
+    """产出「可能变成标记」的开标签：(tag, attrs, attrs 在原文件中的偏移)。
+
+    · **真实元素** ⇒ 由分词器给出（含 `<textarea>` / `<style>` / `<script>` 自己的属性）
+    · **脚本块里的字符串** ⇒ 运行时会变成标记（`innerHTML = '<div style=…>'`）
+      ⇒ 照扫（fail-closed，刻意；早先就是覆盖 `<script>` 里的字符串）
+    ⚠️ **raw text 元素的内容不扫** —— `<textarea>` 里的 `<div style=…>` 是纯文本，
+       永远变不成标记 ⇒ 早先照扫是假阳性。
+    """
+    out: list[tuple[str, str, int]] = []
+    for item in _scan_html(text):
+        if item["kind"] in ("element", "rawtext", "script", "style"):
+            out.append((item["tag"], item["attrs"], item["attrs_at"]))
+        if item["kind"] == "script":
+            cs, ce = item["content"]
+            for m in TAG_RE.finditer(text, cs, ce):
+                out.append((m.group("tag"), m.group("attrs"), m.start("attrs")))
+    return out
 
 
 def iter_inline_styles(text: str):
@@ -216,22 +246,18 @@ def iter_inline_styles(text: str):
 
     cls_text 为空字符串 ⇒ 该元素**没有 class 属性** ⇒ 守卫判定不了它的角色。
     """
-    for m in TAG_RE.finditer(text):
-        attrs = m.group("attrs")
-        sm = STYLE_ATTR_RE.search(attrs)
-        if not sm:
-            continue
-        decl = sm.group("dq")
-        if decl is None:
-            decl = sm.group("sq")
-        if decl is None:
-            decl = sm.group("uq") or ""
-        cm = CLASS_ATTR_RE.search(attrs)
+    for tag, attrs, at in _markup_sources(text):
+        decl = None
         cls = ""
-        if cm:
-            cls = cm.group("dq") if cm.group("dq") is not None else (cm.group("sq") or "")
-        line = text.count("\n", 0, m.start()) + 1
-        yield (m.group("tag"), cls.strip(), decl, line)
+        for name, val, _off in _parse_attrs(attrs, at):
+            if name == "style" and decl is None:
+                decl = val
+            elif name == "class" and not cls:
+                cls = val
+        if decl is None:
+            continue
+        line = text.count("\n", 0, at) + 1
+        yield (tag, cls.strip(), decl, line)
 
 
 def extract_css(text: str) -> list[dict]:
@@ -241,13 +267,20 @@ def extract_css(text: str) -> list[dict]:
            "inline": bool, "has_class": bool, "tag": str}
 
     · `<style>` 块 → selector None（交给 iter_rules 逐规则解析）
+      ⚠️ 用**浏览器认的结束标签**切（`</style >` / `</style/>` 都算数）——
+        早先只认「正好 </style>」⇒ 样式块切错 ⇒ 里面的违规被藏起来。
+      ⚠️ `<style>` 出现在 `<textarea>` / 注释里 ⇒ **惰性**，不提取
+        （早先照扫全文 ⇒ 假阳性）。
     · 内联 `style="..."` → selector = 该元素的语义类名（`.a.b`；无类名时用标签名）
       ⚠️ 内联样式**没有花括号**，不能走 iter_rules —— 早先被提取却从不判定 ⇒ 假阴性。
     """
     chunks: list[dict] = []
-    for m in re.finditer(r"<style\b[^>]*>(.*?)</style>", text, flags=re.S | re.I):
-        line = text.count("\n", 0, m.start()) + 1
-        chunks.append({"selector": None, "css": m.group(1), "line": line,
+    for item in _scan_html(text):
+        if item["kind"] != "style":
+            continue
+        cs, ce = item["content"]
+        line = text.count("\n", 0, item["elem"][0]) + 1
+        chunks.append({"selector": None, "css": text[cs:ce], "line": line,
                        "inline": False, "has_class": True, "tag": ""})
     for tag, cls, decl, line in iter_inline_styles(text):
         sel = "".join("." + c for c in cls.split()) if cls else tag
@@ -381,6 +414,18 @@ R6_BLIND_PATTERNS = (
     (r"setAttribute\s*\(\s*(?i:['\"]style['\"])", "setAttribute('style', …)", "通过 style 属性注入"),
     (r"\.replaceSync\s*\(", "sheet.replaceSync(", "构造式样式表"),
     (r"adoptedStyleSheets", "adoptedStyleSheets", "挂载构造式样式表"),
+    # ⚠️ 绕过 `.style.<属性> =` 的三种等价写法（Chromium 实测**真的执行**，
+    #    独立核验第六轮列为既存缺口）：
+    #      Object.assign(el.style, {minHeight:'700px'})
+    #      Object.defineProperty(el.style, 'minHeight', {value:'700px'})
+    #      Reflect.apply(sheet.insertRule, sheet, [css])
+    # ⇒ 与 `.style.minHeight =` / `insertRule?.(` 同族 ⇒ 一并封堵。
+    (r"Object\s*\.\s*assign\s*\(\s*[^,]{0,120}?\.\s*style\b",
+     "Object.assign(el.style, …)", "用 Object.assign 写布局属性"),
+    (r"Object\s*\.\s*defineProperty\s*\(\s*[^,]{0,120}?\.\s*style\b",
+     "Object.defineProperty(el.style, …)", "用 defineProperty 写布局属性"),
+    (r"Reflect\s*\.\s*apply\s*\(\s*[^,]{0,120}?\.\s*(?:insertRule|style)\b",
+     "Reflect.apply(…insertRule/style…)", "用 Reflect.apply 转发样式注入"),
 )
 
 # 单属性赋值里，守卫「拥有」的布局属性 —— 其余（display / opacity / 进度条宽度…）
@@ -402,86 +447,255 @@ JS_STYLE_INDEX_ASSIGN_RE = re.compile(
 #    （实测：样稿页写了一句 `setAttribute('style',…)` 就在正文里，
 #      守卫直接报红 ⇒ 守卫连「用自己的语言解释自己」都做不到）。
 #    ⇒ 扫全文会让守卫在被文档化的瞬间失去可用性 ⇒ 必须限定到 JS 区域。
-_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S | re.I)
-# ⚠️ 属性值**允许无引号** —— HTML5 词法里无引号属性值会一路吃到空白或 `>`。
-#    早先的版本强制要求引号 ⇒ `<div onclick=document.createElement('style')>` 整个漏掉
-#    （实测在 Chromium 156 里**真的会执行** ⇒ 真绕过口）。
-_EVENT_ATTR_RE = re.compile(
-    r"\bon[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
-# ⚠️ `javascript:` URL：
-#    · 属性值**允许无引号**（同上）
-#    · 协议名允许**实体编码**（`javascript&#58;` 在属性值里会先解码 ⇒ 浏览器照常执行）
-#    · 属性清单覆盖 `href` / `src` / `xlink:href` / `action` / `formaction` / `data`
-_JS_URL_ATTR_RE = re.compile(
-    r"\b(?:href|src|xlink:href|action|formaction|data)\s*=\s*"
-    r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
-# HTML 注释：里面的一切都**不执行** ⇒ 不该算 JS 上下文
-_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
-# ⚠️ **raw text 元素**：`<textarea>` / `<title>` / `<xmp>` / `<noembed>` / `<noframes>` /
-#    `<noscript>` / `<iframe>` 的内容是**纯文本**，不是标签 ⇒ 里面的 `<script>` **不执行**
-#    （Chromium 实测确认）。
-#    ⇒ 剥掉它们**的内容**，免得把「文本里长得像标签的东西」当成 JS。
-#    （`<style>` / `<script>` 本身是另外两类，分别按 CSS / JS 处理，不在这里剥。）
-# ⚠️ **只剥内容，保留开标签** —— 开标签里的 `srcdoc="<script>…"` 是**真的会执行**的
-#    （srcdoc 内容会作为独立文档解析并运行）⇒ 连开标签一起剥掉会漏报。
-_RAW_TEXT_RE = re.compile(
-    r"(?P<open><(?P<tag>textarea|title|xmp|noembed|noframes|noscript|iframe)\b"
-    r"(?:\"[^\"]*\"|'[^']*'|[^>])*?>)"
-    r"(?P<body>.*?)"
-    r"(?P<close></(?P=tag)\s*>)",
-    re.S | re.I)
+# ══════════════════════════════════════════════════════════════
+# HTML 分词：判定「哪些区域是活的 / 哪些是死的」
+# ══════════════════════════════════════════════════════════════
+#
+# ⚠️ 2026-11-15/16 两轮实测（自查攻击 + 独立核验第六轮）共确认 **16 个真绕过口**，
+#    根因**全部**是同一件事：**「边界」与浏览器对不齐** ⇒ 一条对不齐就是一个静默绕过口。
+#
+#   ① 结束标签只认「正好 </tag>」
+#      ⇒ 浏览器认的 `</script >` / `</script/>` / `</script foo="bar">`
+#        / `</textarea class=x>` 全部落空 ⇒ 后面**真实执行的 JS 被整段藏起来**
+#   ② 先剥 HTML 注释再找 <script>
+#      ⇒ 脚本里的 `<!-- … -->` 是 **ECMAScript Annex B 单行注释**，不是 HTML 注释
+#        ⇒ 整段脚本被当成注释剥掉 ⇒ 同样藏起真实违规
+#   ③ raw text 元素的内容区按正则算 ≠ 浏览器算
+#      ⇒ `<script>` 在 `<textarea>` 内 ⇒ 浏览器里是**文本**（不执行），守卫却当 JS（假阳性）
+#      ⇒ `<textarea>` 在 `<script>` 内 ⇒ 浏览器里是**文本**，守卫却当 raw text 剥掉
+#        ⇒ 藏起真实违规
+#
+# ⇒ 结论：这类边界只要有一条对不齐，就是一个静默绕过口 ⇒ **不能靠正则猜**，
+#   要按 HTML5 的**元素类型规则**切区域。
+#
+# ── 元素类型 ────────────────────────────────────────────────
+#   script   ⇒ 内容是 JS（**执行**）
+#   style    ⇒ 内容是 CSS（不执行，但是样式来源）
+#   raw text ⇒ 内容是纯文本（**不执行**）：
+#              `<textarea>` / `<title>` / `<xmp>` / `<noembed>` / `<noframes>`
+#              / `<noscript>` / `<iframe>`
+#   element  ⇒ 普通元素（继续往下走）
+#
+# ⚠️ `<noscript>` 只有在**脚本开启**时才是 raw text（浏览器默认开启）⇒ 按 raw text 处理
+# ⚠️ `<template>` **不在此列**：它的内容被解析但**不执行**，被克隆进文档时才执行
+#    ⇒ 守卫把 template 里的 `<script>` 当成「可能会执行」⇒ 报红（fail-closed，刻意）
+# ⚠️ `<svg>` / `<math>` 里的 `<script>` 会执行 ⇒ 同样不在此列
+_RAW_TEXT_TAGS = frozenset({
+    "textarea", "title", "xmp", "noembed", "noframes", "noscript", "iframe",
+})
+
+# `<script>` 的 type 属性决定它是「脚本」还是「**数据块**」：
+# 只有 JavaScript MIME 类型（或缺省 / `module` / 空）才**执行** ⇒ 其余是惰性数据块。
+# ⚠️ 按 HTML Standard：`text/javascript` / `application/javascript` /
+#    `text/ecmascript` / `application/ecmascript` 才执行；
+#    `application/json` / `text/x-template` / `importmap` / `speculationrules`
+#    等一律**不执行** ⇒ 早先当成 JS 扫 ⇒ 假阳性。
+_JS_MIME_TYPES = frozenset({
+    "", "module",
+    "text/javascript", "application/javascript",
+    "text/ecmascript", "application/ecmascript",
+})
+
+# 开始标签：属性值可以带引号（引号里的 `>` 不结束标签），也可以无引号；
+# ⚠️ 结尾的 `/` 一律**忽略**（HTML 里 `<script/>` 不是自闭合 ⇒ 内容照旧）
+_START_TAG_RE = re.compile(
+    r"<(?P<tag>[a-zA-Z][a-zA-Z0-9:_-]*)"
+    r"(?P<attrs>(?:\"[^\"]*\"|'[^']*'|[^>])*?)(?P<slash>/?)>",
+    re.S)
+
+# 属性：名字 [= 值（双引号 / 单引号 / 无引号）]
+# ⚠️ **无引号值可以含引号** —— HTML5 词法里无引号值只吃到空白或 `>`，
+#    引号只是 parse error，不截断值（实测：`onclick=createElement('style')` 浏览器照常执行）
+_ATTR_RE = re.compile(
+    r"""(?P<name>[^\s"'>/=]+)(?:\s*=\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)'|(?P<uq>[^\s>]*)))?""",
+    re.ASCII)
+
+# 会承载 URL 的属性（`javascript:` 协议在这些属性里会执行）
+_URL_ATTRS = frozenset({
+    "href", "src", "xlink:href", "action", "formaction", "data",
+})
+
+# 事件处理属性（`on*="JS"`）
+_EVENT_ATTR_NAME_RE = re.compile(r"on[a-z]+", re.ASCII)
+
+# 结束标签：`</tag` 后面跟 **空白 / / / >**，之后可以带属性（Chromium 实测）
+_END_TAG_RES = {
+    t: re.compile(r"</" + re.escape(t) + r"(?=[\s/>])", re.I)
+    for t in {"script", "style"} | _RAW_TEXT_TAGS
+}
 
 
-def _strip_html_comments(text: str) -> str:
-    """把 HTML 注释替换成等长空白（保留偏移与换行）⇒ 注释里的 JS 不再被当成执行上下文。"""
-    return _HTML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+def _tag_end(text: str, i: int, n: int) -> int:
+    """从 i（标签名之后）起找该标签的 `>`；跳过引号里的 `>`。找不到 ⇒ n。"""
+    while i < n:
+        c = text[i]
+        if c == '"' or c == "'":
+            j = text.find(c, i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        if c == ">":
+            return i + 1
+        i += 1
+    return n
 
 
-def _strip_raw_text(text: str) -> str:
-    """把 raw text 元素（textarea / title / noscript / …）的**内容**替换成等长空白。
+def _find_end_tag(text: str, tag: str, start: int, n: int) -> tuple[int, int]:
+    """找浏览器认的结束标签 ⇒ 返回 (内容结束位置, 整个元素结束位置)。
 
-    ⇒ 里面的「长得像标签的文本」不会被当成 JS 上下文（它们不执行）。
-    ⇒ **开标签保留** —— `srcdoc` 属性里的 script 是会执行的。
+    ⚠️ **未闭合** ⇒ (n, n)：浏览器把余下全文都当内容
+       （实测：`<script>` 不闭合 ⇒ 浏览器**不执行**它 ⇒ 守卫不报是对的）。
     """
-    def repl(m: "re.Match[str]") -> str:
-        return (m.group("open")
-                + re.sub(r"[^\n]", " ", m.group("body"))
-                + m.group("close"))
-    return _RAW_TEXT_RE.sub(repl, text)
+    m = _END_TAG_RES[tag].search(text, start)
+    if not m:
+        return n, n
+    return m.start(), _tag_end(text, m.end(), n)
 
 
-def js_url_values(text: str):
-    """产出所有 `javascript:` URL 的属性值。
+def _scan_html(text: str) -> list[dict]:
+    """左到右按 HTML5 的元素类型切分文档。
 
-    返回 [(解码后的原始值, 在 text 中的起始偏移)]。
-    ⚠️ 只有**协议名**的比较用小写；**值本身必须保持原样** ——
-       小写化会把 `document.createElement('style')` 变成 `createelement(...)`，
-       后续的 R6 模式就再也匹配不上了（实测踩过）。
+    每项：{"kind", "tag", "attrs", "attrs_at", "content": (s, e), "elem": (s, e)}
+    kind ∈ {"script", "style", "rawtext", "element"}
+    ⚠️ 顺序处理 ⇒ 天然解决「`<textarea>` 在 `<script>` 内」与「`<script>` 在
+       `<textarea>` 内」两种互斥关系（早先用正则 ⇒ 两种都会算错）。
     """
-    for m in _JS_URL_ATTR_RE.finditer(text):
-        raw = next((g for g in m.groups() if g is not None), "")
-        val = html.unescape(raw)
-        # 浏览器会去掉前导控制字符与空白（只用于协议名判定）
-        stripped = "".join(ch for ch in val if ord(ch) > 0x20).lower()
-        if stripped.startswith("javascript:"):
-            off = m.start(1) if m.group(1) is not None else (
-                m.start(2) if m.group(2) is not None else m.start(3))
-            yield val, off
+    n = len(text)
+    out: list[dict] = []
+    i = 0
+    while i < n:
+        lt = text.find("<", i)
+        if lt < 0:
+            break
+        # ── 注释 ──（注释里的一切都不执行；脚本里的 <!-- 是 JS 注释，见下）
+        if text.startswith("<!--", lt):
+            end = text.find("-->", lt + 4)
+            i = n if end < 0 else end + 3
+            continue
+        # ── bogus comment（<!DOCTYPE …> / <?…> / <![CDATA[…]]>）──
+        #    HTML（非外来内容）里它们到第一个 `>` 为止 ⇒ 不执行
+        if lt + 1 < n and text[lt + 1] in "!?":
+            gt = text.find(">", lt)
+            i = n if gt < 0 else gt + 1
+            continue
+        # ── 结束标签 ──
+        if lt + 1 < n and text[lt + 1] == "/":
+            i = _tag_end(text, lt + 2, n)
+            continue
+        # ── 开始标签 ──
+        m = _START_TAG_RE.match(text, lt)
+        if not m:
+            i = lt + 1
+            continue
+        tag = m.group("tag").lower()
+        attrs = m.group("attrs")
+        content_start = m.end()
+        if tag == "script":
+            # ⚠️ `<script type="application/json">` 是**数据块** ⇒ 浏览器**不执行**
+            #    ⇒ 按 raw text 处理（不扫成 JS，也不扫成潜在标记）
+            kind = "rawtext" if _is_data_block(attrs) else "script"
+        elif tag == "style":
+            kind = "style"
+        elif tag in _RAW_TEXT_TAGS:
+            kind = "rawtext"
+        else:
+            kind = "element"
+        item = {"kind": kind, "tag": tag, "attrs": m.group("attrs"),
+                "attrs_at": m.start("attrs"),
+                "content": (content_start, content_start),
+                "elem": (lt, content_start)}
+        if kind != "element":
+            c_end, e_end = _find_end_tag(text, tag, content_start, n)
+            item["content"] = (content_start, c_end)
+            item["elem"] = (lt, e_end)
+            i = e_end
+        else:
+            i = content_start
+        out.append(item)
+    return out
 
 
-def js_regions(text: str) -> list[tuple[str, int]]:
-    """抽出文件里的 JS 区域。
+def _is_data_block(attrs: str) -> bool:
+    """这个 `<script>` 是**数据块**吗（浏览器**不执行**它）？
+
+    只有 JavaScript MIME 类型（或缺省 / `module` / 空）才执行 ⇒ 其余一律惰性。
+    ⚠️ 按 HTML Standard 判定，不靠猜 ⇒ 不执行就是惰性（不扫成 JS）。
+    """
+    script_type = None
+    for name, val, _off in _parse_attrs(attrs, 0):
+        if name == "type":
+            script_type = val
+            break
+    if script_type is None:
+        return False            # 没有 type ⇒ classic script ⇒ 执行
+    essence = script_type.split(";", 1)[0].strip().lower()
+    return essence not in _JS_MIME_TYPES
+
+
+def _parse_attrs(attrs: str, base: int) -> list[tuple[str, str, int]]:
+    """产出 (属性名小写, 值, 值在原文件中的偏移)。**无值的属性不产出。**
+
+    ⚠️ 早先用 `\\bstyle\\s*=` 这类正则取属性 ⇒ `data-style="…"` 会被当成 style
+       （`\\b` 在 `-` 与 `s` 之间成立）⇒ 现在按**属性名**取，更准。
+    """
+    out: list[tuple[str, str, int]] = []
+    for m in _ATTR_RE.finditer(attrs):
+        name = m.group("name").lower()
+        if m.group("dq") is not None:
+            val, off = m.group("dq"), m.start("dq")
+        elif m.group("sq") is not None:
+            val, off = m.group("sq"), m.start("sq")
+        elif m.group("uq") is not None:
+            val, off = m.group("uq"), m.start("uq")
+        else:
+            continue
+        out.append((name, val, base + off))
+    return out
+
+
+def _is_javascript_url(value: str) -> bool:
+    """这个 URL 是 `javascript:` 吗？
+
+    浏览器会先解实体、再忽略前导控制字符与空白 ⇒ 协议名按**解码后**的值判。
+    """
+    val = html.unescape(value)
+    stripped = "".join(ch for ch in val if ord(ch) > 0x20).lower()
+    return stripped.startswith("javascript:")
+
+
+def _js_regions_in_document(value: str, off: int, depth: int) -> list[tuple[str, int]]:
+    """把一个属性值（`srcdoc`）当作**独立文档**再扫一遍。
+
+    · 原文扫 ⇒ 偏移精确
+    · 实体解码后再扫一遍 ⇒ `srcdoc="&lt;script&gt;…"` 也会被抓到（偏移近似）
+    """
+    out = js_regions(value, depth)
+    decoded = html.unescape(value)
+    if decoded != value:
+        out += js_regions(decoded, depth)
+    return [(code, off + rel) for code, rel in out]
+
+
+def js_regions(text: str, _depth: int = 0) -> list[tuple[str, int]]:
+    """抽出文件里**会执行**的 JS 区域。
 
     返回 [(代码片段, 该片段在原文件中的起始偏移)] —— 偏移用于把违规行号算准。
     """
-    src = _strip_raw_text(_strip_html_comments(text))
     out: list[tuple[str, int]] = []
-    for m in _SCRIPT_RE.finditer(src):
-        out.append((m.group(1), m.start(1)))
-    for m in _EVENT_ATTR_RE.finditer(src):
-        out.append((m.group(0), m.start(0)))
-    for val, off in js_url_values(src):
-        out.append((val, off))
+    for item in _scan_html(text):
+        kind = item["kind"]
+        cs, ce = item["content"]
+        if kind == "script":
+            out.append((text[cs:ce], cs))
+        for name, val, off in _parse_attrs(item["attrs"], item["attrs_at"]):
+            if not val:
+                continue
+            if _EVENT_ATTR_NAME_RE.fullmatch(name):
+                # ⚠️ 浏览器会先解实体 ⇒ 解码后再判
+                out.append((html.unescape(val), off))
+            elif name in _URL_ATTRS and _is_javascript_url(val):
+                out.append((html.unescape(val), off))
+            elif name == "srcdoc" and _depth < 3:
+                out += _js_regions_in_document(val, off, _depth + 1)
     return out
 
 
