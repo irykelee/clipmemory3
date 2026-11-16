@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
@@ -113,7 +114,13 @@ ZERO_MIN_HEIGHT = {"0", "0px", "0%", "0em", "0rem"}
 # 数值层面的零：文档口径是「任何**非 0** 值」⇒ 判据必须是**数值**，不是字符串。
 # ⚠️ 只用上面的精确字符串集合会把 `0.0px` / `00px` / `0vh` / `0pt` / `0cm` / `calc(0px)`
 #    这些写法误报成违规 —— 方向是**假阳性**（噪声），但噪声会让人无视守卫（比漏报更糟）。
-_NUM_RE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)")
+#    反过来，含**未知量**的表达式（`var()` / `env()` / `attr()`）又**不能**被当成 0 ——
+#    `calc(0px + env(safe-area-inset-bottom))` 求值不是 0（刘海屏 inset ≈ 34px），
+#    但纯数字扫描会看到 `[0, 0]` ⇒ 误判成 0 ⇒ **真漏报**。
+# ⇒ 两头都要堵：未知量一律「证不出是 0」⇒ 报红；纯数字一律按**数值**判。
+_NUM_RE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+# 运行时才知道取值的函数 ⇒ 一律「证不出是 0」
+_UNKNOWN_VALUE_FUNCS = ("var(", "env(", "attr(")
 
 
 def normalize_min_height(value: str) -> str:
@@ -127,16 +134,18 @@ def is_zero_length(value: str) -> bool:
     """这个 min-height 取值是不是「数值上的 0」？
 
     · 精确 0 写法（`0` / `0px` / `0%` …）⇒ 是
-    · 任何单位的 0（`0vh` / `0pt` / `0cm` / `00px` / `0.0px`）⇒ 是
+    · 任何单位的 0（`0vh` / `0pt` / `0cm` / `00px` / `0.0px` / `0e2`）⇒ 是
     · `calc(0px)` / `calc(0px + 0%)` ⇒ 是（每个数值分量都是 0）
-    · `var(--h)` / `var(--h, 0px)`（数值未知）⇒ **不是** —— 守卫生效范围取 fail-closed：
+    · 含**未知量**（`var()` / `env()` / `attr()`）⇒ **不是** —— 守卫生效范围取 fail-closed：
       **证不出它是 0，就不能放过**（宁可多问一句，也不放过一个可能是 700px 的地板）。
       ⚠️ `var(--h, 0px)` 的**兜底值是 0** 也一样不算数 —— `--h` 一旦被定义成 700px，
       生效值就是 700px ⇒ 兜底值不能拿来当「它是 0」的证据。
+      ⚠️ 同理 `calc(0px + env(safe-area-inset-bottom))` 的纯数字分量全是 0，
+      但 `env()` 的值运行时才知道（≈ 34px）⇒ 不能当成 0。
     """
     v = normalize_min_height(value)
-    if "var(" in v:
-        # 变量取值 ⇒ 数值不可知 ⇒ 不能证明是 0（兜底值也不行）
+    if any(f in v for f in _UNKNOWN_VALUE_FUNCS):
+        # 变量 / 环境量 / 特性值 ⇒ 数值不可知 ⇒ 不能证明是 0（兜底值也不行）
         return False
     if v in ZERO_MIN_HEIGHT:
         return True
@@ -355,13 +364,17 @@ def grid_columns_violates(value: str) -> bool:
 # ── R6：JS 注入样式 ────────────────────────────────────────
 # 整段注入 ⇒ 守卫**看不见内容** ⇒ 必报。
 R6_BLIND_PATTERNS = (
-    (r"insertRule\s*\(", "insertRule()", "运行时插入 CSS 规则"),
+    # `insertRule(` / `insertRule?.(` / `insertRule.call(` 都算 ⇒ 一次覆盖三种调用形态
+    (r"insertRule\s*(?:\?\.|\.)\s*(?:call|apply|bind)?\s*\(|insertRule\s*\(",
+     "insertRule()", "运行时插入 CSS 规则"),
     # ⚠️ 只把**字符串字面量**做成大小写不敏感（`(?i:…)`）——
     #    JS 方法名本身是大小写敏感的（`SetAttribute` 不是 API），但
     #    HTML 的**属性名**与**标签名**是大小写不敏感的：
     #    `setAttribute('STYLE', …)` 真的会把 style 属性设上、`createElement('STYLE')`
     #    真的造得出 <style> ⇒ 这两个字面量必须大小写不敏感，否则就是一个绕过口。
     (r"createElement\s*\(\s*(?i:['\"]style['\"])\s*\)", "createElement('style')", "运行时创建 <style>"),
+    # ⚠️ 字符串字面量里出现 `<style` ⇒ 内联注入 <style> 元素（innerHTML / document.write / …）
+    (r"['\"][^'\"]*<style\b", "'<style…' 字符串字面量", "把 <style> 标签塞进 HTML 字符串"),
     (r"\.style\.cssText\s*\+?=", "element.style.cssText =", "整体覆盖 cssText"),
     (r"\.style\.textContent\s*\+?=", "element.style.textContent =", "写入 <style> 文本"),
     (r"\.style\.setProperty\s*\(", "element.style.setProperty(", "按属性写入内联样式"),
@@ -379,6 +392,9 @@ JS_LAYOUT_PROPS = {
 }
 JS_STYLE_ASSIGN_RE = re.compile(
     r"\.style\.(?P<prop>[A-Za-z][A-Za-z-]*)\s*\+?=\s*(?P<value>[^;\n]*)")
+# 方括号取值：`.style['minHeight'] = …` 与点号写法等价 ⇒ 同样是绕过口
+JS_STYLE_INDEX_ASSIGN_RE = re.compile(
+    r"\.style\[\s*['\"](?P<prop>[A-Za-z][A-Za-z-]*)['\"]\s*\]\s*\+?=\s*(?P<value>[^;\n]*)")
 
 # ⚠️ R6 只扫 **JS 上下文**，不扫全文。
 #    理由：JS 注入样式只可能发生在 JS 里 —— `<script>` 块、内联 `on*=` 事件属性、
@@ -387,11 +403,44 @@ JS_STYLE_ASSIGN_RE = re.compile(
 #      守卫直接报红 ⇒ 守卫连「用自己的语言解释自己」都做不到）。
 #    ⇒ 扫全文会让守卫在被文档化的瞬间失去可用性 ⇒ 必须限定到 JS 区域。
 _SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S | re.I)
-_EVENT_ATTR_RE = re.compile(r"\bon[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
-# `javascript:` URL 里也是会执行的 JS ⇒ 不能漏
-_JS_URL_RE = re.compile(
-    r"(?:href|src|xlink:href)\s*=\s*(\"[^\"]*javascript:[^\"]*\"|'[^']*javascript:[^']*')",
-    re.I)
+# ⚠️ 属性值**允许无引号** —— HTML5 词法里无引号属性值会一路吃到空白或 `>`。
+#    早先的版本强制要求引号 ⇒ `<div onclick=document.createElement('style')>` 整个漏掉
+#    （实测在 Chromium 156 里**真的会执行** ⇒ 真绕过口）。
+_EVENT_ATTR_RE = re.compile(
+    r"\bon[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
+# ⚠️ `javascript:` URL：
+#    · 属性值**允许无引号**（同上）
+#    · 协议名允许**实体编码**（`javascript&#58;` 在属性值里会先解码 ⇒ 浏览器照常执行）
+#    · 属性清单覆盖 `href` / `src` / `xlink:href` / `action` / `formaction` / `data`
+_JS_URL_ATTR_RE = re.compile(
+    r"\b(?:href|src|xlink:href|action|formaction|data)\s*=\s*"
+    r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
+# HTML 注释：里面的一切都**不执行** ⇒ 不该算 JS 上下文
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+
+
+def _strip_html_comments(text: str) -> str:
+    """把 HTML 注释替换成等长空白（保留偏移与换行）⇒ 注释里的 JS 不再被当成执行上下文。"""
+    return _HTML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def js_url_values(text: str):
+    """产出所有 `javascript:` URL 的属性值。
+
+    返回 [(解码后的原始值, 在 text 中的起始偏移)]。
+    ⚠️ 只有**协议名**的比较用小写；**值本身必须保持原样** ——
+       小写化会把 `document.createElement('style')` 变成 `createelement(...)`，
+       后续的 R6 模式就再也匹配不上了（实测踩过）。
+    """
+    for m in _JS_URL_ATTR_RE.finditer(text):
+        raw = next((g for g in m.groups() if g is not None), "")
+        val = html.unescape(raw)
+        # 浏览器会去掉前导控制字符与空白（只用于协议名判定）
+        stripped = "".join(ch for ch in val if ord(ch) > 0x20).lower()
+        if stripped.startswith("javascript:"):
+            off = m.start(1) if m.group(1) is not None else (
+                m.start(2) if m.group(2) is not None else m.start(3))
+            yield val, off
 
 
 def js_regions(text: str) -> list[tuple[str, int]]:
@@ -399,13 +448,14 @@ def js_regions(text: str) -> list[tuple[str, int]]:
 
     返回 [(代码片段, 该片段在原文件中的起始偏移)] —— 偏移用于把违规行号算准。
     """
+    src = _strip_html_comments(text)
     out: list[tuple[str, int]] = []
-    for m in _SCRIPT_RE.finditer(text):
+    for m in _SCRIPT_RE.finditer(src):
         out.append((m.group(1), m.start(1)))
-    for m in _EVENT_ATTR_RE.finditer(text):
-        out.append((m.group(1), m.start(1)))
-    for m in _JS_URL_RE.finditer(text):
-        out.append((m.group(1), m.start(1)))
+    for m in _EVENT_ATTR_RE.finditer(src):
+        out.append((m.group(0), m.start(0)))
+    for val, off in js_url_values(src):
+        out.append((val, off))
     return out
 
 
@@ -545,7 +595,9 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
         # ⇒ 分两种情形处理：
         #    · 取值是**字面量** ⇒ 守卫读得到 ⇒ 按 R1/R2 的判据判定（合规就不报）
         #    · 取值**不是字面量**（变量 / 表达式 / 模板串）⇒ 守卫读不到 ⇒ 报红
-        for m in JS_STYLE_ASSIGN_RE.finditer(code):
+        assigns = list(JS_STYLE_ASSIGN_RE.finditer(code))
+        assigns += list(JS_STYLE_INDEX_ASSIGN_RE.finditer(code))
+        for m in assigns:
             prop = camel_to_kebab(m.group("prop"))
             if prop not in JS_LAYOUT_PROPS:
                 continue

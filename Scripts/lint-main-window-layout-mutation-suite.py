@@ -63,14 +63,30 @@ def error_section(out: str) -> str:
 
     ⚠️ 必须在**这一段内**匹配，不能对整段输出做 `in` ——
     否则文案恰好出现在别处也会被判成通过。
+    ⚠️ 锚点必须是**行首**的「错误：」—— 早先用 `out.find("错误：")` 取首个出现位置，
+    于是**文件名里带「错误：」**就会把违规段也包进「错误段」⇒ 错误文案断言能被违规文案顶替。
+    ⇒ 用 `(?m)^错误：` 行首锚点（文件清单行都以「  · 」开头，违规段是「违规：」）。
     """
-    marker = "错误："
-    i = out.find(marker)
-    if i < 0:
+    m = re.search(r"(?m)^错误：", out)
+    if not m:
         return ""
-    tail = out[i:]
-    j = tail.find("主窗口版式守卫：")
+    tail = out[m.start():]
+    j = tail.find("\n主窗口版式守卫：")
     return tail[:j] if j > 0 else tail
+
+
+def selfcheck(name, ok, detail=""):
+    """对套件自身的辅助函数做**直接单元自检**（不走注入流程）。
+
+    为什么需要：`error_section()` 的锚点如果被文件名里的「错误：」顶替，
+    那么「违规段」的文案也会被当成「错误段」的文案 ⇒ 错误文案断言被顶替 ⇒ 假绿。
+    这类问题**从外部注入看不出来**（因为注入用例要同时满足「诱饵文件存在」与
+    「期望文案只出现在违规段」—— 后者会让正确实现也失败）⇒ 必须直接测这个函数。
+    """
+    results.append((name, "SELFCHK", "OK" if ok else "**FAIL**", "selftest"))
+    if not ok:
+        print(f"\n=== {name} —— {detail} ===")
+    return ok
 
 
 def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=None,
@@ -304,6 +320,25 @@ def _missing_field(m, root):
 case("清单条目缺必填字段", expect_error="缺少必填字段",
      mutate=manifest_mutate(_missing_field))
 
+
+def _decoy_and_drift(root):
+    """放一个**文件名里带「错误：」**的诱饵文件，同时让冻结文件漂移。
+
+    ⇒ 验证 `error_section()` 的行首锚点不会被文件名顶替
+    （早先用 `out.find("错误：")` 取首个出现位置 ⇒ 诱饵文件会让「错误段」把违规段也包进去
+      ⇒ 错误文案断言能被违规文案顶替 ⇒ 假绿）。
+    """
+    p = root / "docs/design/错误：诱饵.html"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("<style>.entries-list{min-height:700px}</style>\n", encoding="utf-8")
+    f = root / FROZEN
+    f.write_text(f.read_text(encoding="utf-8").replace("min-height: 700px", "min-height: 640px"),
+                 encoding="utf-8")
+
+
+case("错误段锚点不被文件名「错误：」顶替", expect_error="冻结文件已被改动",
+     mutate=_decoy_and_drift)
+
 # ── 假阳性：这些都不该报红 ─────────────────────────────────
 case("假阳性 min-height: 0（允许收缩）", expect_red=False, kind="fp",
      mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
@@ -380,6 +415,73 @@ case("R6 createElement('STYLE')（HTML 标签名大小写不敏感 ⇒ 仍须报
      mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
      '<div id="stage"></div>\n<script>var s=document.createElement(\'STYLE\');</script>'))
 
+# ── 第五轮核验抓到的 3 个真绕过口（Chromium 实测真的会执行） ──
+# ① 无引号事件属性值：HTML5 词法里无引号值会一路吃到空白或 `>`
+case("R6 无引号 onclick=（HTML5 无引号属性值 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage" onclick=document.head.appendChild(document.createElement(\'style\'))></div>'))
+# ② `javascript:` 的冒号被实体编码（属性值里会先解码 ⇒ 浏览器照常执行）
+case("R6 javascript&#58; 实体编码（解码后仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<a href="javascript&#58;document.head.appendChild(document.createElement(\'style\'))">x</a>'))
+# ③ 无引号的 javascript: URL
+case("R6 无引号 javascript: URL（仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<a href=javascript:document.head.appendChild(document.createElement(\'style\'))>x</a>'))
+
+# ── 其余会真的执行的写法（核验员列为既存缺口，本轮一并封掉） ──
+case("R6 insertRule?.( / insertRule.call( （变体调用仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<script>s.insertRule?.(\'a{}\');</script>'))
+case("R6 el.style['minHeight'] = （方括号取值仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<script>el.style[\'minHeight\']=\'700px\';</script>'))
+case("R6 innerHTML = '<style>' + css （字符串里塞 <style> 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<script>el.innerHTML=\'<style>\'+css+\'</style>\';</script>'))
+case("R6 <form action=javascript:> （仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<form action=javascript:document.createElement(\'style\')></form>'))
+case("R6 <input formaction=javascript:> （仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<input formaction=javascript:document.createElement(\'style\')>'))
+case("R6 <object data=javascript:> （仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<object data=javascript:document.createElement(\'style\')></object>'))
+
+# ── 假阳性：注释里的 JS 不执行；普通 URL 不是 JS ──────────────
+case("假阳性 HTML 注释里的 <script>（不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<!-- <script>document.createElement(\'style\')</script> -->'))
+case("假阳性 HTML 注释里的 onclick（不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<!-- <div onclick="document.createElement(\'style\')"> -->'))
+case("假阳性 普通 href（不是 javascript:）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<a href="https://example.com">x</a>'))
+case("假阳性 data-* 自定义属性（不是 data）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<div data-foo="javascript:alert(1)">x</div>'))
+case("假阳性 min-height: 0e2px（科学计数法也是 0）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: 0e2px; }"))
+
+# ── 套件自身辅助函数的单元自检 ───────────────────────────────
+# 诱饵场景：文件名里带「错误：」⇒ 首现位置落在文件清单行 ⇒ 若锚点是「首个出现位置」，
+# 切出的「错误段」会把**违规段**也包进去 ⇒ 错误文案断言能被违规文案顶替 ⇒ 假绿。
+selfcheck(
+    "自检：error_section() 的锚点不被文件名「错误：」顶替",
+    (lambda sec: ("min-height" not in sec) and ("冻结文件已被改动" in sec))(
+        error_section(
+            "扫描文件：1 个\n"
+            "  · docs/design/错误：诱饵.html\n"
+            "违规：1 条\n"
+            "  ✗ R2 docs/x.html:1 — 条目容器声明 `min-height: 700px`\n"
+            "错误：1 条\n"
+            "  ✗ 冻结文件已被改动：docs/x.html\n"
+            "\n主窗口版式守卫：FAIL\n")),
+    "锚点被顶替 ⇒ 违规段文案被当成了错误段文案")
+
 # ── 汇总 ────────────────────────────────────────────────────
 print()
 print(f"{'变异':<48} {'实得':<6} {'判定'}")
@@ -390,9 +492,11 @@ fails = [r for r in results if r[2] != "OK"]
 n_base = sum(1 for r in results if r[3] == "baseline")
 n_inject = sum(1 for r in results if r[3] == "inject")
 n_fp = sum(1 for r in results if r[3] == "fp")
+n_self = sum(1 for r in results if r[3] == "selftest")
 print("-" * 66)
 print(f"共 {len(results)} 项 = {n_base} 项基线（须绿）"
       f" + {n_inject} 项违规注入（须红且命中预期规则号）"
       f" + {n_fp} 项假阳性断言（须绿）"
+      f" + {n_self} 项套件自身单元自检"
       f"，失败 {len(fails)} 项")
 sys.exit(1 if fails else 0)
