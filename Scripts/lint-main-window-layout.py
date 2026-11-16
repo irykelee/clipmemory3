@@ -110,12 +110,35 @@ ENTRY_CONTAINER_HINTS = (
 # ⚠️ 必须剥掉 `!important` 再比 —— `min-height: 0 !important` 同样是「允许收缩」。
 ZERO_MIN_HEIGHT = {"0", "0px", "0%", "0em", "0rem"}
 
+# 数值层面的零：文档口径是「任何**非 0** 值」⇒ 判据必须是**数值**，不是字符串。
+# ⚠️ 只用上面的精确字符串集合会把 `0.0px` / `00px` / `0vh` / `0pt` / `0cm` / `calc(0px)`
+#    这些写法误报成违规 —— 方向是**假阳性**（噪声），但噪声会让人无视守卫（比漏报更糟）。
+_NUM_RE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)")
+
 
 def normalize_min_height(value: str) -> str:
     """归一化 min-height 取值：去 !important、去空格、转小写。"""
     v = value.strip().lower()
     v = v.replace("!important", "").strip()
     return v
+
+
+def is_zero_length(value: str) -> bool:
+    """这个 min-height 取值是不是「数值上的 0」？
+
+    · 精确 0 写法（`0` / `0px` / `0%` …）⇒ 是
+    · 任何单位的 0（`0vh` / `0pt` / `0cm` / `00px` / `0.0px`）⇒ 是
+    · `calc(0px)` / `calc(0px + 0%)` ⇒ 是（每个数值分量都是 0）
+    · `var(--h)`（数值未知）⇒ **不是** —— 守卫生效范围取 fail-closed：
+      **证不出它是 0，就不能放过**（宁可多问一句，也不放过一个可能是 700px 的地板）。
+    """
+    v = normalize_min_height(value)
+    if v in ZERO_MIN_HEIGHT:
+        return True
+    nums = _NUM_RE.findall(v)
+    if not nums:
+        return False
+    return all(float(n) == 0.0 for n in nums)
 
 FROZEN_MANIFEST = "Scripts/frozen-design-candidates.json"
 
@@ -347,6 +370,28 @@ JS_LAYOUT_PROPS = {
 JS_STYLE_ASSIGN_RE = re.compile(
     r"\.style\.(?P<prop>[A-Za-z][A-Za-z-]*)\s*\+?=\s*(?P<value>[^;\n]*)")
 
+# ⚠️ R6 只扫 **JS 上下文**，不扫全文。
+#    理由：JS 注入样式只可能发生在 JS 里 —— `<script>` 块、内联 `on*=` 事件属性、
+#    `javascript:` URL。早先扫全文 ⇒ **把文档正文里描述规则的文字也当成违规**
+#    （实测：样稿页写了一句 `setAttribute('style',…)` 就在正文里，
+#      守卫直接报红 ⇒ 守卫连「用自己的语言解释自己」都做不到）。
+#    ⇒ 扫全文会让守卫在被文档化的瞬间失去可用性 ⇒ 必须限定到 JS 区域。
+_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S | re.I)
+_EVENT_ATTR_RE = re.compile(r"\bon[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
+
+
+def js_regions(text: str) -> list[tuple[str, int]]:
+    """抽出文件里的 JS 区域。
+
+    返回 [(代码片段, 该片段在原文件中的起始偏移)] —— 偏移用于把违规行号算准。
+    """
+    out: list[tuple[str, int]] = []
+    for m in _SCRIPT_RE.finditer(text):
+        out.append((m.group(1), m.start(1)))
+    for m in _EVENT_ATTR_RE.finditer(text):
+        out.append((m.group(1), m.start(1)))
+    return out
+
 
 def camel_to_kebab(prop: str) -> str:
     """camelCase / kebab-case 属性名 → 统一的 kebab-case。"""
@@ -425,7 +470,7 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
             if is_entry_container(selector):
                 for prop in ("min-height", "min-block-size"):
                     for value in css_prop(decl_text, prop):
-                        if normalize_min_height(value) in ZERO_MIN_HEIGHT:
+                        if is_zero_length(value):
                             continue
                         stats["min_height_hits"] += 1
                         viol.append(Violation(
@@ -457,7 +502,7 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
         # ② 预留高度：min-height / min-block-size 的非 0 值
         for prop in ("min-height", "min-block-size"):
             for value in css_prop(decl, prop):
-                if normalize_min_height(value) in ZERO_MIN_HEIGHT:
+                if is_zero_length(value):
                     continue
                 viol.append(Violation(
                     "R5", rel, src["line"],
@@ -466,46 +511,48 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
                     f"请给它一个类名（如 class=\"entries-list\"）"))
 
     # ── R6：JS 注入样式 ⇒ 静态守卫看不见它的内容 ⇒ 报红 ──
-    # 静态守卫只能看 <style> / .css / 内联 style=。
-    # 样式若由 JS 在运行时注入，守卫对它**完全失明** ⇒ 明确要求把样式移出 JS。
-    for pat, hint, why in R6_BLIND_PATTERNS:
-        m = re.search(pat, text)
-        if m:
-            viol.append(Violation(
-                "R6", rel, text.count("\n", 0, m.start()) + 1,
-                f"文件用 JS 注入样式（{hint}：{why}）—— 静态守卫看不见这些规则的内容 ⇒ "
-                f"请把样式写在 <style> 块或 .css 文件里"))
+    # ⚠️ 只扫 **JS 区域**（<script> 块 / 内联 on* 事件属性），不扫全文 ——
+    #    扫全文会把「文档正文里描述这些 API 的文字」误判成违规
+    #    （守卫连用自己的语言解释自己都做不到）。
+    for code, offset in js_regions(text):
+        for pat, hint, why in R6_BLIND_PATTERNS:
+            m = re.search(pat, code)
+            if m:
+                viol.append(Violation(
+                    "R6", rel, text.count("\n", 0, offset + m.start()) + 1,
+                    f"文件用 JS 注入样式（{hint}：{why}）—— 静态守卫看不见这些规则的内容 ⇒ "
+                    f"请把样式写在 <style> 块或 .css 文件里"))
 
-    # ── R6（单属性赋值）：`.style.<布局属性> = …` ──
-    # ⚠️ 早先只覆盖 `cssText` / `textContent` ⇒ 驼峰属性赋值
-    #    `.style.gridTemplateColumns = 'repeat(3,1fr)'` 完全绕过（实测，核验第二轮 B12）。
-    # ⇒ 分两种情形处理：
-    #    · 取值是**字面量** ⇒ 守卫读得到 ⇒ 按 R1/R2 的判据判定（合规就不报）
-    #    · 取值**不是字面量**（变量 / 表达式 / 模板串）⇒ 守卫读不到 ⇒ 报红
-    for m in JS_STYLE_ASSIGN_RE.finditer(text):
-        prop = camel_to_kebab(m.group("prop"))
-        if prop not in JS_LAYOUT_PROPS:
-            continue
-        value = m.group("value").strip()
-        line = text.count("\n", 0, m.start()) + 1
-        if is_css_literal(value):
-            if prop == "grid-template-columns":
-                if not grid_columns_violates(value):
-                    continue
-                reason = f"字面量 `{value}` 按 R1 判据就是违规的固定列数 / auto-fill"
-                rule = "R1"
+        # ── R6（单属性赋值）：`.style.<布局属性> = …` ──
+        # ⚠️ 早先只覆盖 `cssText` / `textContent` ⇒ 驼峰属性赋值
+        #    `.style.gridTemplateColumns = 'repeat(3,1fr)'` 完全绕过（实测，核验第二轮 B12）。
+        # ⇒ 分两种情形处理：
+        #    · 取值是**字面量** ⇒ 守卫读得到 ⇒ 按 R1/R2 的判据判定（合规就不报）
+        #    · 取值**不是字面量**（变量 / 表达式 / 模板串）⇒ 守卫读不到 ⇒ 报红
+        for m in JS_STYLE_ASSIGN_RE.finditer(code):
+            prop = camel_to_kebab(m.group("prop"))
+            if prop not in JS_LAYOUT_PROPS:
+                continue
+            value = m.group("value").strip()
+            line = text.count("\n", 0, offset + m.start()) + 1
+            if is_css_literal(value):
+                if prop == "grid-template-columns":
+                    if not grid_columns_violates(value):
+                        continue
+                    reason = f"字面量 `{value}` 按 R1 判据就是违规的固定列数 / auto-fill"
+                    rule = "R1"
+                else:
+                    if is_zero_length(value):
+                        continue
+                    reason = f"字面量 `{value}` 按 R2 判据就是违规的预留高度"
+                    rule = "R2"
             else:
-                if normalize_min_height(value) in ZERO_MIN_HEIGHT:
-                    continue
-                reason = f"字面量 `{value}` 按 R2 判据就是违规的预留高度"
-                rule = "R2"
-        else:
-            reason = f"取值 `{value}` 不是字面量 ⇒ 守卫读不到它写了什么"
-            rule = "R6"
-        viol.append(Violation(
-            "R6", rel, line,
-            f"JS 里给布局属性 `.style.{prop}` 赋值（{reason}，按 {rule} 判据）—— "
-            f"运行时注入的样式守卫判不了角色 ⇒ 请把样式写在 <style> 块或 .css 文件里"))
+                reason = f"取值 `{value}` 不是字面量 ⇒ 守卫读不到它写了什么"
+                rule = "R6"
+            viol.append(Violation(
+                "R6", rel, line,
+                f"JS 里给布局属性 `.style.{prop}` 赋值（{reason}，按 {rule} 判据）—— "
+                f"运行时注入的样式守卫判不了角色 ⇒ 请把样式写在 <style> 块或 .css 文件里"))
 
     # ── R4 / R1b / R3：由文件显式声明「我是主窗口形态文件」 ──
     has_marker = MAIN_WINDOW_MARKER in text

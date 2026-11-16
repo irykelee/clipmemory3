@@ -15,9 +15,12 @@
   · `expect_rules` 给的是规则号集合，断言「**全部命中**」。
     只断言「变红」是不够的 —— 守卫可能因为别的规则变红（红是红了，但归因错了）。
     「至少命中其一」也太弱 ⇒ 一律用「全部命中」。
-  · `expect_error` 给的是**错误文案片段**，断言「错误：」段里**必须含它**。
+  · `expect_error` 给的是**错误文案片段**，断言「**错误：段内**」必须含它。
     只断言「有错误」同样太弱（报的是另一种错误也算过）⇒ 归因必须对。
-  · `expect_red=False` 的用例是**假阳性断言**：任何一条违规都不许出现。
+    ⚠️ 匹配范围是「错误：」那一段，不是整段输出（否则文案出现在别处也会算通过）。
+  · 两条断言**各自独立**判定，且**禁止同时声明** `expect_rules` 与 `expect_error`
+    （早先用 elif 链时，后者会被前者**静默吞掉** ⇒ 假绿陷阱）。
+  · `expect_red=False` 的用例是**假阳性断言**：任何一条违规 / 错误都不许出现。
 """
 import hashlib
 import json
@@ -55,11 +58,35 @@ def hit_rules(out: str) -> set[str]:
     return set(re.findall(r"✗\s+(R\d+b?)\s", out))
 
 
+def error_section(out: str) -> str:
+    """抽出守卫输出里的「错误：」段（不含后面的收尾行）。
+
+    ⚠️ 必须在**这一段内**匹配，不能对整段输出做 `in` ——
+    否则文案恰好出现在别处也会被判成通过。
+    """
+    marker = "错误："
+    i = out.find(marker)
+    if i < 0:
+        return ""
+    tail = out[i:]
+    j = tail.find("主窗口版式守卫：")
+    return tail[:j] if j > 0 else tail
+
+
 def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=None,
          kind="inject"):
     """expect_rules      —— 规则号集合，**必须全部命中**（归因错 = 红了也不算数）
        expect_error     —— 「错误：」段里**必须包含**的文案片段（不给 = 不检查错误通道）
-       kind             —— baseline / inject / fp（只影响计数口径）"""
+       kind             —— baseline / inject / fp（只影响计数口径）
+
+    ⚠️ 断言**各自独立**判定，不是 elif 链。
+       早先用 elif 时，「同时声明 expect_rules 与 expect_error」的用例会**静默吞掉**
+       错误文案断言 ⇒ 套件照样绿 ⇒ 假绿陷阱。现在直接禁止两者同时声明。
+    """
+    if expect_rules and expect_error:
+        raise AssertionError(
+            f"用例 {name!r} 同时声明了 expect_rules 与 expect_error —— 口径二选一，"
+            f"否则其中一条断言会被静默跳过")
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td) / "repo"
         root.mkdir()
@@ -69,26 +96,30 @@ def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=Non
         code, out = run_guard(root)
         red = code != 0
         rules = hit_rules(out)
-        has_error = "错误：" in out
+        err_sec = error_section(out)
 
         ok = (red == expect_red)
         why = ""
         if not ok:
             why = f"期望{'红' if expect_red else '绿'}，实得{'红' if red else '绿'}"
-        elif expect_rules and red:
+        # ① 规则号：必须**全部**命中
+        if ok and expect_rules and red:
             missing = sorted(set(expect_rules) - rules)
             if missing:
                 ok = False
                 why = (f"期望命中规则 {sorted(expect_rules)}（**全部**），"
                        f"实得 {sorted(rules) or '（无）'}，缺 {missing}")
-        elif expect_error is not None:
-            if not has_error:
+        # ② 错误文案：必须出现在「错误：」段里
+        if ok and expect_error is not None:
+            if not err_sec:
                 ok = False
                 why = f"期望走「错误：」通道且含 {expect_error!r}，但输出里没有"
-            elif expect_error not in out:
+            elif expect_error not in err_sec:
                 ok = False
-                why = f"「错误：」通道在，但文案不含 {expect_error!r} ⇒ 归因不对"
-        elif not expect_red and has_error:
+                why = (f"「错误：」段在，但不含 {expect_error!r} ⇒ 归因不对"
+                       f"（段内：{err_sec.strip()[:160]}）")
+        # ③ 假阳性：任何一条违规 / 错误都不许出现
+        if ok and not expect_red and err_sec:
             ok = False
             why = "假阳性用例却报了「错误：」"
 
@@ -298,6 +329,39 @@ case("假阳性 内联 auto-fit 且无类名（合规，不报）", expect_red=F
 case("假阳性 内联 min-height:0 且无类名（合规，不报）", expect_red=False, kind="fp",
      mutate=edit(PREVIEW_REL, STAGE,
      STAGE + '\n<div style="min-height:0"></div>'))
+case("假阳性 min-height: 0.0px（数值 0，不是字符串 0）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: 0.0px; }"))
+case("假阳性 min-height: calc(0px)（每个数值分量都是 0）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: calc(0px); }"))
+case("假阳性 min-height: 00px（前导零，数值仍是 0）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: 00px; }"))
+
+# ── 零值口径的边界：非零 / 不可知 ⇒ 必须报 ──────────────────
+case("R2 min-height: 0.5px（非零数值）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: 0.5px; }"))
+case("R2 min-height: var(--h)（证不出是 0 ⇒ fail-closed 报红）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: var(--h); }"))
+case("R2 min-height: calc(100% - 700px)（有非零分量）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: calc(100% - 700px); }"))
+
+# ── R6 的扫描范围：**只扫 JS 上下文**，不扫正文 ────────────────
+# ⚠️ 早先 R6 扫全文 ⇒ 把「文档正文里描述这些 API 的文字」误判成违规
+#    （守卫连用自己的语言解释自己都做不到）。现在必须钉住这个边界。
+case("假阳性 正文里提到 setAttribute('style', …)（非 JS 上下文）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, "<h2>判据与实测</h2>",
+     "<h2>判据与实测</h2>\n<p>文档里提到 setAttribute('style', …) 与 insertRule() 只是说明文字。</p>"))
+case("假阳性 正文里提到 createElement('style')（非 JS 上下文）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, "<h2>判据与实测</h2>",
+     "<h2>判据与实测</h2>\n<p>文档里提到 createElement('style') 只是说明文字。</p>"))
+case("R6 内联 on* 事件属性里注入样式（JS 上下文，仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage" onclick="document.querySelector(\'.entries-list\').style.minHeight=\'700px\'"></div>'))
 
 # ── 汇总 ────────────────────────────────────────────────────
 print()

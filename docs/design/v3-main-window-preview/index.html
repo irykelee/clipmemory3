@@ -80,7 +80,7 @@
   /* ═══════════════════════════════════════════════════════════
      主窗口（定稿形态）
      注意：承载条目的容器一律【不设 min-height】
-     ���═══════════════════════════════════════════════════════════ */
+     ════════════════════════════════════════════════════════════ */
   .mw {
     display: grid; grid-template-columns: 218px minmax(0, 1fr);
     border: 1px solid var(--ink); border-radius: var(--radius-l);
@@ -283,6 +283,30 @@
       <td><code>G1-8-R3</code></td>
       <td>必须提供<b>手动</b>的列表 / 画廊切换控件</td>
       <td>静态扫描：<code>data-mode</code> / <code>data-display</code> 两态控件同时存在</td>
+      <td class="dim">由守卫强制</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R1b</code></td>
+      <td>主窗口形态文件必须<b>真的用上</b> <code>auto-fit</code> 栅格（不是「文件里没有固定列数」就算过）</td>
+      <td>静态扫描：本文件（已声明 <code>&lt;!-- g1-8:main-window --&gt;</code>）必须命中 <code>auto-fit</code></td>
+      <td class="dim">由守卫强制</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R4</code></td>
+      <td>渲染条目网格的文件必须<b>显式声明</b>自己是主窗口形态文件（<code>&lt;!-- g1-8:main-window --&gt;</code>）</td>
+      <td>静态扫描：渲染了条目网格却无标记 ⇒ 报红（静默放过 = 失明）</td>
+      <td class="dim">由守卫强制（本文件已声明）</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R5</code></td>
+      <td>内联样式里的<b>版式属性</b>若元素<b>没有语义类名</b> ⇒ 守卫判不出它是条目网格还是外壳 ⇒ 报红</td>
+      <td>静态扫描：只有「写出来就违规」的取值才报（<code>auto-fit</code> / <code>min-height:0</code> 不报）</td>
+      <td class="dim">由守卫强制</td>
+    </tr>
+    <tr>
+      <td><code>G1-8-R6</code></td>
+      <td>样式<b>不得</b>由 JS 在运行时注入</td>
+      <td>静态扫描（<b>只扫 JS 上下文</b>：<code>&lt;script&gt;</code> 块 + 内联 <code>on*=</code> 属性）：整段注入（<code>insertRule</code> / <code>createElement('style')</code> / <code>cssText</code> / <code>textContent</code> / <code>setProperty</code> / <code>setAttribute('style',…)</code> / <code>replaceSync</code>）必报；单属性赋值 <code>.style.&lt;布局属性&gt; =</code> 按 R1/R2 判据判定</td>
       <td class="dim">由守卫强制</td>
     </tr>
     <tr>
