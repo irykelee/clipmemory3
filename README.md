@@ -110,8 +110,11 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 - **G0-5 未满足**：Linux Wayland **未在真实桌面验证**。`arboard` 的 Wayland 后端默认不编译、
   且初始化失败会**静默回退 X11** ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。
   在真实 Wayland 桌面实测完成前，不得对外宣称「3.0 支持 Linux Wayland」。
-- **G0-1 未完成**：macOS 现有 10 项冒烟（热键、焦点、菜单栏、更新、权限、IME、辅助功能、
-  锁屏唤醒、多显示器、深色模式）尚未逐项留截图/日志。
+- **G0-1 未满足**（2026-11-16 已逐项执行）：10 项冒烟（热键、焦点、菜单栏、更新、权限、IME、
+  辅助功能、锁屏唤醒、多显示器、深色模式）已逐项取证，证据在
+  [`docs/design/stage0-smoke/2026-11-16/`](docs/design/stage0-smoke/2026-11-16/)；
+  判定 **2 项完整 PASS（IME、深色模式）/ 5 项部分 / 1 项 N/A（2.x 无「回贴」能力）/ 2 项 SKIPPED**
+  ⇒ 因仍有 SKIPPED，G0-1 **未满足**。
   逐项清单、判定标准与证据落盘位置见
   [`stage0-macos-smoke-checklist.md`](docs/design/stage0-macos-smoke-checklist.md)。
 - **G0-2 部分完成**：三平台**文本**捕获与写回往返已由 CI 实测通过（见支持矩阵 §2.1）；

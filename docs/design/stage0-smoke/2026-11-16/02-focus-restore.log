@@ -6,8 +6,9 @@
 【为什么是 N/A 而不是 SKIPPED】
 清单假设 2.x 有「回贴」⇒ 回贴后焦点应回到原 App。实测源码：**2.x 根本没有回贴实现**
 · 全仓检索 `paste`（排除 pasteboard 噪音）：**零处**回贴实现
-· 全仓检索 `CGEvent`：**零处**向别的 App 模拟按键
-  （`keyCode` 仅出现在热键录制器 GeneralSettingsView.swift:110-125 与 KeyCaptureView）
+· 检索 `CGEvent`：**生产代码零处**向别的 App 模拟按键
+  （全仓仅 1 处，在 `Tests/ClipMemoryTests/ImagePreviewPanelTests.swift:335`，是造滚轮事件的 UI 测试；
+   `keyCode` 仅出现在热键录制器 GeneralSettingsView.swift:110-125 与 KeyCaptureView）
 · `ClipboardMonitor.swift:119-121 frontmostAppBundleId()` 的用途是
   **记录「内容来自哪个 App」**（来源标注），**不是**焦点恢复
 · 行的动作叫 `onCopyWithFeedback`（ClipboardItemRow.swift:227）⇒ 选中 = **复制到剪贴板**

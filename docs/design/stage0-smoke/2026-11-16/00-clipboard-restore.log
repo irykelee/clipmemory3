@@ -1,0 +1,48 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+
+被测项：**取证前置与收尾** —— 用户剪贴板的**类型感知备份与还原**（不是清单十项之一，
+          但它是「测完不污染用户现场」的前置条件 ⇒ 单独立证）
+
+环境：macOS 27.2.1 (26B131) / Apple M4 (Mac16,10) / 24GB
+
+【为什么要类型感知】
+只备份纯文本（`pbpaste`）会**静默销毁**用户剪贴板里的其它类型：
+本机实测用户当时的剪贴板是**从浏览器复制的富文本**（同时含 HTML 与纯文本两个 flavor），
+若只存文本再写回，HTML flavor 就没了 ⇒ 备份/还原必须**逐个 UTI** 落盘与写回。
+
+【方法】
+用 NSPasteboard 枚举 `pasteboardItems` 的全部 `types`，逐类型落盘 + 记 manifest.json，
+还原时逐类型 `setData` 写回（工具源码见提交说明；产物在 /tmp，非入库）。
+
+【备份（测试前）—— 实测 6 个类型】
+  public.html                              342 B
+  Apple HTML pasteboard type               342 B
+  public.utf8-plain-text                   262 B
+  NSStringPboardType                       262 B
+  org.chromium.internal.source-rfh-token    24 B
+  org.chromium.source-url                   14 B
+  （另有 manifest.json 记录 type → 文件名 → 字节数）
+
+【还原（测试后）—— 实测】
+  restore ok: 恢复 6 个类型
+  复核（NSPasteboard.general.types）：
+    ["public.html", "Apple HTML pasteboard type", "public.utf8-plain-text",
+     "NSStringPboardType", "org.chromium.internal.source-rfh-token", "org.chromium.source-url"]
+  文本 flavor 抽样 = 「感觉你现在被bug牵着鼻子走。还记得本来是要干什么的吗？…」
+  ⇒ 与测试前**类型集合一致**、内容一致。
+
+【一次失败与纠正（已如实记录）】
+· 第一次还原后，独立核验员实测 pasteboard **为 0 个类型** ⇒ 还原没真正生效。
+  原因：那次还原发生在 ClipMemory **退出过程中**（App 退出时仍在写 pasteboard）⇒ 被覆盖。
+· 纠正：先确认 App 完全退出，再还原；还原后**立即用 NSPasteboard 枚举 types 复核**，
+  而不是只看 `pbpaste` 有没有内容。
+· 同类纠正也适用于**剪贴板历史 blob**：第一次还原后读回是 101 条（App 的最后一次 flush
+  盖掉了我的写入）⇒ 第二次（在 App 完全退出后）才逐字节一致，并**连续三次读回 + cfprefsd
+  视角**都确认稳定后才算还原成功。
+  ⇒ **教训：还原动作本身也需要判据，且判据必须是「与备份逐字节相等」而不是「条数对得上」。**
+
+【顺带还原：回收站】
+· 测试期间有 2 条历史被移入回收站（deletedAt = 2026-11-16 10:20:56 / 10:20:59 本地）
+  ⇒ 同法用 App 自己 10:16:28 的自动备份还原 `ClipboardTrashedItems`
+  ⇒ 复核：live blob 与备份 `trash.json` **逐字节相等**，99 条
+  （sha256 `0bae381eeeb0f210fcb9b54d95e06256cc112ffbd56f0744f403f801019f429a`）
