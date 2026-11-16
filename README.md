@@ -102,6 +102,11 @@ cargo run --bin stage0-probe -- --write-back
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
+
+# 性能语料契约校验（确定性重建 + 与入库 hash 逐文件比对；CI job `corpus-verify`）
+python3 Scripts/stage0-corpus.py verify \
+  --manifest fixtures/perf-10k/manifest.json \
+  --files fixtures/perf-10k/files.sha256
 ```
 
 **工具链**：`rust-toolchain.toml` 钉死 1.100.0；MSRV = 1.85（edition 2024 的最低要求）。
@@ -111,21 +116,38 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 ## 当前缺口（不要误以为已经做完）
 
 - **G0-5 未满足**：Linux Wayland **未在真实桌面验证**。`arboard` 的 Wayland 后端默认不编译、
-  且初始化失败会**静默回退 X11** ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。
+  且初始化失败会**静默回退 X11**（feature 未启用时它**连尝试都不尝试**）
+  ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。
+  ⚠️ **探针的 `display_server` 字段是「环境变量推断」，不是 arboard 的实际后端**
+  （`arboard` 后端枚举是 `pub(crate)`，无公开查询 API）⇒ **探针报 `"wayland"` 本身不算证据**；
+  实测须在**关闭 XWayland** 的会话上进行（回退不可达 ⇒ 成功即证明），否则只能记「无法证明用了 Wayland」。
   在真实 Wayland 桌面实测完成前，不得对外宣称「3.0 支持 Linux Wayland」。
 - **G0-1 未满足**（2026-11-16 已逐项执行）：10 项冒烟（热键、焦点、菜单栏、更新、权限、IME、
   辅助功能、锁屏唤醒、多显示器、深色模式）已逐项取证，证据在
   [`docs/design/stage0-smoke/2026-11-16/`](docs/design/stage0-smoke/2026-11-16/)；
-  判定 **2 项完整 PASS（IME、深色模式）/ 5 项部分 / 1 项 N/A（2.x 无「回贴」能力）/ 2 项 SKIPPED**
-  ⇒ 因仍有 SKIPPED，G0-1 **未满足**。
+  判定 **2 项完整 PASS（IME、深色模式）/ 5 项部分 / 1 项 N/A（2.x 无「回贴」能力）/ 2 项 SKIPPED**。
+  **过门口径（2026-11-16 用户拍板）**：「PASS **或** 已登记迁移约束」⇒ 可结案，**SKIPPED 不再一票否决**
+  ⇒ 第 **9** 项（多显示器；本机单屏 ⇒ **硬件不具备**，不是「没测」）**已登记为迁移约束**
+  （风险 🟡 低；**兜底 = 阶段 3 的 G3-2 重验**，且 3.0 窗口定位要重写、2.x 无运行时基线可依赖），
+  第 **8** 项（锁屏唤醒）**待补做** ⇒ **口径已定 ≠ 已过门**，状态仍为「未满足」。
   逐项清单、判定标准与证据落盘位置见
   [`stage0-macos-smoke-checklist.md`](docs/design/stage0-macos-smoke-checklist.md)。
 - **G0-2 部分完成**：三平台**文本**捕获与写回往返已由 CI 实测通过（见支持矩阵 §2.1）；
-  但 CI runner 剪贴板为空 ⇒ **图片路径未真正跑到**，且「原始表示差异清单」尚未产出。
+  ⚠️ **图片路径缺的是代码、不是硬件** —— macOS 图片捕获本地已实测可用（只读探针实测
+  `content_kind: "image"`，**采集当次的快照**，取决于当时剪贴板里正好有图），
+  但 `enum Payload` 只有 `Text` ⇒ **没有图片写回分支**；
+  且「原始表示差异清单」当前**探针结构上产不出**（`ContentKind` 只有 Text/Image/Empty，
+  而 `arboard` 已提供 `html()`/`file_list()` ⇒ 能测只是没做）。详见支持矩阵 §2.3 ①②③。
 - **G0-3 / G0-4 未完成**：三平台热键 / 焦点恢复 / 回贴，以及 Keychain / DPAPI / Secret Service
   的锁定、解锁、不可用、权限撤销四条路径，均未验证。
-- **G0-6 部分完成**：已有硬件/OS/构建配置/原始输出（见支持矩阵 §1.1），
-  但 10K 语料搜索与启动/内存/CPU 基线尚未采集。
+- **G0-6 部分完成**：硬件/OS/构建配置/原始输出已具备（见支持矩阵 §1.1）；
+  **10K 性能语料已落** —— 固定种子确定性生成、`corpus_sha256` **机器可校验**
+  （`Scripts/stage0-corpus.py verify`，五项变异验证全报红，含**内容口径交叉校验**），
+  契约在 [`fixtures/perf-10k/`](fixtures/perf-10k/)；
+  **一次性能基线已采**（见 [`docs/design/stage0-perf/2026-11-16/`](docs/design/stage0-perf/2026-11-16/)）。
+  ⚠️ **仍缺应用级基线**：**常驻内存**、**空闲 CPU**、冷启动到可查询、10K 插入、单条保存 P95、
+  搜索 P95、列表滚动帧时间、安装包体积 —— **core 尚无 storage/search 链路 ⇒ 当前无可测对象**（阶段 1 补）。
+  ⚠️ 已采到的 RSS / 空闲 CPU 是**采集器**的，不是 3.0 应用的 ⇒ **不得**拿来填总纲 §11 那两栏。
 - **视觉方向与令牌均已定稿**（2026-11-16 落盘）：用户选定**混合方向** ——
   **Local Slot 的视觉语言 + Continuum 的信息架构**；主窗口形态另由 **G1-8** 定稿为
   「双形态 + 手动切换 + 零预留」（见 [`v3-main-window-form.md`](docs/design/v3-main-window-form.md)）。

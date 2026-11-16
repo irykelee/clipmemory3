@@ -50,12 +50,12 @@
 
 | 门 | 状态 |
 |---|---|
-| G0-1 | ⚠️ **未满足** —— 2 PASS / 5 部分 / 1 N/A（2 焦点恢复）/ 2 SKIPPED（8 锁屏、9 多显示器） |
-| G0-2 | ◐ 部分完成（文本路径三平台已实测；图片路径未真正跑到） |
+| G0-1 | ⚠️ **未满足** —— 2 PASS / 5 部分 / 1 N/A（2 焦点恢复）/ 2 SKIPPED（8 锁屏、9 多显示器）。**过门口径（2026-11-16 用户拍板）**：「PASS **或** 已登记迁移约束」⇒ 可结案，**SKIPPED 不再一票否决** ⇒ 第 **9** 项（多显示器，本机单屏 ⇒ 硬件不具备）**已登记为迁移约束**（🟡 低；兜底 = 阶段 3 的 **G3-2** 重验），第 **8** 项**待补做** ⇒ **口径已定 ≠ 已过门**，状态仍是「未满足」 |
+| G0-2 | ◐ 部分完成（文本路径三平台已实测；⚠️ **图片路径缺的是代码不是硬件** —— `enum Payload` 只有 `Text` ⇒ 无图片写回分支；「原始表示差异清单」当前探针结构上产不出 —— `ContentKind` 只有 Text/Image/Empty） |
 | G0-3 | ⛔ 未完成 |
 | G0-4 | ⛔ 未完成 |
-| G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测） |
-| G0-6 | ◐ 部分完成（10K 语料与启动/内存/CPU 基线未采集） |
+| G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测；⚠️ 探针的 `display_server` 是**环境变量推断** ≠ arboard 实际后端 ⇒ 报 "wayland" 不算证据） |
+| G0-6 | ◐ 部分完成（**10K 语料契约已落**（固定种子确定性生成、`corpus_sha256` 机器可校验）+ **一次性能基线已采**；仍缺**应用级**基线 —— 冷启动/10K 插入/保存 P95/搜索 P95/滚动帧时间/安装包体积，**core 尚无 storage/search 链路** ⇒ 无可测对象） |
 | G1-6 | ◐ 部分完成（深浅色重拍未做） |
 | **G1-7** | 🟢 **已定稿**（2026-11-16，令牌值已落盘） |
 | **G1-8** | 🟢 **已定稿**（主窗口形态：双形态 + 手动切换 + 零预留） |
@@ -88,10 +88,23 @@ python3 Scripts/lint-main-window-layout.py                 # 版式守卫（G1-8
 python3 Scripts/lint-main-window-layout-mutation-suite.py   # 129 项变异验证（断言命中预期规则号）
 python3 Scripts/measure-token-contrast.py                  # 令牌 WCAG 2.2 实测 + 文档 ↔ tokens.css 同步
 actionlint .github/workflows/design-guard.yml .github/workflows/stage0.yml
+
+# 性能语料契约（G0-6）：确定性重建 + 与入库 hash 逐文件比对
+python3 Scripts/stage0-corpus.py verify \
+  --manifest fixtures/perf-10k/manifest.json \
+  --files fixtures/perf-10k/files.sha256
+# 重新采集性能基线（会改写剪贴板？不会 —— 只跑探针的只读模式）
+python3 Scripts/stage0-bench.py measure --out docs/design/stage0-perf/<日期>/<平台>-<profile>.json
 ```
 
-CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `wayland-feature-check` / `probe` 三平台）
+CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `wayland-feature-check` / `probe` 三平台）
 ＋ `.github/workflows/design-guard.yml`（job `main-window-layout` 版式守卫 ＋ job `token-contrast` 令牌守卫）。
+
+> ⚠️ **性能语料是契约，不是临时产物**：入库的只有 `fixtures/perf-10k/manifest.json`
+> ＋ `files.sha256`；语料本体由固定种子重建（自带 SplitMix64 + 自写 stored-deflate PNG
+> ⇒ **跨平台、跨 zlib 实现字节确定**）。
+> ⇒ **改了生成器就必须重新 `generate` 并把 manifest + files.sha256 一起更新**
+> —— 只改一份 ⇒ `corpus-verify` 立即报红（这是故意的）。
 
 > ⚠️ **版式守卫已冻结**（`docs/design/v3-main-window-form.md` §6）：不再做对抗加固、不扩充变异套件。
 > 发现新的绕过口 ⇒ **只记录**到该文件 §3.1c，**不改代码**；
@@ -147,8 +160,23 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `wayland-feature-check` 
 3. **`arboard` 的 Wayland 后端默认不编译，且初始化失败时静默回退 X11**
    ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。CI 的 `wayland-feature-check` job 专门防这个假绿
    （断言依赖树里真的出现 wl-clipboard-rs）。
+   ⚠️ **回退有两种情形**：① `wayland-data-control` feature **启用**时，Wayland 初始化失败
+   ⇒ arboard 记一条 `log::warn!` 后**静默回退 X11**；② 该 feature **未启用**时
+   （arboard 的默认 feature 是 `image-data`，**不含**它）⇒ arboard **连尝试 Wayland 都不尝试、
+   直接走 X11，连 warn 都没有**。⇒ 两种情形下探针都可能报 `"wayland"` 而实际用的是 X11。
 4. **测 macOS 系统语义色**要避开 `NSApp`（无 GUI 上下文时为 nil ⇒ Swift trap），
    且 `NSColor(named:)` 对系统色返回 nil ⇒ 用**静态属性** + `NSAppearance.performAsCurrentDrawingAppearance`。
+5. **探针报的 `display_server` 是「环境变量推断」，不是 arboard 的实际后端** ——
+   `detect_display_server()` 只看 `WAYLAND_DISPLAY` 在不在；而 arboard 在 Wayland 初始化失败时
+   **静默回退 X11**（**该 `log::warn!` 只在 `wayland-data-control` feature 启用时才有；
+   未启用时 arboard 连尝试都不尝试 ⇒ 连 warn 都没有** —— 见第 3 条），
+   且它的后端枚举是 `pub(crate)`、**无公开查询 API**
+   ⇒ **从外面观测不到实际用了哪个后端**。⇒ 探针报 `"wayland"` **不构成**「已用 Wayland」的证据。
+   **真实 Wayland 桌面实测的判据必须能证伪**：在**关闭 XWayland** 的会话上跑 ⇒ `DISPLAY` 不存在
+   ⇒ X11 回退**物理上不可能成功** ⇒ 探针成功即证明走了 Wayland；
+   开着 XWayland（回退路径必然可达）⇒ 如实记「**无法证明用了 Wayland**」，列为**未验证**。
+   ⇒ 这是**观测手段的洞**，**不是**「Wayland 不可用」—— 两者不可混。
+   详见 `docs/design/stage0-support-matrix.md` §2.3 ②。
 
 ## 9. 相关文件
 
@@ -163,7 +191,12 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `wayland-feature-check` 
 | `docs/design/stage0-support-matrix.md` | 三平台支持矩阵、未验证项与风险 |
 | `docs/design/stage0-pre-stage1-cleanup.md` | 阶段 0 收尾清单（含状态对齐与断链检查口径） |
 | `docs/design/stage0-smoke/2026-11-16/` | G0-1 原始证据（10 log + 1 txt + 6 PNG） |
+| `docs/design/stage0-perf/2026-11-16/` | G0-6 性能基线原始报告（硬件/OS/profile/工具链/语料 hash/原始输出） |
 | `docs/design/ui-lock-contract.md` | 应用锁语义契约（锁定态可见性，与令牌正交） |
 | `Scripts/frozen-design-candidates.json` | 冻结候选清单（sha256 锚定） |
 | `Scripts/measure-token-contrast.py` | 令牌守卫（WCAG 实测 + 文档同步） |
 | `Scripts/lint-main-window-layout.py` | 版式守卫（**已冻结**） |
+| `Scripts/stage0-corpus.py` | 性能语料生成器 / 校验器（`verify` = 机器可校验的 hash 契约） |
+| `Scripts/stage0-bench.py` | 性能基线采集器（采集口径 + 原始输出 + `not_measured`） |
+| `Scripts/stage0/lockscreen-helper.sh` | G0-1 第 8 项人工测试 helper（判据 A，退出码可机读） |
+| `fixtures/perf-10k/` | 10K 性能语料的**契约**（`manifest.json` + `files.sha256`；语料本体不入库） |

@@ -20,6 +20,11 @@ target/
 # 阶段 0 探针在 CI 产出的本地 JSON（矩阵结果以 CI artifact 为准，不入库）
 stage0-probe.json
 
+# 性能语料的**生成产物**（可确定性重建，不入库）
+# ⇒ 入库的只有 fixtures/perf-10k/manifest.json 与 files.sha256（契约），
+#    语料本体由 Scripts/stage0-corpus.py 按固定种子重建。
+fixtures/perf-10k/out/
+
 # Python 字节码（守卫脚本 Scripts/lint-main-window-layout.py 的导入缓存）
 __pycache__/
 *.pyc

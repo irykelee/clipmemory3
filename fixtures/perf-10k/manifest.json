@@ -1,0 +1,18 @@
+{
+  "corpus_sha256": "9a584c4b563b91c33c67a2a43c5e43cd9a384fd36f70af5e6e6e4b745924a313",
+  "duplicate_entries": 200,
+  "entries": 10000,
+  "files_count": 1001,
+  "generator": "Scripts/stage0-corpus.py",
+  "generator_version": 1,
+  "image_bytes_total": 30975380,
+  "image_count": 1000,
+  "kind_distribution": {
+    "image": 1000,
+    "text": 9000
+  },
+  "long_tail_text_entries": 20,
+  "schema": "clipmemory3.perf-corpus/1",
+  "seed": "clipmemory3-perf-10k-v1",
+  "text_bytes_total": 1996599
+}

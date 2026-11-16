@@ -66,6 +66,33 @@ jobs:
       - name: 在 MSRV 上测试
         run: cargo +1.85 test --workspace --locked
 
+  corpus-verify:
+    # ⚠️ 性能语料是**契约**，不是临时产物：
+    #   G0-6 要求「后续候选可复现」，§11 的性能预算要求「同一基准语料」，
+    #   §14 要求每份报告含「测试语料 hash、条目数、图片总量」。
+    # ⇒ 入库的只有 `manifest.json` + `files.sha256`（契约），
+    #   语料本体由固定种子重建 ⇒ **必须有人定期确认「重建出来的还是同一份」**。
+    # ⇒ 本 job 重新生成一遍并逐文件比对 hash；不一致即报红。
+    # ⚠️ 这一步的判据是**逐文件 hash 比对 ＋ 内容口径交叉校验**，不是「跑完没报错」——
+    #   校验器自身已被做过多项变异验证（改内容 hash / 改统计项 / 改聚合 hash /
+    #   删文件条目 / **谎报内容统计项** ⇒ **五项全部报红**）。
+    name: 性能语料契约校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ⚠️ 钉死 Python 小版本（总纲 §4.2 规则 7「锁定版本，不以『最新』替代适配性验证」）。
+      #   注：生成器**实测跨版本稳定**（3.12 / 3.13 / 3.14 生成的 corpus_sha256 完全一致
+      #   —— 它不用 `random`、不用 `zlib.compress`，只用 `crc32`/`adler32` 这两个标准算法），
+      #   但「碰巧跨版本也能跑」不等于「可以不管版本」⇒ 这里照样钉。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 重建语料并与入库契约逐文件比对
+        run: |
+          python3 Scripts/stage0-corpus.py verify \
+            --manifest fixtures/perf-10k/manifest.json \
+            --files fixtures/perf-10k/files.sha256
+
   wayland-feature-check:
     name: Wayland feature 可编译性
     runs-on: ubuntu-latest

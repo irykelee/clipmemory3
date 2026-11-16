@@ -87,6 +87,18 @@ pub trait ClipboardPort {
 #[derive(Debug, Clone)]
 pub struct ProbeReport {
     pub platform: &'static str,
+    /// 显示服务器 / 窗口系统。
+    ///
+    /// ⚠️ **Linux 侧是「环境变量推断」，不是剪贴板后端的实际选择**
+    /// （见 `platform/common/src/lib.rs` 的 `detect_display_server`）⇒
+    /// **不可**作为「arboard 真的用了 Wayland」的证据（支持矩阵 §2.3 ②）。
+    /// ⚠️ 且该推断与实际后端背离有**两种**情形：
+    /// ① `wayland-data-control` feature **启用**时：Wayland 初始化失败 ⇒ arboard
+    ///    记一条 `log::warn!` 后**静默回退 X11**；
+    /// ② 该 feature **未启用**时（arboard 的默认 feature 是 `image-data`，
+    ///    **不含** `wayland-data-control`）⇒ arboard **连尝试 Wayland 都不尝试、
+    ///    直接走 X11，连 warn 都没有**。
+    /// ⇒ 两种情形下本字段都可能报 `"wayland"` 而实际用的是 X11。
     pub display_server: String,
     pub clipboard_readable: bool,
     pub kind: ContentKind,

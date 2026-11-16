@@ -268,6 +268,27 @@ pub fn run_probe(
 }
 
 /// Linux 需要运行时区分 X11 / Wayland —— 二者能力差异巨大，不得互相替代（G0-5）。
+///
+/// ⚠️⚠️ **本函数返回的是「环境变量推断」，不是 arboard 的实际后端。**
+///
+/// 实测依据（arboard 3.7.0 `src/platform/linux/mod.rs`）：`WAYLAND_DISPLAY` 存在
+/// 但 Wayland data-control 初始化失败时，arboard 会 **静默回退到 X11**
+/// （只记一条 `log::warn!`）⇒ 本函数此时会报 `"wayland"`，
+/// 而 arboard 实际用的是 X11 ⇒ **报告值与实际走的分支背离**。
+/// ⚠️ 且那条 `log::warn!` **只在 `wayland-data-control` feature 启用时才有** ——
+/// 该 feature **不是 arboard 的默认 feature**（默认是 `image-data`），
+/// 未启用时 arboard **连尝试 Wayland 都不尝试、直接走 X11，连 warn 都没有**
+/// ⇒ **两种情况下探针的报告值都可能与实际后端背离**。
+/// 且 arboard 的后端枚举是 `pub(crate)`，`lib.rs` **没有公开的后端查询 API**
+/// ⇒ 从外面**观测不到**实际用了哪个后端。
+///
+/// ⇒ **本字段不可作为「Wayland 已用」的证据**（见支持矩阵 §2.3 ②）。
+/// 真实 Wayland 桌面实测时的判据必须是**能证伪**的：
+/// 在**关闭 XWayland** 的会话上跑 ⇒ `DISPLAY` 不存在
+/// ⇒ X11 回退**物理上不可能成功** ⇒ 探针成功即证明走了 Wayland；
+/// 若 XWayland 开着（回退路径必然可达）⇒ 只能如实记「无法证明用了 Wayland」。
+///
+/// ⚠️ 本注释**只标注观测口径，不改逻辑** —— 改判据属探针行为变更，需另行评审。
 fn detect_display_server(platform: &str, declared: &str) -> String {
     if platform != "linux" {
         return declared.to_string();

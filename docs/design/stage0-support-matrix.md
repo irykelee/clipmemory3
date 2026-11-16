@@ -17,6 +17,8 @@
 | 剪贴板层 | `arboard` 3.7.0（Linux 侧默认仅 X11） | `Cargo.lock` |
 | 探针输出 | 仅元数据与长度，**不含剪贴板内容** | `core::ProbeReport::to_json` |
 | 写回验证方式 | **哨兵值往返**：写入已知字符串 → 读回比对 → 恢复原内容（**文本与图片分别备份**，恢复结果由 `restore_ok` 字段暴露） | `platform/common/src/lib.rs` |
+| 性能语料 | 固定种子**确定性生成**；入库的是**契约**（`manifest.json` + `files.sha256`），语料本体可重建、不入库 | `Scripts/stage0-corpus.py` · [`../../fixtures/perf-10k/`](../../fixtures/perf-10k/) |
+| 性能采集口径 | 硬件/OS/构建 profile/工具链/语料 hash/条目数/图片总量/原始命令输出全部落进机器可读 JSON；测不到的指标进 `not_measured` 并写明原因 | `Scripts/stage0-bench.py` |
 
 > **为什么用哨兵值而不是「写回刚捕获的内容」**：后者在剪贴板为空时必然失败
 > （无内容可写回），且无法区分「写回能力不可用」与「恰好没内容」⇒ CI 里剪贴板恒为空，
@@ -52,6 +54,12 @@
 | MSRV 1.85 测试 | ✅ 通过 | `cargo +1.85 test --workspace --locked` → 5 passed / 0 failed | |
 | 依赖链 MSRV | ✅ 全部合规 | 解析包共 **66** 个（含 6 个本仓 crate）⇒ 外部依赖 **60** 个；其中 **44** 个声明了 `rust-version`，**均 ≤ 1.85**；另 **16** 个未声明 ⇒ 由 MSRV job 实跑兜底 | 外部依赖 60 = 66 − 6 |
 | Wayland feature 可编译 | ✅ 解析正确 | Linux target 依赖树中 `wl-clipboard-rs` 计数 **2**（未启用时为 **0**） | ⚠️ 只证明**可编译**，不证明 Wayland 桌面上可用 |
+| 10K 性能语料（确定性生成） | ✅ 可重建 | `corpus_sha256 = 9a584c4b563b91c33c67a2a43c5e43cd9a384fd36f70af5e6e6e4b745924a313`；**10 000** 条（文本 **9 000** / 图片 **1 000**）；文本字节 **1 996 599**、图片字节 **30 975 380**；长文本条目 **20**、重复条目 **200** | 契约在 [`../../fixtures/perf-10k/`](../../fixtures/perf-10k/)；语料本体由固定种子重建，**不入库**。⚠️ 这两个统计项**从语料内容反算**，不是分支计数 |
+| 语料 hash 可机器校验 | ✅ 校验通过 | `python3 Scripts/stage0-corpus.py verify` → **PASS**（1 001 个文件逐个比对 ＋ 内容口径交叉校验） | 已做**五项变异验证**：改内容 hash / 改统计项 / 改 `corpus_sha256` / 删文件条目 / **谎报内容统计项** ⇒ **五项全部报红** |
+| 语料加载耗时 | ✅ 27.62 ms | 读 `entries.jsonl`（10 000 行 JSON 解析）+ 遍历 1 000 个图片文件 | release profile；见 [`stage0-perf/2026-11-16/macos-release.json`](stage0-perf/2026-11-16/macos-release.json) |
+| 采集器常驻内存（RSS） | ✅ 40 271 872 字节 | 采集器进程把 10K 语料读进内存后的 RSS | ⚠️ **这是采集器（Python）的内存，不是 3.0 应用的常驻内存**（应用尚不存在）⇒ **不得**拿它填 §11「常驻内存」那一栏 |
+| 采集器空闲 CPU（10 秒窗） | ✅ 0.0009 % | CPU 时间增量 ÷ 墙钟增量 | ⚠️ **同上一行：这是采集器的空闲 CPU，不是 3.0 应用的**（应用尚不存在，且 §11 要求的是「10 分钟空闲记录」）⇒ **不得**拿它填 §11「空闲 CPU」那一栏。⚠️ 口径上不用 `ps -o %cpu=`（那是「启动至今的平均值」，会被历史负载污染） |
+| 剪贴板层 init / capture（release） | ✅ 1 941 / 7 503 µs | 探针只读模式 | ⚠️ **只是剪贴板层**；「冷启动到可查询」需要 core 的搜索链路 ⇒ 尚未采集 |
 
 ### 1.1 构建配置与工具链（原始事实）
 
@@ -63,6 +71,9 @@
 | release profile | `lto = true`、`codegen-units = 1`、`strip = true`（根 `Cargo.toml`） |
 | 实测构建配置 | `dev`（未优化）；本节探针数据来自 dev 构建 |
 | 依赖锁定 | `Cargo.lock` 入库；CI 全部命令带 `--locked` |
+| 性能语料 | 固定种子 `clipmemory3-perf-10k-v1`；生成器 `Scripts/stage0-corpus.py`（自带 SplitMix64 + 自写 stored-deflate PNG ⇒ **跨平台、跨 zlib 实现字节确定**；已实测跨 Python 3.12 / 3.13 / 3.14 生成结果一致）；契约 hash `9a584c4b…a313` |
+| 性能采集工具 | `Scripts/stage0-bench.py`；Python **3.14.10**（macOS arm64） |
+| 性能基线采集时间 | **2026-11-16**，macOS 27.2.1（Apple M4 / 10 核 / 24 GiB），release profile；原始报告 [`stage0-perf/2026-11-16/macos-release.json`](stage0-perf/2026-11-16/macos-release.json) |
 
 
 **探针原始输出（只读模式）**
@@ -163,7 +174,7 @@
 
 > 明细与逐步证据见 [`stage0-macos-smoke-checklist.md`](stage0-macos-smoke-checklist.md)
 > 与 [`stage0-smoke/2026-11-16/`](stage0-smoke/2026-11-16/)。
-> 判定：**2 项完整 PASS（6 IME、10 深色模式）/ 5 项部分 / 1 项 N/A（2 无回贴）/ 2 项 SKIPPED（8、9）** ⇒ G0-1 仍「未满足」。
+> 判定：**2 项完整 PASS（6 IME、10 深色模式）/ 5 项部分 / 1 项 N/A（2 无回贴）/ 2 项 SKIPPED（8、9）** ⇒ G0-1 仍「未满足」（**第 8 项待补做**；第 9 项已按 §2.3 口径登记为迁移约束，不构成阻塞）。
 
 **⇒ 对阶段 1 选型最关键的一条（本轮实测得出）**
 
@@ -190,6 +201,73 @@
 | 8 锁屏唤醒 | 全部 | 锁屏会打断使用者会话 | ⚠️ **中**：3.0 换密钥层后锁屏/唤醒的密钥与热键重注册必须重测 |
 | 9 多显示器 | 全部 | 本机只有一块屏 | 🟡 **低**：3.0 窗口定位要重写；2.x 也没留下运行时基线 |
 | 10 深色模式 | —— | 已全部实测 | ✅ **低**：跟随系统 + 独立开关 + 分色基线齐备 |
+
+### 2.3 复核发现与证据可复现性缺口（2026-11-16）
+
+> 本节三条发现均由**独立回源复核**（读本仓源码 / 读 `arboard` 3.7.0 源码）得出，**不是照抄结论**。
+
+**① G0-2 的图片路径是「代码缺口」，不是硬件缺口。**
+
+- 证据：本机**只读**跑探针（**未改动剪贴板**）→ `content_kind: "image"`、`image_len: 24620544`
+  ⇒ **macOS 图片捕获本地实测可用**。
+  ⚠️ 这是**采集当次的快照**（2026-11-16 12:49，取决于当时剪贴板里正好有一张图）
+  ⇒ **换个时点重跑可能得到不同的 kind/长度**（剪贴板内容变了就是不同的值）。
+  **可复现的断言是结构性的**：`capture()` 在 `get_image()` 成功时置 `ContentKind::Image`
+  并填 `image_len`（`platform/common/src/lib.rs` 的 `capture()`）⇒ 该分支**存在且可达**；
+  而**不可复现**的是那对具体数字 —— 谁都不能保证自己剪贴板里当时有那张图。
+- 但 `platform/common/src/lib.rs` 的 `enum Payload` **只有 `Text(String)` 一个变体**
+  ⇒ `ClipboardPort::write_back()` **没有图片写回分支**。
+- ⇒ §5 原写的「补图片样本」**低估了工作量**：需要 ① 给 `Payload` 加 `Image` 变体
+  ② 实现图片写回往返 ③ 让探针在**图片**剪贴板上跑写回往返。
+- ⇒ 那套**类型感知的备份/恢复**逻辑（`run_probe` 里按原类型写回）**可直接复用**，不需重写。
+
+**② G0-5 的探针存在「静默回退 X11」的假绿风险 —— 实测前必须先补判据。**
+
+- 探针的 `display_server` 由 `detect_display_server()` 得出，而它**只看 `WAYLAND_DISPLAY`
+  环境变量是否存在**（`platform/common/src/lib.rs`）。
+- 而 `arboard` 3.7.0 `src/platform/linux/mod.rs` 的 `Clipboard::new()`：
+  `WAYLAND_DISPLAY` 存在但 Wayland data-control 初始化失败 ⇒ **静默回退 X11**（只记一条 `log::warn!`）。
+  ⚠️ **这条 warn 只在 `wayland-data-control` feature 启用时才有** ——
+  该 feature **不是 arboard 的默认 feature**（默认是 `image-data`）；
+  未启用时 arboard **连尝试 Wayland 都不尝试、直接走 X11，连 warn 都没有**
+  ⇒ **两种情形下探针的报告值都可能与实际后端背离**。
+- 且 `arboard` 的后端枚举是 `pub(crate)`，`lib.rs` **无任何公开的后端查询 API**
+  ⇒ **探针报 `"display_server": "wayland"` 时，无法证明 arboard 真的用了 Wayland**。
+- CI 的 `wayland-feature-check` job **只断言 feature 被编入依赖树**
+  （它自己的注释就写着「只验证 Wayland 后端能编译」），**不保证运行时被启用**
+  ⇒ 两个 job 叠加也证明不了运行时后端。
+- ⇒ **判据必须能证伪**：在**关闭 XWayland** 的 Wayland 会话上跑 ⇒ `DISPLAY` 不存在
+  ⇒ X11 回退**物理上不可能成功** ⇒ 探针成功即证明走了 Wayland。
+- ⚠️ 若测试环境开着 XWayland（`DISPLAY` 存在 ⇒ 回退路径**必然可达**）
+  ⇒ **不得**声称「已验证该后端」，应如实记「无法证明用了 Wayland」。
+- ⚠️ 本条说的是**观测手段有洞**，**不是**「Wayland 不可用」—— 两者不可混。
+
+**③ 「原始表示差异清单」当前探针产不出来。**
+
+- `core::ContentKind` 只有 `Text / Image / Empty` ⇒ 报告不了 HTML 与文件列表。
+- 而 `arboard` 的 `Clipboard::get()` 提供 `text() / image() / html() / file_list()` 四种
+  ⇒ **清单能测，只是探针没做**。
+- ⇒ 要产出 G0-2 要的清单（富文本 / HTML / 文件列表如何表示），
+  需扩 `ContentKind` 并在探针里枚举四种原生表示。
+
+**④ 证据可复现性缺口：G0-1 的人工测试 helper 全部在 `/tmp`，不入库。**
+
+- 2026-11-16 那一轮 G0-1 的全部人工测试工具都写在 `/tmp/g18-smoke/`
+  （**80 个文件 = 30 个源码/脚本 + 50 个编译产物与输出**），**一个都没入库**
+  ⇒ 下一轮无法复现，也无法复核它们各自到底做了什么。
+- 涉及的源码：`pbtool` / `pbtypes`（剪贴板类型探测）、`axdump` / `axfields` / `axfocus` /
+  `axfront` / `axprobe` / `axrows` / `axrows2` / `axwin` / `axtest` / `axprompt`（AX 树与焦点）、
+  `winlist` / `winshot`（窗口枚举与截图）、`cgall` / `cgwin` / `raise`（窗口与 CGEvent）、
+  `im` / `imlist` / `imsrc` / `imsrc2`（输入法）、`ime_test.sh` / `ime_strict.sh`（IME 组合态端到端）、
+  `syscolor` / `syscolor2` / `syscolor3`（系统语义色）、`cap_test.py` / `restore.swift` /
+  `pxdiff.swift`（截图像素比对与剪贴板还原）、`lockscreen-helper.sh`（第 8 项）。
+- ✅ **本轮已修一处**：`lockscreen-helper.sh` 入库到
+  [`../../Scripts/stage0/lockscreen-helper.sh`](../../Scripts/stage0/lockscreen-helper.sh)
+  （第 8 项要补做 ⇒ 必须可复现）；标记目录从硬编码 `/tmp/g18-smoke`
+  改为 `${TMPDIR:-/tmp}/clipmemory3-g18`（可用 `CLIPMEMORY_G18_DIR` 覆盖）；
+  `check` 模式补了**可机读的退出码**：`0` = 标记仍在 ⇒ 本项**可判定**；
+  `2` = 剪贴板为空 ⇒ **不可判定**；`3` = 被其它内容覆盖 ⇒ **不可判定**；`1` = 用法错误。
+- ⛔ **其余 helper 仍未入库**（存量缺口，待授权补齐；见 §5「下一步」）。
 
 ## 3. 已知简化与限制（**必须随结果一起读**）
 
@@ -220,6 +298,9 @@
      **不验证它在真实 Wayland 桌面上可用** ⇒ 该 job 绿 ≠ G0-5 通过。
    - ⇒ **G0-5 的 Wayland 半边必须在真实 Wayland 桌面（如 GNOME/KDE Wayland 会话）
      另行实测**，且需分别记录桌面环境与窗口系统，不得写「Linux 已支持」的笼统结论。
+   - ⚠️ **探针的 `display_server` 字段是「环境变量推断」，不是 arboard 的实际后端**
+     （详见 §2.3 ②）⇒ **探针报 `"wayland"` 本身不构成 Wayland 已用的证据**；
+     真实桌面实测时必须按 §2.3 ② 的判据（关掉 XWayland 让回退不可达）取证。
 
 3. **CI 无法验证的项**：焦点恢复、模拟按键回贴、生物识别 ACL、桌面集成、
    锁屏唤醒、多显示器、深色模式 ⇒ 需真实桌面实测补齐。
@@ -245,12 +326,19 @@ cargo run --bin stage0-probe -- --write-back
 
 | 门 | 状态 | 待补 | 责任路径 |
 |---|---|---|---|
-| G0-1 | ⚠️ **未满足**（2026-11-16 已执行：2 项完整 PASS / 5 项部分 / 1 项 N/A / 2 项 SKIPPED） | 剩余 2 项 SKIPPED（8 锁屏唤醒、9 多显示器）+ 5 项部分里的未验证子项（1 冲突场景、3 拖拽、4 下载/安装、5 撤销后、7 VoiceOver 朗读） | 证据 `stage0-smoke/2026-11-16/`；未验证项与风险见 §2.2 |
-| G0-2 | ◐ 部分完成 | 三平台**文本**捕获/写回已由 CI 实测（见 §2.1）；仍需：① **图片**路径的真实样本（CI 剪贴板为空 ⇒ 图片分支未真正跑到）② **原始表示差异清单**（富文本 / HTML / 文件列表如何表示） | 补图片样本 + 补差异清单 |
-| G0-3 | ⛔ 未完成 | 三平台热键 / 焦点恢复 / 回贴；copy-only 降级可见性 | 本机 + Windows/Linux 实机 |
+| G0-1 | ⚠️ **未满足**（2026-11-16 已执行：2 项完整 PASS / 5 项部分 / 1 项 N/A / 2 项 SKIPPED） | **过门口径已定死（2026-11-16 用户拍板）**：「PASS **或** 已登记迁移约束」⇒ 可结案，**SKIPPED 不再一票否决**。⇒ 第 **9** 项（多显示器）**登记为迁移约束**（本机单屏 ⇒ 硬件不具备，非「没测」；风险 🟡 低；兜底：阶段 3 的 **G3-2 会重验多显示器**，且 3.0 窗口定位要重写、2.x 无运行时基线可依赖）⇒ 剩余只有第 **8** 项（锁屏唤醒）待补做 | 第 8 项：helper 已入库 [`../../Scripts/stage0/lockscreen-helper.sh`](../../Scripts/stage0/lockscreen-helper.sh)（**判据 A**：先判剪贴板有没有保住标记，才谈 App 丢没丢复制）；证据 `stage0-smoke/2026-11-16/`；未验证项与风险见 §2.2，**过门口径与第 9 项登记见本节 G0-1 行与文末「G0-1 过门口径」块、清单 §2.1**；helper 缺口见 §2.3 ④ |
+| G0-2 | ◐ 部分完成 | 三平台**文本**捕获/写回已由 CI 实测（见 §2.1）；仍需：① **图片路径的真实样本** —— ⚠️ **这是代码缺口，不是硬件缺口**（`enum Payload` 只有 `Text` ⇒ 无图片写回分支；macOS 图片捕获本地已实测可用 ⇒ 详见 §2.3 ①）② **原始表示差异清单**（富文本 / HTML / 文件列表如何表示）—— ⚠️ **当前探针结构上产不出**（`ContentKind` 只有 Text/Image/Empty；`arboard` 已提供 `html()`/`file_list()` ⇒ 能测，只是没做；详见 §2.3 ③） | ① 给 `Payload` 加 `Image` 变体并实现图片写回往返（类型感知的备份/恢复可复用）；② 扩 `ContentKind` 并在探针里枚举四种原生表示 |
+| G0-3 | ⛔ 未完成 | 三平台热键 / 焦点恢复 / 回贴；copy-only 降级可见性 | 本机 + Windows/Linux 实机。⚠️ 「先前焦点恢复 + 回贴」是 **3.0 新增需求**（2.x 全仓无回贴、无 `CGEvent`）⇒ 阶段 1 建议单独立项 |
 | G0-4 | ⛔ 未完成 | 密钥库锁定/解锁/不可用/权限撤销四条路径 | 阶段 1 起，随各平台密钥层实现 |
-| G0-5 | ⛔ **未满足** | **真实 Wayland 桌面**单独矩阵（CI 的 Wayland job 只证明可编译） | 需 Wayland 实机 / VM |
-| G0-6 | ◐ 部分完成 | 启动/内存/CPU/10K 语料性能基线（硬件/OS/构建配置/原始输出已具备，见 §1.1） | 待补 10K 语料与资源基线 |
+| G0-5 | ⛔ **未满足** | **真实 Wayland 桌面**单独矩阵（CI 的 Wayland job 只证明可编译） | 需 Wayland 实机 / VM。⚠️ **实测前先补判据**：探针的 `display_server` 是**环境变量推断**，不是 arboard 实际后端（§2.3 ②）⇒ 须在**关闭 XWayland** 的会话上测（回退不可达 ⇒ 成功即证明）；开着 XWayland 则只能记「无法证明用了 Wayland」 |
+| G0-6 | ◐ 部分完成 | ✅ **已落**：10K 性能语料（固定种子、确定性生成、`corpus_sha256` **机器可校验**，五项变异验证全报红，含**内容口径交叉校验**）+ 一次性能基线（硬件/OS/profile/工具链/语料 hash/原始输出俱全，见 §1.1 与 [`stage0-perf/2026-11-16/`](stage0-perf/2026-11-16/)）；⏳ **仍缺 —— 全部是「应用级」基线**：**常驻内存**、**空闲 CPU**（§11 要求「10 分钟空闲记录」）、冷启动到可查询、10K 插入、单条保存 P95、搜索 P95、列表滚动帧时间、安装包体积（**core 尚无 storage/search 链路 ⇒ 当前无可测对象**；本轮测到的 RSS / 空闲 CPU 是**采集器**的，不是 3.0 应用的 ⇒ **不得**拿来填 §11 那两栏） | core 最小可运行链路落地后重采（属阶段 1，**等用户授权**）。语料侧随时可重采：`python3 Scripts/stage0-bench.py measure` |
+| — | ⚠️ **证据可复现性缺口（跨门）** | G0-1 的人工测试 helper **全部在 `/tmp/g18-smoke/`**（80 个文件）⇒ **一个都没入库**，下一轮无法复现 | 本轮已入库 1 个（`lockscreen-helper.sh`）；**其余 29 个源码脚本待授权补齐**（§2.3 ④） |
 
 > ⚠️ **G0-5 当前状态：未满足。** 在真实 Wayland 桌面验证完成前，
 > 不得在任何文档或对外材料中宣称「3.0 支持 Linux Wayland」。
+> 且实测时必须按 §2.3 ② 的判据取证 —— **探针报 `"display_server": "wayland"` 本身不算证据**。
+
+> ⚠️ **G0-1 过门口径（2026-11-16 用户拍板）**：「PASS **或** 已登记迁移约束」⇒ 可结案，
+> **SKIPPED 不再一票否决**。第 **9** 项（多显示器）已登记为迁移约束，
+> 第 **8** 项（锁屏唤醒）补做完成后 G0-1 即可结案 ⇒ **在此之前状态仍是「未满足」**。
+> （口径已定 ≠ 已过门 —— 这两件事在台账上必须分开记。）
