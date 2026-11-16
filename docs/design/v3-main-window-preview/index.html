@@ -306,7 +306,7 @@
     <tr>
       <td><code>G1-8-R6</code></td>
       <td>样式<b>不得</b>由 JS 在运行时注入</td>
-      <td>静态扫描（<b>只扫 JS 上下文</b>：<code>&lt;script&gt;</code> 块 + 内联 <code>on*=</code> 属性）：整段注入（<code>insertRule</code> / <code>createElement('style')</code> / <code>cssText</code> / <code>textContent</code> / <code>setProperty</code> / <code>setAttribute('style',…)</code> / <code>replaceSync</code>）必报；单属性赋值 <code>.style.&lt;布局属性&gt; =</code> 按 R1/R2 判据判定</td>
+      <td>静态扫描（<b>只扫 JS 上下文</b>：<code>&lt;script&gt;</code> 块 + 内联 <code>on*=</code> 属性 + <code>javascript:</code> URL）：整段注入（<code>insertRule</code> / <code>createElement('style')</code> / <code>cssText</code> / <code>textContent</code> / <code>setProperty</code> / <code>setAttribute('style',…)</code> / <code>replaceSync</code>）必报；单属性赋值 <code>.style.&lt;布局属性&gt; =</code> 按 R1/R2 判据判定</td>
       <td class="dim">由守卫强制</td>
     </tr>
     <tr>

@@ -66,7 +66,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 | **G1-8-R3** | `R3` | 必须存在**手动**的列表 / 画廊切换控件 | 静态扫描（两态控件同时存在） |
 | **G1-8-R4** | `R4` | 任何渲染了条目网格的文件，**必须显式声明**自己是主窗口形态文件（`<!-- g1-8:main-window -->`） | 静态扫描：含条目网格规则却无标记 ⇒ 报红 |
 | **G1-8-R5** | `R5` | 内联样式里的**版式属性**（`grid-template-columns` / `min-height` / `min-block-size`）若元素**没有语义类名** ⇒ 守卫判不出它是条目网格还是外壳 ⇒ 报红 | 静态扫描：**只有「写出来就违规」的取值才报**（`auto-fit` / `min-height:0` 不报）⇒ 不制造假阳性 |
-| **G1-8-R6** | `R6` | 样式**不得**由 JS 在运行时注入 | 静态扫描（**只扫 JS 上下文**：`<script>` 块 + 内联 `on*=` 事件属性）：① 整段注入（`insertRule` / `createElement('style')` / `cssText` / `textContent` / `setProperty` / `setAttribute('style',…)` / `replaceSync` / `adoptedStyleSheets`）⇒ 守卫看不见内容 ⇒ 必报；② 单属性赋值 `.style.<布局属性> =` ⇒ 取值是**字面量**就按 R1/R2 判定（合规不报），**不是字面量**（变量 / 表达式）⇒ 守卫读不到 ⇒ 报红 |
+| **G1-8-R6** | `R6` | 样式**不得**由 JS 在运行时注入 | 静态扫描（**只扫 JS 上下文**：`<script>` 块 + 内联 `on*=` 事件属性 + `javascript:` URL）：① 整段注入（`insertRule` / `createElement('style')` / `cssText` / `textContent` / `setProperty` / `setAttribute('style',…)` / `replaceSync` / `adoptedStyleSheets`）⇒ 守卫看不见内容 ⇒ 必报；② 单属性赋值 `.style.<布局属性> =` ⇒ 取值是**字面量**就按 R1/R2 判定（合规不报），**不是字面量**（变量 / 表达式）⇒ 守卫读不到 ⇒ 报红 |
 
 > **R5 / R6 为什么这样划界**（两条都是「守卫生效范围」的取舍，不是随手写的）：
 > · **R5 判「角色不可知」，不判「值一定违规」**。若把 `width` / `margin` 也算进来，
@@ -74,7 +74,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 > · **R6 管版式属性，不管行为属性**。`.style.display = 'none'`、`.style.width = pct + '%'` 是**行为**不是版式，
 >   无条件封杀会制造噪声；而 `.style.gridTemplateColumns = 'repeat(3,1fr)'` 是**版式**且能绕过 R1 ⇒ 必须封。
 >   判据 = 「属性属于守卫管辖的版式集合（`grid-template-columns` / `min-height` / `min-block-size`）」。
-> · **R6 只扫 JS 上下文（`<script>` 块 + 内联 `on*=` 属性），不扫全文**。
+> · **R6 只扫 JS 上下文（`<script>` 块 + 内联 `on*=` 属性 + `javascript:` URL），不扫全文**。
 >   早先扫全文 ⇒ **把「文档正文里描述这些 API 的文字」也当成违规** —— 实测：样稿页正文里
 >   写一句 `setAttribute('style',…)` 就在正文里，守卫直接报红 ⇒ **守卫连用自己的语言解释自己都做不到**。
 >   ⇒ 扫描范围必须限定到「真正会执行 JS 的地方」。
@@ -219,7 +219,7 @@ cd /Users/iryke/Projects/ClipMemory3
 # 守卫（静态判据 G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6）
 python3 Scripts/lint-main-window-layout.py
 
-# 守卫的变异验证（50 项 = 1 项基线 + 36 项违规注入 + 13 项假阳性断言；CI 同跑这一条）
+# 守卫的变异验证（51 项 = 1 项基线 + 37 项违规注入 + 13 项假阳性断言；CI 同跑这一条）
 python3 Scripts/lint-main-window-layout-mutation-suite.py
 
 # 样稿（运行时读数 W1 / W2 / W3）

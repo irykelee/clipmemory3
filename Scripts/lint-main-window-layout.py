@@ -378,6 +378,10 @@ JS_STYLE_ASSIGN_RE = re.compile(
 #    ⇒ 扫全文会让守卫在被文档化的瞬间失去可用性 ⇒ 必须限定到 JS 区域。
 _SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S | re.I)
 _EVENT_ATTR_RE = re.compile(r"\bon[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
+# `javascript:` URL 里也是会执行的 JS ⇒ 不能漏
+_JS_URL_RE = re.compile(
+    r"(?:href|src|xlink:href)\s*=\s*(\"[^\"]*javascript:[^\"]*\"|'[^']*javascript:[^']*')",
+    re.I)
 
 
 def js_regions(text: str) -> list[tuple[str, int]]:
@@ -389,6 +393,8 @@ def js_regions(text: str) -> list[tuple[str, int]]:
     for m in _SCRIPT_RE.finditer(text):
         out.append((m.group(1), m.start(1)))
     for m in _EVENT_ATTR_RE.finditer(text):
+        out.append((m.group(1), m.start(1)))
+    for m in _JS_URL_RE.finditer(text):
         out.append((m.group(1), m.start(1)))
     return out
 

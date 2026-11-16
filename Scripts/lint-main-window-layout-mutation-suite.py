@@ -362,6 +362,9 @@ case("假阳性 正文里提到 createElement('style')（非 JS 上下文）", e
 case("R6 内联 on* 事件属性里注入样式（JS 上下文，仍须报）", expect_rules={"R6"},
      mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
      '<div id="stage" onclick="document.querySelector(\'.entries-list\').style.minHeight=\'700px\'"></div>'))
+case("R6 javascript: URL 里注入样式（JS 上下文，仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<a href="javascript:document.querySelector(\'.entries-list\').style.minHeight=\'700px\'">x</a>'))
 
 # ── 汇总 ────────────────────────────────────────────────────
 print()
