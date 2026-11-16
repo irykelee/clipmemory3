@@ -32,11 +32,30 @@ jobs:
           python-version: "3.12"
       - name: 运行守卫
         run: python3 Scripts/lint-main-window-layout.py
-      # ⚠️ 守卫自己也要有人盯着：变异验证把 52 个违规注入临时副本，
+      # ⚠️ 守卫自己也要有人盯着：变异验证把 94 个违规注入临时副本，
       # 断言守卫**每一项都变红且命中预期的规则号**（只断言「变红」是不够的 ——
-      # 因为别的规则变红也会被算成通过 ⇒ 假绿），并断言 22 个假阳性用例保持绿
-      # + 1 项对套件自身辅助函数的单元自检。
+      # 因为别的规则变红也会被算成通过 ⇒ 假绿），并断言 30 个假阳性用例保持绿
+      # + 4 项对套件自身辅助函数的单元自检（合计 129 项）。
       # ⇒ 守卫逻辑被改坏（或改得「太宽」不再报错）时，本 job 会立刻变红。
       # 只在临时目录里改副本，不碰仓库文件。
       - name: 守卫的变异验证（守卫自己有牙齿吗）
         run: python3 Scripts/lint-main-window-layout-mutation-suite.py
+
+  # ⚠️ 独立 job，不动上面那个**已冻结**的版式守卫 job（冻结条款见
+  #    docs/design/v3-main-window-form.md §6 —— 冻结的是「版式守卫」，
+  #    不是本 workflow 文件；本 job 是 G1-7 新增的令牌守卫，与版式无关）。
+  token-contrast:
+    name: 令牌可访问性守卫
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # 从 design/tokens.css 解析取值（不手写副本）⇒ 改令牌即触发重算。
+      # 三道关：
+      #   ① WCAG 2.2 对比度实测（46 个配对）—— 新增不达标即红；
+      #   ② 已登记遗留项的白名单 —— 令牌被改好 ⇒ 白名单失效 ⇒ 也红；
+      #   ③ design-tokens.md §2 的值列 ↔ tokens.css 同步 —— 手写副本腐烂即红。
+      - name: 令牌对比度实测 + 文档同步
+        run: python3 Scripts/measure-token-contrast.py

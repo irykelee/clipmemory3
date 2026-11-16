@@ -13,6 +13,8 @@
 | **阶段 0 支持矩阵**（G0-5 / G0-6 的唯一事实源；实测与计划严格分列） | [`docs/design/stage0-support-matrix.md`](docs/design/stage0-support-matrix.md) |
 | 视觉方向并排样稿（G1-7 的输入） | [`docs/design/v3-compare/index.html`](docs/design/v3-compare/index.html) |
 | **共享 design-tokens**（统一语义角色 + 三套原型变量映射 + 键盘契约收敛点） | [`design/design-tokens.md`](design/design-tokens.md) |
+| **令牌值单一来源**（light + dark 全套角色，G1-7 已落盘） | [`design/tokens.css`](design/tokens.css) |
+| **键盘 / 交互契约**（两个 UI 候选共用，G1-7 已定稿） | [`design/interaction.md`](design/interaction.md) |
 | **主窗口形态定稿**（G1-8 / ID-V3-0011：双形态 + 手动切换 + 零预留，含实测与遗留项） | [`docs/design/v3-main-window-form.md`](docs/design/v3-main-window-form.md) |
 | 主窗口形态样稿（自带运行时量测读数） | [`docs/design/v3-main-window-preview/index.html`](docs/design/v3-main-window-preview/index.html) |
 | 主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 **七条**静态判据，CI job `design-guard`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
@@ -61,7 +63,7 @@
 
 ```text
 core/                        Rust 平台无关核心（类型 + ClipboardPort trait；无任何 OS 依赖）
-design/                      共享设计令牌与 UI 验收基线（design-tokens.md 骨架已立，值待 G1-7 定稿）
+design/                      共享设计令牌与 UI 验收基线（G1-7 已落盘：tokens.css 单一来源 + interaction.md 键盘契约）
   tests/architecture.rs        机器守卫：core 无依赖 / platform 不重定义 core 类型
 platform/
   common/                      arboard 剪贴板层（三平台共享）
@@ -123,15 +125,23 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   的锁定、解锁、不可用、权限撤销四条路径，均未验证。
 - **G0-6 部分完成**：已有硬件/OS/构建配置/原始输出（见支持矩阵 §1.1），
   但 10K 语料搜索与启动/内存/CPU 基线尚未采集。
-- **视觉方向已拍板，但令牌未落盘**（2026-11-15）：用户选定**混合方向** ——
+- **视觉方向与令牌均已定稿**（2026-11-16 落盘）：用户选定**混合方向** ——
   **Local Slot 的视觉语言 + Continuum 的信息架构**；主窗口形态另由 **G1-8** 定稿为
   「双形态 + 手动切换 + 零预留」（见 [`v3-main-window-form.md`](docs/design/v3-main-window-form.md)）。
-  ⚠️ 但 `design/design-tokens.md` §2 的**令牌值列仍为空** ⇒ 总纲 §7 G1-7 的
-  「未定稿不得进入阶段 3 的生产垂直切片」**硬约束仍在生效**。
+  令牌值已落到单一来源 [`design/tokens.css`](design/tokens.css)（light + dark 全套角色），
+  键盘契约见 [`design/interaction.md`](design/interaction.md)，
+  定稿结论 / 淘汰理由 / 被弃用部分不再维护声明 / 遗留项见
+  [`design/design-tokens.md`](design/design-tokens.md) §7
+  ⇒ 总纲 §7 G1-7 的「未定稿不得进入阶段 3 的生产垂直切片」这一条款的**前置条件已满足**
+  （G1-7 行已改 🟢；**条款本身仍在总纲里**，未被删除）。
+  ⚠️ 遗留 7 项（LEG-1…LEG-7）已登记：LEG-2（success / warning 在浅色纸面上仅 2.04–2.22:1）
+  要求阶段 1 用「色块 + 文字/图标」承载状态，**不得裸用色点**。
+  令牌可访问性实测守卫 `Scripts/measure-token-contrast.py`（CI job `token-contrast`）。
 - **主窗口形态已定稿，但仍有已知遗留**（G1-8 §4）：侧栏 chrome 地板约 588px，
   稀疏态内容区仍会看到纵向空白（属「窗口空白」，可折叠/拖窄消，不是版式预留）；
   侧栏紧凑化 / 检查器默认折叠需单独立项。
-  键盘契约里的「形态切换」快捷键仍未拍板。
+  键盘契约里的「形态切换」快捷键已定稿为 `⌘1` / `⌘2`
+  （见 [`design/interaction.md`](design/interaction.md) §2.4）。
 - **原型截图已过期**：并排样稿引用的预览图取自**应用锁语义修正之前** ⇒
   锁定态一律需在 G1-6 重拍。
 

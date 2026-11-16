@@ -1,0 +1,114 @@
+/* ============================================================================
+ * ClipMemory 3.0 · 共享设计令牌（design tokens）
+ * ----------------------------------------------------------------------------
+ * G1-7 定稿 · 2026-11-16
+ * 单一来源：本文件是 3.0 唯一的令牌来源。两个 UI 候选（Tauri 2 / Slint）与
+ * 主窗口样稿都必须引用它，不得各自内联变量。
+ *
+ * 上游依据（结论与淘汰理由见 ../design/design-tokens.md §7）：
+ *   · 视觉语言单一来源 = A · Local Slot（纸面 / 墨线 / 信号橙 / 等宽小标签）
+ *     —— 取值实测自 docs/design/clipmemory-v3-slot.html 的
+ *        #slot-lab / #slot-lab[data-theme="dark"] 两组定义，逐字搬运。
+ *   · 信息架构单一来源 = B · Continuum（侧栏 + 主区 + 检查器 + 列表/画廊）
+ *     —— 只贡献**区域划分**，**不贡献任何颜色**（B 的蓝/玻璃/品牌色全部弃用）。
+ *   · 中性度量（间距 / 圆角 / 字体）沿用第一代（与风格无关）。
+ *   · 状态色（success / warning / danger）**A、B 两套方向都没定义**
+ *     ⇒ 按总纲 §8.2「一套令牌，三种平台行为」由**平台原生语义色**承担；
+ *        此处落的是 macOS 原生语义色的 sRGB 等价值（实测，见 design-tokens.md §2.4），
+ *        平台实现层**必须优先用原生语义色**（macOS: NSColor.systemGreen /
+ *        systemOrange / systemRed —— 它们自带深浅色与增强对比度适配）。
+ *   · 材质层（玻璃 / 投影 / 玻璃描边）**整层删除**（A 方向文档 §5.3 明写
+ *     「无装饰性玻璃、无大面积悬浮阴影」；总纲 §8.2「不把玻璃效果当跨平台设计系统」）。
+ *
+ * 深色：平台层负责把系统外观写成 :root[data-theme="dark"]（本文件不读
+ * prefers-color-scheme —— 那会让「显式浅色」与「跟随系统」两套值互相覆盖）。
+ *
+ * 可访问性：全部前景/背景配对的 WCAG 2.2 对比度由
+ * ../Scripts/measure-token-contrast.py 实测（该脚本从**本文件**解析取值）。
+ * 未达标的配对已登记为遗留项（design-tokens.md §7.4），改动本文件会让脚本报红。
+ * ========================================================================= */
+
+/* —— 表面与层（surface）—— */
+:root {
+  --surface-base: #dde2dd;         /* A desk    —— 画布外框（设计台），不放内容 */
+  --surface-raised: #f4f6f2;       /* A paper   —— 面板 / 卡片 / 侧栏 / 检查器 */
+  --surface-overlay: #fafbf8;      /* A surface —— 内容表面 / 浮层 */
+  --surface-inset: #e8ece7;        /* A soft    —— 内嵌区 / 弱填充 / 行悬停 */
+  --surface-code: #202522;         /* A code    —— 代码块表面 */
+  --surface-row: transparent;      /* 列表行常态无独立底色（G1-8 样稿实测） */
+  --surface-row-hover: #e8ece7;    /* A soft */
+  --surface-row-selected: #e8ece7; /* A soft + inset 2px var(--accent-primary) */
+  --surface-card: #f4f6f2;         /* A paper —— 画廊卡底色 */
+
+  /* —— 文本（content）—— */
+  --content-primary: #1c211e;      /* A ink     */
+  --content-secondary: #667069;    /* A muted   */
+  --content-accent: #b93d1d;       /* A signal-ink —— 强调色**文字**（链接域名 / 徽标） */
+  --content-on-accent: #1c211e;    /* 强调底色上的文字 —— 见 §2.2 注 */
+  --content-on-ink: #f4f6f2;       /* A paper —— 墨底上的文字（主动作按钮） */
+  --content-on-code: #d7e0d6;      /* A code-ink */
+
+  /* —— 描边与填充（line & fill）—— */
+  --line-border: #c9d0c9;          /* A line    —— 结构线 */
+  --line-accent: #e85d36;          /* A signal  —— 强调描边（选中卡边框 / 行定位条） */
+  --fill-muted: #e8ece7;           /* A soft    —— 弱填充 */
+
+  /* —— 强调与状态（accent & state）—— */
+  --accent-primary: #e85d36;       /* A signal  —— 选择 / 焦点 / 关键动作 */
+  --state-success: #34c759;        /* 平台原生语义色（macOS systemGreen） */
+  --state-warning: #ff8d28;        /* 平台原生语义色（macOS systemOrange） */
+  --state-danger: #ff383c;         /* 平台原生语义色（macOS systemRed） */
+
+  /* —— 主窗口形态（G1-8 / ID-V3-0011）—— */
+  --layout-sidebar: #f4f6f2;       /* A paper */
+  --layout-inspector: #f4f6f2;     /* A paper */
+  --layout-form-toggle-active: #e85d36;   /* A signal —— 列表/画廊分段控件选中态底色 */
+  --layout-form-toggle-idle: #fafbf8;     /* A surface —— 分段控件未选中态底色 */
+
+  /* —— 排版（typography）—— */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Aptos Display", "Arial Narrow", "Helvetica Neue", var(--font-sans);
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* —— 度量（metrics，中性，沿用第一代）—— */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+  --radius-s: 8px; --radius-m: 12px; --radius-l: 18px; --radius-xl: 26px;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --surface-base: #111512;
+  --surface-raised: #1b201c;
+  --surface-overlay: #222823;
+  --surface-inset: #2b332c;
+  --surface-code: #121612;
+  --surface-row: transparent;
+  --surface-row-hover: #2b332c;
+  --surface-row-selected: #2b332c;
+  --surface-card: #1b201c;
+
+  --content-primary: #eef2eb;
+  --content-secondary: #a0aaa1;
+  --content-accent: #ff8a69;
+  --content-on-accent: #121612;
+  --content-on-ink: #1b201c;
+  --content-on-code: #d7e0d6;
+
+  --line-border: #3b453d;
+  --line-accent: #ff7852;
+  --fill-muted: #2b332c;
+
+  --accent-primary: #ff7852;
+  --state-success: #30d158;
+  --state-warning: #ff9230;
+  --state-danger: #ff4245;
+
+  --layout-sidebar: #1b201c;
+  --layout-inspector: #1b201c;
+  --layout-form-toggle-active: #ff7852;
+  --layout-form-toggle-idle: #222823;
+
+  color-scheme: dark;
+}
