@@ -1,0 +1,57 @@
+# AX 树实测（脱敏：条目文本用 ⟨条目文本⟩ 占位）
+# 采集：AXUIElementCopyAttributeValue("AXChildren") 递归，2026-11-16 11:40
+# 被测：2.x 源码构建 2.10.0 主窗口（pid 58746）
+
+[AXApplication] title="ClipMemory"
+  [AXWindow]
+    [AXGroup]
+      [AXSplitGroup]
+        [AXGroup]
+          [AXImage]    desc="搜索"    id="magnifyingglass"
+          [AXTextField]
+          [AXScrollArea]
+            [AXOutline] desc="边栏"           # 13 个 AXRow（侧栏各项）
+        [AXSplitter]
+        [AXGroup]
+          [AXScrollArea]
+            [AXOutline]                      # 102 个 AXRow（分组标题行 + 条目行）
+            [AXScrollBar]
+    [AXToolbar]
+      [AXButton]     desc="隐藏边栏"
+      [AXGroup]
+        [AXStaticText] value="剪忆 ClipMemory"
+        [AXStaticText] value="剪忆 ClipMemory"
+      [AXGroup]
+        [AXButton]     desc="全部（已选）"
+        [AXButton]     desc="今天"
+        [AXButton]     desc="昨天"
+        [AXButton]     desc="更早"
+      [AXGroup]
+        [AXMenuButton] title="共享、chevron.pulldown" id="square.and.arrow.up"
+      [AXGroup]
+        [AXMenuButton] title="删除、chevron.pulldown" id="trash"
+    [AXButton]
+    [AXButton]
+      [AXGroup]
+    [AXButton]
+    [AXStaticText]
+  [AXMenuBar]
+    [AXMenuBarItem]
+
+# ── 列表区逐行结构（实测样例）──
+行[0]  AXRow → AXCell → AXGroup
+                     └ AXHeading desc="今天"
+                     └ AXButton  desc="清空"
+                     └ AXImage   desc="向下移动"
+行[1]  AXRow → AXCell → AXButton    desc="选择"
+                          → AXStaticText value=⟨条目文本⟩
+                          → AXStaticText value=⟨时间戳⟩
+                          → AXButton    desc="编辑标签"
+                          → AXButton    desc="双击收藏（不会被自动清理）"
+                          → AXButton    desc="删除"
+# 侧栏行：AXRow（各项的标签在 SwiftUI 侧以 AXStaticText 形式暴露，
+#           本次采集到的 AXRow 自身 title/desc 为空，未逐项展开）
+
+# ⚠️ 采集方法注记：只读到 AXCell 这一层时，行的标签看起来是「全空」——
+#   那是**探针深度不足**造成的假象；下探到 AXCell 的子节点后，标签齐全。
+#   （这个坑与「守卫变异点选错」同族：**没测到 ≠ 没有**。）

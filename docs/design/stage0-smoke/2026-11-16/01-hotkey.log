@@ -1,30 +1,38 @@
 项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
-"
+
 被测项：1 全局热键 —— 默认键位是否可改、是否与其他 App 冲突、IME 状态下是否仍可靠
-判定：◐ 部分可验（配置面 PASS / 触发面 SKIPPED）
+判定：◐ 部分（①可改 ✅ ③IME 态可靠 ✅ ②冲突有检测但**无用户可见提示** ⚠️）
 
-【已实测 PASS —— 配置面】
-· UserDefaults 实测值：HotKeyKeyCode=9、HotKeyModifiers=768
-  ⇒ 9 = kVK_ANSI_V，768 = cmdKey(256) | shiftKey(512) ⇒ 实际键位 **⌘⇧V**
-  ⇒ 与源码默认值一致（HotKeyManager.swift:10 defaultConfig = kVK_ANSI_V + cmdKey|shiftKey）
-· 键位「可改」：源码 Settings/GeneralSettingsView.swift:106 `isRecordingHotKey = true`
-  ⇒ 设置页有按键录制入口；HotKeyManager.swift:25-26 把 keyCode/modifiers 落 UserDefaults
+【① 键位可改 —— ✅ 实测】
+· UserDefaults 实测：HotKeyKeyCode=9、HotKeyModifiers=768
+  ⇒ 9 = kVK_ANSI_V，768 = cmdKey(256)|shiftKey(512) ⇒ 实际键位 **⌘⇧V**
+· 源码：HotKeyManager.swift:10 defaultConfig 与实测一致；
+  GeneralSettingsView.swift:106 `isRecordingHotKey = true` ⇒ 设置页有按键录制入口；
+  HotKeyManager.swift:25-26 把 keyCode/modifiers 写回 UserDefaults
 
-【源码事实 —— 冲突检测存在，但只在日志里】
-· HotKeyManager.swift:297 RegisterEventHotKey(...) 返回值被检查
-· HotKeyManager.swift:315 logger.error("Hotkey ... is already registered by another app
-  or ClipMemory instance — global hotkey inactive")
-  ⇒ ⚠️ 冲突会被**记录**（logger.error），但**没有用户可见的提示**（无 NSAlert / 无横幅）
+【③ IME 状态下热键仍可靠 —— ✅ 实测（端到端）】
+· 步骤：TextEdit 新文档 → AX 聚焦文本区 → 逐键发送 n/i/h（**不提交 ⇒ IME 组合态中**）
+  → 在组合态中按 ⌘⇧V
+· 观察：ClipMemory 主窗口从「无窗口」变为 rect=1436,220,950,652 且成为前台；
+  TextEdit 文档未被写入（组合未被吞）
+· **前提复核（不可省）**：同一套合成按键在组合后按空格提交，TextEdit 文档得到 **「你好」**
+  ⇒ 证明合成按键确实进入了 IME（不是按键丢失）⇒ 「组合态中按热键」这个判据成立
+
+【ⓘ 一处与清单描述不符的实测事实（重要）】
+清单第 1 项写的是「唤起 **QuickBar** 的默认键位」，但实测 + 源码一致地显示：
+· **⌘⇧V ⇒ 打开「主窗口」**（窗口尺寸 950x652，与 UserDefaults 里
+  `NSWindow Frame com.clipmemory.app.MainWindow` 完全一致；AppDelegate.swift:1454-1456
+  热键回调走 `windowManager.showMainWindow()`）
+· **点击状态栏图标 ⇒ 打开「QuickBar」**（AppDelegate.swift:770-792 `statusItemClicked`
+  → `windowManager?.showQuickBar()`）
+⇒ 2.x 的两条入口是分开的 ⇒ 3.0 定义「一键回贴/唤起」入口时不能照抄清单描述，
+  要按这个实际分工来设计（已登记进清单 §4）
+
+【② 与其它 App 冲突 —— ⚠️ 检测存在，但提示只到日志】
+· HotKeyManager.swift:297 检查 RegisterEventHotKey 返回值；
+  :315 `logger.error("Hotkey ... is already registered by another app or ClipMemory instance
+  — global hotkey inactive")`
+· ⇒ 冲突会被记录，但**没有用户可见提示**（无 NSAlert / 无横幅 / 无 tooltip 变更）
   ⇒ 按 2.x 自己的《报错→重试→用户可见》三环节标准，这条路径缺「用户可见」一环
-  ⇒ 登记为迁移约束候选（见清单 §4）
-
-【SKIPPED —— 触发面（原因：TCC 权限）】
-· 触发全局热键需要向系统投递按键事件。实测被系统拒绝：
-  osascript 'System Events' → 错误 -1728「osascript 不允许辅助访问」
-  AXIsProcessTrusted = false
-· 因此以下两条**未验证**（不得记 PASS）：
-  ① 唤起 QuickBar 的端到端触发
-  ② IME 组合态下热键是否仍可靠
-· 人工复测步骤（需先给终端「辅助功能」权限）：
-  在任意 App 中按 ⌘⇧V ⇒ 应弹出 QuickBar；切到中文输入法处于拼音组合态时再按 ⌘⇧V
-  ⇒ 应仍能弹出，且不吞键
+  ⇒ 登记为迁移约束（清单 §4 第 1 行）
+· 本次未人为制造真实冲突（需另一个 App 占住 ⌘⇧V）⇒ 该子项为「代码路径已核实、行为未实测」
