@@ -134,7 +134,9 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   [`design/design-tokens.md`](design/design-tokens.md) §7
   ⇒ 总纲 §7 G1-7 的「未定稿不得进入阶段 3 的生产垂直切片」这一条款的**前置条件已满足**
   （G1-7 行已改 🟢；**条款本身仍在总纲里**，未被删除）。
-  ⚠️ 遗留 7 项（LEG-1…LEG-7）已登记：LEG-2（success / warning 在浅色纸面上仅 2.04–2.22:1）
+  ⚠️ 遗留项共 7 条：**LEG-1 已关闭**（用户 2026-11-16 拍板「强调底色上的文字保持墨字」——
+  实测 4.71/7.01 达标，冻结样稿的白字 3.47/2.61 不达标，样稿不追改）；
+  **LEG-2…LEG-7 待处理**，其中 LEG-2（success / warning 在浅色纸面上仅 2.04–2.22:1）
   要求阶段 1 用「色块 + 文字/图标」承载状态，**不得裸用色点**。
   令牌可访问性实测守卫 `Scripts/measure-token-contrast.py`（CI job `token-contrast`）。
 - **主窗口形态已定稿，但仍有已知遗留**（G1-8 §4）：侧栏 chrome 地板约 588px，
