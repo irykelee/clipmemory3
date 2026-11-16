@@ -131,6 +131,8 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 | ⚠️ **敏感轴 3：选中项类型** | 样稿的「窗口高 / 侧栏高」由**检查器预览块**撑开，而预览块高度随**选中项类型**变：图片预览 181.33px ⇒ 窗口 590px；文本预览 118px ⇒ 窗口 **527px**。⇒ 同一组数据在选中图片 / 选中文本时窗口高**差 63px**。⚠️ **W1 / W3 与选中项无关**（恒 0px / 0.01px）—— 变的是 chrome 高度，不是版式预留。复现前请显式点一下目标条目并确认选中项。 |
 | ✅ **不是敏感轴：渲染器版本** | 已做**双渲染器对照**：Chromium 148（Electron）与 Chromium 156（Playwright）在**同一视口、同一滚动条模式**下，两个口径的数值**完全一致**（差异 ≤ 1px，来自亚像素取整）。⇒ 「换个 Chromium 版本数字就变」这个假设**已被实测证伪**。 |
 | 原始读数 | 见下两节的表格；样稿页每次渲染都把同一组读数打在页面上（`#readout` 与页脚 `#legend`） |
+| ⚠️ **批量装载待测页面时的坑** | 用一批 `<iframe>` 装载待测页面时，**视口外的 iframe 会被 Chromium 延迟加载** ⇒ 「脚本没执行」可能只是「页面没加载」⇒ **不能**据此判断「浏览器不执行」。实测踩过：12 个 iframe 里最后 2 个根本没被请求（服务器日志可证）。⇒ 判定前必须确认每个 frame 的 `contentDocument.readyState === 'complete'`，或给 iframe 加 `loading="eager"`。 |
+| ⚠️ **CSS sha256 锚点的精确配方** | 文档里的 `1d74560cff4264f6…` 是这么算出来的（复现者照抄这三步）：<br>① 取 `<style>` 块的内文（`re.search(r"<style\b[^>]*>(.*?)</style>", text, re.S\|re.I)` 的 group(1)）；<br>② 把 CSS 注释整段替换成**一个空格**：`re.sub(r"/\*.*?\*/", " ", css, flags=re.S)`；<br>③ 再把**所有空白**删掉：`re.sub(r"\s+", "", css)`；<br>④ `sha256` 编码后取前 16 位 ⇒ `1d74560cff4264f6`。⚠️ 只做 ①③（不替换注释）会得到**另一个**值 —— 换配方就对不上。 |
 | 量测基线之后的提交 | 量测基线是 `b039c50`（上表）。**它之后的提交没有改样稿的版式规则，也没有改量测代码** —— 后续提交只动过样稿里的**说明文字**（判据描述的措辞、规则条数）与**一处 CSS 注释里的乱码字符**。<br>⚠️ 注意：**`<style>` 块的字节确实变了**（注释被修过）⇒ 所以断言不能写成「`<style>` 没动」。可证伪的核对方式（复现者自己跑）：<br>`git show b039c50:docs/design/v3-main-window-preview/index.html` 与 `git show <HEAD>:…` 两版对比 ⇒ `<script>` 块 sha256 **相同**（`6467dec054e1cbd0…`）、**去掉注释后**的 CSS 规则 sha256 **相同**（`1d74560cff4264f6…`）⇒ **版式与量测逻辑逐字节未动** ⇒ §3.2 / §3.3 的数字在最终 `main` 上仍然成立（本机已在该基线上用两个渲染器分别复跑复核，并在最后一次改动样稿之后**再复跑一次**，八组数字逐格未变）。 |
 
 ### 3.1c 守卫的 HTML 分词模型（哪些区域「会执行」）
@@ -144,13 +146,34 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 
 | 元素类型 | 内容是什么 | 会执行吗 | 守卫怎么处理 |
 |---|---|---|---|
-| `<script>`（type 缺省 / `module` / JS MIME 类型） | JS | **会** | 当作 JS 区域 ⇒ 扫 R6 模式 |
+| `<script>`（type 缺省 / `module` / 16 种 JS MIME 类型） | JS | **会** | 当作 JS 区域 ⇒ 扫 R6 模式 |
 | `<script type="application/json">` 等 | **数据块** | **不会** | 当 raw text（不扫） |
 | `<style>` | CSS | 不会（但是样式来源） | 抽出当 CSS 解析 |
+| **未闭合**的 `<script>` | — | **不会**（EOF-in-script ⇒ 元素没「就绪」） | 当 raw text（不扫） |
+| **未闭合**的 `<style>` | CSS | **会**（EOF-in-rawtext ⇒ 样式表照样解析并应用） | 抽出当 CSS 解析 |
 | `<textarea>` `<title>` `<xmp>` `<noembed>` `<noframes>` `<noscript>` `<iframe>` | **纯文本** | **不会** | 当 raw text（不扫） |
 | `<template>` | 惰性文档片段 | 解析但不执行；**被克隆进文档时才执行** | ⚠️ **刻意报红**（fail-closed）—— 见下面的「已知假阳性」 |
 | HTML 注释 `<!-- … -->` | 注释 | 不会 | 跳过（到 `-->` 为止） |
 | `<!DOCTYPE…>` `<?…>` `<![CDATA[…]]>` | **bogus comment** | 不会 | 跳过（到**第一个 `>`** 为止） |
+
+**`<script>` 的 `type` 属性按「整串」匹配**（不是 MIME essence 匹配）—— Chromium 实测：
+`text/javascript` / `TEXT/JAVASCRIPT` / `  text/javascript  ` / `text/livescript` /
+`application/ecmascript` / `application/x-javascript` / `text/x-javascript` / `text/jscript` /
+`text/javascript1.0`–`1.5` / `module` / 空 / 无 `type` ⇒ **都执行**；
+`text/javascript; charset=utf-8` / `importmap` ⇒ **都不执行**（数据块）。
+⚠️ HTML Standard 的「JavaScript MIME type」共 **16** 项 —— 清单少一项就是一个真绕过口
+（独立核验第七轮 Major-1）。
+⚠️ 重复属性**第一个生效** ⇒ `<script type type="application/json">` 的第一个 `type` 无值
+⇒ `type=""` ⇒ **会执行**（独立核验第七轮 Major-2）。
+
+**注释的结束规则**（不止 `-->`）—— HTML5 的注释状态机里：
+`<!-->` / `<!--->` / `<!-- x --!>` / `<!-- x ->` 都**立即**结束注释。
+⚠️ 只认 `-->` ⇒ 把**余下整份文档**当成注释丢掉 ⇒ 守卫对**整份文件**失明
+（独立核验第七轮 Critical-1：4 个字符 `<!-->` 就让 R1–R6 同时零告警）。
+
+**`<script>` 的结束标签不总是第一个 `</script>`** —— HTML5 的 script-data **双转义**状态机：
+脚本内容里出现 `<!--<script` ⇒ 进入 DOUBLE 状态 ⇒ 其后的**第一个** `</script` 只把状态
+退回 ESCAPED（**不结束脚本**）⇒ 真正的结束标签是**下一个**（独立核验第七轮 Major-4）。
 
 **结束标签的识别规则**（这是 16 个绕过口里最隐蔽的一类）：
 浏览器认 `</tag` + **空白 | `/` | `>`**，之后**可以带属性** ⇒
@@ -177,8 +200,10 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 | 写法 | 浏览器行为 | 守卫行为 | 为什么 |
 |---|---|---|---|
 | `<template>` 里的 `<script>` | 解析但不执行 | **报红** | 模板被克隆进文档时**会**执行 ⇒ 静态判不了 ⇒ fail-closed |
-| `<object data="javascript:…">` / `<embed src="javascript:…">` / `<iframe src="javascript:…">` | Chromium **不执行**（禁 `javascript:` 于这三个标签） | **报红** | 浏览器版本/上下文可能变 ⇒ 宁可误报不可漏报 |
+| `<object data="javascript:…">` / `<embed src="javascript:…">` | Chromium **不执行**（禁 `javascript:` 于这两个标签） | **报红** | 浏览器版本/上下文可能变 ⇒ 宁可误报不可漏报。⚠️ **`<iframe src="javascript:…">` 不在此列** —— Chromium 实测**会执行** ⇒ 守卫报红是**对的** |
 | JS 里完全动态的间接调用（把 `insertRule` 存进变量再反射调用） | 会执行 | 漏 | R6 是**模式匹配**规则，不是完整的数据流分析 —— 已在 §3.1 的 R6 行写明口径 |
+| `<template>` 里的 `<style>` | **不应用**（模板惰性） | **报红** | 同上：模板被克隆进文档时样式**会**生效 ⇒ 静态判不了 ⇒ fail-closed |
+| `<math>` 里的 `<script>` | **不执行**（MathML 惰性） | **报红** | MathML 有 HTML 集成点 ⇒ 静态判不了 ⇒ fail-closed |
 
 ### 3.2 被淘汰形态实测（对照基线）
 
@@ -296,7 +321,7 @@ cd /Users/iryke/Projects/ClipMemory3
 # 守卫（静态判据 G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6）
 python3 Scripts/lint-main-window-layout.py
 
-# 守卫的变异验证（105 项 = 1 项基线 + 73 项违规注入 + 27 项假阳性断言 + 4 项套件自身单元自检；CI 同跑这一条）
+# 守卫的变异验证（129 项 = 1 项基线 + 94 项违规注入 + 30 项假阳性断言 + 4 项套件自身单元自检；CI 同跑这一条）
 python3 Scripts/lint-main-window-layout-mutation-suite.py
 
 # 样稿（运行时读数 W1 / W2 / W3）

@@ -306,7 +306,7 @@
     <tr>
       <td><code>G1-8-R6</code></td>
       <td>样式<b>不得</b>由 JS 在运行时注入</td>
-      <td>静态扫描（<b>按 HTML5 的元素类型判定哪些区域会执行</b>：<code>&lt;script&gt;</code> 块 + 内联 <code>on*=</code> 属性 + <code>javascript:</code> URL；<b>HTML 注释、raw text 元素（<code>&lt;textarea&gt;</code> / <code>&lt;title&gt;</code> / <code>&lt;noscript&gt;</code> 等）、数据块（<code>&lt;script type="application/json"&gt;</code>）、CDATA 里的都不算</b>——浏览器一律不执行）：整段注入（<code>insertRule</code> / <code>createElement('style')</code> / <code>cssText</code> / <code>textContent</code> / <code>setProperty</code> / <code>setAttribute('style',…)</code> / <code>replaceSync</code> / <code>adoptedStyleSheets</code> / 字符串里的 <code>&lt;style…&gt;</code>）必报；单属性赋值 <code>.style.&lt;布局属性&gt; =</code>（含方括号写法）按 R1/R2 判据判定</td>
+      <td>静态扫描（<b>按 HTML5 的元素类型判定哪些区域会执行</b>：<code>&lt;script&gt;</code> 块 + 内联 <code>on*=</code> 属性 + <code>javascript:</code> URL；<b>HTML 注释、raw text 元素（<code>&lt;textarea&gt;</code> / <code>&lt;title&gt;</code> / <code>&lt;noscript&gt;</code> 等）、数据块（<code>&lt;script type="application/json"&gt;</code>）、CDATA 里的都不算</b>——浏览器不执行）：整段注入（<code>insertRule</code> / <code>createElement('style')</code> / <code>cssText</code> / <code>textContent</code> / <code>setProperty</code> / <code>setAttribute('style',…)</code> / <code>replaceSync</code> / <code>adoptedStyleSheets</code> / 字符串里的 <code>&lt;style…&gt;</code>）必报；单属性赋值 <code>.style.&lt;布局属性&gt; =</code>（含方括号写法）按 R1/R2 判据判定</td>
       <td class="dim">由守卫强制</td>
     </tr>
     <tr>

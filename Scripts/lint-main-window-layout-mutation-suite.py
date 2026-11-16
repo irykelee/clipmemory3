@@ -584,6 +584,66 @@ case("假阳性 注释里带 > 的 <script>（真注释到 --> 为止，不执�
      mutate=edit(PREVIEW_REL, STAGE,
                  STAGE + "\n<!-- 说明 > 更多说明 <script>document.createElement('style')</script> -->"))
 
+# ── 第八轮（独立核验第七轮）：1 Critical + 4 Major + 2 Minor ───────────
+# ① Critical：HTML 注释的结束状态机 —— `<!-->` / `<!--->` / `--!>` 都**立即**结束注释
+#    ⇒ 早先只认 `-->` ⇒ 把**余下整份文档**当成注释丢掉 ⇒ 守卫对整份文件失明
+#    （独立核验实测：4 个字符 `<!-->` 就让 R1–R6 同时零告警）
+for _cm in ("<!-->", "<!--->", "<!-- x --!>"):
+    case(f"R2 注释以 `{_cm}` 结束（注释只到那儿 ⇒ 后面的样式仍须判）", expect_rules={"R2"},
+         mutate=write("docs/design/atk-comment-end.html",
+                      "<html><head>" + _cm + "\n"
+                      "<style>.entries-list { display: grid; min-height: 700px; }</style></head>\n"
+                      "<body><div class=\"entries-list\">x</div></body></html>\n"))
+# ② Major：HTML Standard 的 **16** 种 JavaScript MIME 类型（早先只列了 4 种
+#    ⇒ `application/x-javascript` 等**被当成数据块** ⇒ 真实执行的 JS 被漏掉）
+for _ty in ("application/x-javascript", "text/x-javascript", "text/jscript",
+            "text/javascript1.5", "text/x-ecmascript", "application/x-ecmascript",
+            "text/javascript1.0", "text/livescript"):
+    case(f"R6 <script type=\"{_ty}\"> （规范内会执行 ⇒ 仍须报）", expect_rules={"R6"},
+         mutate=edit(PREVIEW_REL, STAGE,
+                     STAGE + f"\n<script type=\"{_ty}\">{_STYLE_PAYLOAD}</script>"))
+# ③ Major：重复 `type` 属性 —— HTML 里**第一个生效**；第一个无值 ⇒ type="" ⇒ 会执行
+case("R6 重复的 type 属性（第一个无值 ⇒ type 为空 ⇒ 会执行 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script type type=\"application/json\">{_STYLE_PAYLOAD}</script>"))
+# ④ Major：`||=` / `&&=` 等赋值运算符（早先只认 `=` 与 `+=`）
+case("R6 el.style.minHeight ||= '700px' （||= 赋值 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script>el.style.minHeight ||= '700px';</script>"))
+case("R6 el.style.cssText ||= 'min-height:700px' （||= 覆盖 cssText ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<script>el.style.cssText ||= 'min-height:700px';</script>"))
+# ⑤ Major：script-data **双转义**状态机 —— `<!--<script>` 之后的第一个 `</script>`
+#    **不结束脚本**（Chromium 实测：里面的载荷真的执行）
+case("R6 脚本里的 <!--<script>（双转义 ⇒ 第一个结束标签不生效 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=write("docs/design/atk-double-escape.html",
+                  "<html><body>\n<script><!--<script>" + "</script>" + "\n"
+                  + _STYLE_PAYLOAD + "\n" + "</script>" + "\n</body></html>\n"))
+# ⑥ Minor-1（补牙齿）：事件属性里的实体编码（`&#39;` ⇒ 解码后是引号 ⇒ 浏览器照常执行）
+case("R6 事件属性里的实体编码 &#39; （解码后仍是 style 注入 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + "\n<div id=\"stage\" onclick=\"document.createElement(&#39;style&#39;)\"></div>"))
+# ⑦ Minor-4：`<math>` 里的 `<script>` 实测**不执行**（MathML 惰性）⇒ 守卫按 fail-closed 报红
+case("R6 <math> 里的 <script>（MathML 惰性 ⇒ 仍按 fail-closed 报红）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<math><script>{_STYLE_PAYLOAD}</script></math>"))
+# ⑧ 数据块 / 未闭合 —— **不该**报（Chromium 实测不执行）
+case("假阳性 <script type=\"text/javascript; charset=utf-8\"> （type 带参数 ⇒ 整串不匹配 ⇒ 不执行）",
+     expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script type=\"text/javascript; charset=utf-8\">{_STYLE_PAYLOAD}</script>"))
+case("假阳性 <script type=\"importmap\"> （数据块 ⇒ 不执行）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+                 STAGE + f"\n<script type=\"importmap\">{_STYLE_PAYLOAD}</script>"))
+case("假阳性 未闭合的 <script>（EOF-in-script ⇒ 浏览器不执行）", expect_red=False, kind="fp",
+     mutate=write("docs/design/atk-unclosed-script.html",
+                  "<html><body>\n<script>" + _STYLE_PAYLOAD + "\n</body></html>\n"))
+# ⑨ 但**未闭合**的 `<style>`：EOF-in-rawtext ⇒ 样式表**仍然生效** ⇒ 该报
+case("R2 未闭合的 <style> 里的 min-height（样式表仍生效 ⇒ 仍须报）", expect_rules={"R2"},
+     mutate=write("docs/design/atk-unclosed-style.html",
+                  "<html><body>\n<style>.entries-list { display: grid; min-height: 700px; }\n"
+                  "</body></html>\n"))
+
 # ── 套件自身辅助函数的单元自检 ───────────────────────────────
 # 诱饵场景：文件名里带「错误：」⇒ 首现位置落在文件清单行 ⇒ 若锚点是「首个出现位置」，
 # 切出的「错误段」会把**违规段**也包进去 ⇒ 错误文案断言能被违规文案顶替 ⇒ 假绿。

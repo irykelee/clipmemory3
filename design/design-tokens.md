@@ -199,7 +199,7 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
    ⚠️ 守卫对**冻结的历史候选**照常扫描并打印违规（不静默跳过），
    文件内容用 sha256 锚定 —— 改动它们会让 CI 变红，逼出一次显式的重新评估。
    ⚠️ 守卫自己也被盯着：`Scripts/lint-main-window-layout-mutation-suite.py`
-   （108 项变异验证）**与守卫同跑**在 CI 里 —— 断言的是「**命中预期规则号**」（且要求**全部命中**），不只是「变红」。
+   （129 项变异验证）**与守卫同跑**在 CI 里 —— 断言的是「**命中预期规则号**」（且要求**全部命中**），不只是「变红」。
    ⚠️ 其中 16 条是**实测过的真绕过口**（结束标签写法 / raw text 结束标签 / 脚本内含 raw text 标签 /
    注释语义 / `Object.assign` 等价写法）—— 详见 `docs/design/v3-main-window-form.md` §3.1c。
 

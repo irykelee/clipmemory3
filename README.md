@@ -73,7 +73,7 @@ tools/
 Scripts/
   lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
   lint-main-window-layout-mutation-suite.py
-                                  守卫的变异验证（108 项 = 1 基线 + 76 违规注入 + 27 假阳性断言 + 4 套件自检；CI 同跑）
+                                  守卫的变异验证（129 项 = 1 基线 + 94 违规注入 + 30 假阳性断言 + 4 套件自检；CI 同跑）
   frozen-design-candidates.json  冻结的历史候选清单（sha256 锚定 + 淘汰理由）
 docs/
   design/                    总纲、设计候选文档、原型、预览图、支持矩阵、logo

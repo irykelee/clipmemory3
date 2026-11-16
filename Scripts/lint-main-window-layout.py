@@ -249,10 +249,12 @@ def iter_inline_styles(text: str):
     for tag, attrs, at in _markup_sources(text):
         decl = None
         cls = ""
+        cls_seen = False
         for name, val, _off in _parse_attrs(attrs, at):
             if name == "style" and decl is None:
-                decl = val
-            elif name == "class" and not cls:
+                decl = val              # 重复属性第一个生效
+            elif name == "class" and not cls_seen:
+                cls_seen = True
                 cls = val
         if decl is None:
             continue
@@ -395,6 +397,11 @@ def grid_columns_violates(value: str) -> bool:
 
 
 # ── R6：JS 注入样式 ────────────────────────────────────────
+# ⚠️ 赋值运算符要**全**覆盖 —— `||=` / `&&=` / `??=` / `**=` 都是标准 JS 运算符，
+#    早先只认 `=` 与 `+=` ⇒ `.style.minHeight ||= '700px'` 完全绕过
+#    （独立核验第七轮 Major-3：Chromium 实测真的赋值）。
+_ASSIGN_OP = r"(?:\*\*|>>>|<<|>>|&&|\|\||\?\?|[+\-*/%&|^])?="
+
 # 整段注入 ⇒ 守卫**看不见内容** ⇒ 必报。
 R6_BLIND_PATTERNS = (
     # `insertRule(` / `insertRule?.(` / `insertRule.call(` 都算 ⇒ 一次覆盖三种调用形态
@@ -408,7 +415,7 @@ R6_BLIND_PATTERNS = (
     (r"createElement\s*\(\s*(?i:['\"]style['\"])\s*\)", "createElement('style')", "运行时创建 <style>"),
     # ⚠️ 字符串字面量里出现 `<style` ⇒ 内联注入 <style> 元素（innerHTML / document.write / …）
     (r"['\"][^'\"]*<style\b", "'<style…' 字符串字面量", "把 <style> 标签塞进 HTML 字符串"),
-    (r"\.style\.cssText\s*\+?=", "element.style.cssText =", "整体覆盖 cssText"),
+    (r"\.style\.cssText\s*" + _ASSIGN_OP, "element.style.cssText =", "整体覆盖 cssText"),
     (r"\.style\.textContent\s*\+?=", "element.style.textContent =", "写入 <style> 文本"),
     (r"\.style\.setProperty\s*\(", "element.style.setProperty(", "按属性写入内联样式"),
     (r"setAttribute\s*\(\s*(?i:['\"]style['\"])", "setAttribute('style', …)", "通过 style 属性注入"),
@@ -436,10 +443,11 @@ JS_LAYOUT_PROPS = {
     "min-block-size",
 }
 JS_STYLE_ASSIGN_RE = re.compile(
-    r"\.style\.(?P<prop>[A-Za-z][A-Za-z-]*)\s*\+?=\s*(?P<value>[^;\n]*)")
+    r"\.style\.(?P<prop>[A-Za-z][A-Za-z-]*)\s*" + _ASSIGN_OP + r"\s*(?P<value>[^;\n]*)")
 # 方括号取值：`.style['minHeight'] = …` 与点号写法等价 ⇒ 同样是绕过口
 JS_STYLE_INDEX_ASSIGN_RE = re.compile(
-    r"\.style\[\s*['\"](?P<prop>[A-Za-z][A-Za-z-]*)['\"]\s*\]\s*\+?=\s*(?P<value>[^;\n]*)")
+    r"\.style\[\s*['\"](?P<prop>[A-Za-z][A-Za-z-]*)['\"]\s*\]\s*" + _ASSIGN_OP +
+    r"\s*(?P<value>[^;\n]*)")
 
 # ⚠️ R6 只扫 **JS 上下文**，不扫全文。
 #    理由：JS 注入样式只可能发生在 JS 里 —— `<script>` 块、内联 `on*=` 事件属性、
@@ -479,21 +487,31 @@ JS_STYLE_INDEX_ASSIGN_RE = re.compile(
 # ⚠️ `<noscript>` 只有在**脚本开启**时才是 raw text（浏览器默认开启）⇒ 按 raw text 处理
 # ⚠️ `<template>` **不在此列**：它的内容被解析但**不执行**，被克隆进文档时才执行
 #    ⇒ 守卫把 template 里的 `<script>` 当成「可能会执行」⇒ 报红（fail-closed，刻意）
-# ⚠️ `<svg>` / `<math>` 里的 `<script>` 会执行 ⇒ 同样不在此列
+# ⚠️ `<svg>` 里的 `<script>` **会执行**（Chromium 实测）⇒ 同样不在此列
+# ⚠️ `<math>` 里的 `<script>` 实测**不执行**（MathML 惰性）⇒ 守卫仍按 fail-closed 报红
+#    （MathML 有 HTML 集成点，静态判不了 ⇒ 宁可误报不可漏报）
 _RAW_TEXT_TAGS = frozenset({
     "textarea", "title", "xmp", "noembed", "noframes", "noscript", "iframe",
 })
 
 # `<script>` 的 type 属性决定它是「脚本」还是「**数据块**」：
 # 只有 JavaScript MIME 类型（或缺省 / `module` / 空）才**执行** ⇒ 其余是惰性数据块。
-# ⚠️ 按 HTML Standard：`text/javascript` / `application/javascript` /
-#    `text/ecmascript` / `application/ecmascript` 才执行；
-#    `application/json` / `text/x-template` / `importmap` / `speculationrules`
-#    等一律**不执行** ⇒ 早先当成 JS 扫 ⇒ 假阳性。
+# ⚠️ 按 HTML Standard 判定，不靠猜 ⇒ 不执行就是惰性（不扫成 JS）。
+# ⚠️ 这份清单**必须完整**：HTML Standard 的「JavaScript MIME type」共 **16** 项，
+#    早先只列了 4 项 ⇒ `application/x-javascript` / `text/x-javascript` /
+#    `text/jscript` / `text/javascript1.5` 等**被当成数据块** ⇒ 真实执行的 JS 被漏掉
+#    （独立核验第七轮 Major-1）。
+# ⚠️ type 属性按**整串**匹配（不是 MIME essence 匹配）⇒ `text/javascript; charset=utf-8`
+#    **不执行**（Chromium 实测）⇒ 不能剥参数。
 _JS_MIME_TYPES = frozenset({
     "", "module",
-    "text/javascript", "application/javascript",
-    "text/ecmascript", "application/ecmascript",
+    "application/ecmascript", "application/javascript",
+    "application/x-ecmascript", "application/x-javascript",
+    "text/ecmascript", "text/javascript",
+    "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+    "text/javascript1.3", "text/javascript1.4", "text/javascript1.5",
+    "text/jscript", "text/livescript",
+    "text/x-ecmascript", "text/x-javascript",
 })
 
 # 开始标签：属性值可以带引号（引号里的 `>` 不结束标签），也可以无引号；
@@ -539,16 +557,104 @@ def _tag_end(text: str, i: int, n: int) -> int:
     return n
 
 
-def _find_end_tag(text: str, tag: str, start: int, n: int) -> tuple[int, int]:
+def _find_end_tag(text: str, tag: str, start: int, n: int) -> tuple[int, int] | None:
     """找浏览器认的结束标签 ⇒ 返回 (内容结束位置, 整个元素结束位置)。
 
-    ⚠️ **未闭合** ⇒ (n, n)：浏览器把余下全文都当内容
-       （实测：`<script>` 不闭合 ⇒ 浏览器**不执行**它 ⇒ 守卫不报是对的）。
+    ⚠️ **未闭合** ⇒ 返回 None（由调用方按元素类型决定后果）：
+      · `<script>` 未闭合 ⇒ 浏览器在 EOF 处停下 ⇒ 元素没「就绪」⇒ **不执行**
+        （Chromium 实测）⇒ 当惰性，不扫成 JS
+      · `<style>` 未闭合 ⇒ EOF-in-rawtext ⇒ 样式表**照样解析并应用**
+        （Chromium 实测：div 在前、style 未闭合 ⇒ 样式仍生效）⇒ 继续扫成 CSS
+      · raw text 未闭合 ⇒ 内容到 EOF ⇒ 惰性 ✓
     """
     m = _END_TAG_RES[tag].search(text, start)
     if not m:
-        return n, n
+        return None
     return m.start(), _tag_end(text, m.end(), n)
+
+
+def _find_script_end(text: str, start: int, n: int) -> tuple[int, int] | None:
+    """`<script>` 的结束标签 ⇒ (内容结束, 元素结束)；未闭合 ⇒ None。
+
+    ⚠️ HTML5 的 **script-data 状态机**（只实现与「结束标签在哪」有关的部分）：
+
+      · **DATA**     ：`<!--` ⇒ ESCAPED ；`</script` ⇒ **结束脚本**
+      · **ESCAPED**  ：`-->` ⇒ DATA ；`<script` ⇒ DOUBLE ；`</script` ⇒ **结束脚本**
+      · **DOUBLE**   ：`</script` ⇒ ESCAPED（**不结束脚本**，只把状态退一级）
+
+    ⚠️ Chromium 实测：脚本内容里的 `<!--<script>` 会进入 DOUBLE ⇒ 其后的**第一个**
+       `</script` 只把状态退回 ESCAPED ⇒ 真正的结束标签是**下一个**
+       （独立核验第七轮 Major-4：守卫若在第一个 `</script>` 处截止 ⇒ 漏报）。
+
+    ⚠️ 规范里 DOUBLE 的进入条件是 `<script` 后面跟 空白 / `/` / `>`；
+       这里按 Chromium 实测取同样的判据。
+    """
+    pos = start
+    state = "data"
+    low = text.lower()
+    while pos < n:
+        cands: list[tuple[int, str]] = []
+        i_c = text.find("<!--", pos)
+        if i_c >= 0:
+            cands.append((i_c, "comment"))
+        i_b = text.find("-->", pos)
+        if i_b >= 0:
+            cands.append((i_b, "comment_end"))
+        i_s = low.find("<script", pos)
+        if i_s >= 0 and i_s + 7 < n and text[i_s + 7] in " \t\n\r\f/>":
+            cands.append((i_s, "double_start"))
+        m = _END_TAG_RES["script"].search(text, pos)
+        if m:
+            cands.append((m.start(), "end"))
+        if not cands:
+            return None
+        i, kind = min(cands, key=lambda x: x[0])
+        if kind == "end":
+            if state == "double":
+                state = "escaped"          # 这个 </script> 不结束脚本 ⇒ 继续找
+                pos = m.end()
+                continue
+            return m.start(), _tag_end(text, m.end(), n)
+        if kind == "comment":
+            if state == "data":
+                state = "escaped"
+            pos = i + 4
+            continue
+        if kind == "comment_end":
+            if state == "escaped":
+                state = "data"
+            pos = i + 3
+            continue
+        # double_start：只有从 ESCAPED 才能进 DOUBLE
+        if state == "escaped":
+            state = "double"
+        pos = i + 7
+    return None
+
+
+def _find_comment_end(text: str, start: int, n: int) -> int:
+    """HTML 注释的结束位置（`>` 的下标；没有 ⇒ n）。
+
+    ⚠️ HTML5 的注释状态机里，注释**不止**在 `-->` 结束：
+      · `<!-->`        ⇒ abrupt-closing-of-empty-comment ⇒ **立即结束**
+      · `<!--->`       ⇒ 同上（comment start dash state 见 `>`）
+      · `<!-- x --!>`  ⇒ incorrectly-closed-comment ⇒ 结束
+      · `<!-- x ->`    ⇒ comment end dash state ⇒ 结束
+    ⇒ 统一判据：**第一个「前面是 `-`」或「前面三个是 `--!`」的 `>`**。
+    ⚠️ 只认 `-->` ⇒ 会把**余下整份文档**当成注释丢掉 ⇒ 守卫对整份文件失明
+       （独立核验第七轮 Critical-1：4 个字符 `<!-->` 就让 R1–R6 同时失效）。
+    """
+    i = start
+    while i < n:
+        gt = text.find(">", i)
+        if gt < 0:
+            return n
+        if gt >= 1 and text[gt - 1] == "-":
+            return gt
+        if gt >= 3 and text[gt - 3:gt] == "--!":
+            return gt
+        i = gt + 1
+    return n
 
 
 def _scan_html(text: str) -> list[dict]:
@@ -568,8 +674,8 @@ def _scan_html(text: str) -> list[dict]:
             break
         # ── 注释 ──（注释里的一切都不执行；脚本里的 <!-- 是 JS 注释，见下）
         if text.startswith("<!--", lt):
-            end = text.find("-->", lt + 4)
-            i = n if end < 0 else end + 3
+            gt = _find_comment_end(text, lt + 4, n)
+            i = n if gt >= n else gt + 1
             continue
         # ── bogus comment（<!DOCTYPE …> / <?…> / <![CDATA[…]]>）──
         #    HTML（非外来内容）里它们到第一个 `>` 为止 ⇒ 不执行
@@ -604,7 +710,20 @@ def _scan_html(text: str) -> list[dict]:
                 "content": (content_start, content_start),
                 "elem": (lt, content_start)}
         if kind != "element":
-            c_end, e_end = _find_end_tag(text, tag, content_start, n)
+            if kind == "script":
+                found = _find_script_end(text, content_start, n)
+            else:
+                found = _find_end_tag(text, tag, content_start, n)
+            if found is None:
+                # ⚠️ **未闭合**：浏览器在 EOF 处停下 ⇒ 元素没有「就绪」⇒ 不执行。
+                #    · `<script>` 未闭合 ⇒ **不执行**（Chromium 实测）⇒ 惰性，不扫成 JS
+                #    · `<style>`  未闭合 ⇒ **仍然生效**（Chromium 实测）
+                #      ⇒ 继续扫成 CSS（内容到 EOF）
+                c_end, e_end = n, n
+                if kind == "script":
+                    item["kind"] = kind = "rawtext"
+            else:
+                c_end, e_end = found
             item["content"] = (content_start, c_end)
             item["elem"] = (lt, e_end)
             i = e_end
@@ -623,16 +742,24 @@ def _is_data_block(attrs: str) -> bool:
     script_type = None
     for name, val, _off in _parse_attrs(attrs, 0):
         if name == "type":
+            # ⚠️ 重复属性**第一个生效** ⇒ 只看第一个 `type`（无值 ⇒ type="" ⇒ 会执行）
             script_type = val
             break
     if script_type is None:
         return False            # 没有 type ⇒ classic script ⇒ 执行
-    essence = script_type.split(";", 1)[0].strip().lower()
+    # ⚠️ type 属性按**整串**匹配（不是 MIME essence 匹配）——
+    #    Chromium 实测 `type="text/javascript; charset=utf-8"` **不执行** ⇒ 不能剥参数。
+    essence = script_type.strip().lower()
     return essence not in _JS_MIME_TYPES
 
 
 def _parse_attrs(attrs: str, base: int) -> list[tuple[str, str, int]]:
-    """产出 (属性名小写, 值, 值在原文件中的偏移)。**无值的属性不产出。**
+    """产出 (属性名小写, 值, 值在原文件中的偏移)。
+
+    ⚠️ **无值的属性也要产出**（值 = ""）：HTML 里重复属性**第一个生效**，
+       而第一个 `type` 若**没有值** ⇒ `type=""` ⇒ classic script ⇒ 会执行
+       （独立核验第七轮 Major-2：早先跳过无值属性 ⇒ 取到第二个 `type`
+         ⇒ 误判成数据块 ⇒ 真实执行的 JS 被漏掉）。
 
     ⚠️ 早先用 `\\bstyle\\s*=` 这类正则取属性 ⇒ `data-style="…"` 会被当成 style
        （`\\b` 在 `-` 与 `s` 之间成立）⇒ 现在按**属性名**取，更准。
@@ -647,7 +774,7 @@ def _parse_attrs(attrs: str, base: int) -> list[tuple[str, str, int]]:
         elif m.group("uq") is not None:
             val, off = m.group("uq"), m.start("uq")
         else:
-            continue
+            val, off = "", m.start("name")
         out.append((name, val, base + off))
     return out
 
