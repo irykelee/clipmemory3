@@ -1,0 +1,33 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：10 深色模式 —— 深/浅色切换是否跟随系统、是否有独立开关、截图基线是否分色
+判定：◐ 跟随系统 PASS（运行时+日志） / 独立开关 PASS（源码+设置值） / 分色截图 SKIPPED（无屏幕录制权限）
+
+【已实测 PASS —— 跟随系统（运行时证据）】
+· 切换实验（2026-11-16 10:23:50 → 10:24:02）：
+    osascript 'System Events' → appearance preferences → set dark mode to true / false
+  ⇒ 系统外观切换成功（切换后实测 dark mode = true / false）
+· App 侧 os_log 实测：
+    10:23:50.248 [com.apple.AppKit:Appearance] NSApp cache appearance:
+        -NSRequiresAquaSystemAppearance: 0
+        -appearance: (null)                       ← **未强制任何外观**
+        -effectiveAppearance: <NSCompositeAppearance: NSAquaAppearance + NSSystemAppearance>
+    10:23:57.488 [com.apple.AppKit:Appearance] System appearance change   ← 切深色时收到通知
+    10:24:01.790 [com.apple.AppKit:Appearance] System appearance change   ← 切回浅色时收到通知
+⇒ 两次切换 App 都收到了系统外观变化通知；且 `appearance: (null)` 证明走的是
+  「跟随系统」而不是固定 aqua/darkAqua。
+· 切回后已复原（系统当前 dark mode = false，与测试前一致）。
+
+【已实测 PASS —— 存在独立开关】
+· 源码 GeneralSettingsView.swift:15
+    @AppStorage("themeAppearance", store: AppStorageDefaults.shared) private var themeAppearance = "system"
+· 提供三档：system / light / dark（:82-85）；applyAppearance()（:154-157）
+    "light" → NSApp.appearance = NSAppearance(named: .aqua)
+    "dark"  → NSApp.appearance = NSAppearance(named: .darkAqua)
+    默认    → NSApp.appearance = nil（跟随系统）
+· 设置值实测：UserDefaults 中**不存在** themeAppearance 键 ⇒ 用户从未改过 ⇒ 走默认 system
+
+【SKIPPED —— 分色截图】
+· 本终端无「屏幕录制」权限 ⇒ screencapture 实测报错：
+    "could not create image from display" ⇒ 无法产出 PNG 分色基线
+· 清单要求「深/浅色分色截图」作为基线证据 ⇒ 本项的这一条**未产出**

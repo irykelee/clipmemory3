@@ -1,0 +1,21 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：2 先前焦点恢复 —— 唤起前哪个 App 有焦点 → 回贴后是否回到那个 App
+判定：⏭ SKIPPED（原因：TCC 权限 —— 触发面被系统拒绝）
+
+【为什么 SKIPPED，而不是 FAIL】
+本项必须「唤起 QuickBar → 选中一条 → 回贴」才能观察焦点，
+而唤起这一步依赖全局热键投递 ⇒ 需要「辅助功能」权限。
+实测：osascript 'System Events' → -1728「os允许辅助访问」；AXIsProcessTrusted = false
+⇒ 本次**无法验证**，按清单口径记 SKIPPED 并写明原因，不得记 PASS。
+
+【源码事实（供人工复测时对照）】
+· 回贴路径存在：ClipboardMonitor / ClipboardStore 有 paste-back 相关实现
+· 2.x 参考测试线索：清单列的 ImagePreviewPanelTests / SensitiveDetectorTests 命中
+  `Focus` 关键词，但那是**关键词相近的其它测试**，不能据此认为本项已被自动化覆盖
+
+【人工复测步骤（需辅助功能权限）】
+1. 打开两个 App（如「访达」+「备忘录」），把焦点停在备忘录
+2. 按 ⌘⇧V 唤起 QuickBar ⇒ 观察备忘录是否失焦（QuickBar 应抢焦点）
+3. 在 QuickBar 里选中一条 ⇒ 回贴 ⇒ **观察焦点是否回到备忘录**
+4. 记录：回到 / 没回到 / 回到但需要多按一次 Tab

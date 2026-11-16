@@ -1,0 +1,42 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：4 自动更新 —— 检查/下载/安装三段；镜像源回退；最低系统版本门槛
+判定：◐ 检查段 PASS（运行时+网络实测） / 下载·安装段未做（破坏性，明确不执行）
+
+【已实测 PASS —— 检查段】
+· 运行时证据（UserDefaults 实测）：
+    SULastCheckTime = "2026-11-16 02:16:29 +0000"（= 本地 10:16:29）
+    LastPrimaryAppcastItemDate = "2026-08-07 04:48:54 +0000"
+    SUHasLaunchedBefore = 1
+  ⇒ 启动后约 1 秒就完成了一次检查（app 启动时刻 10:16:28）
+· 网络证据（os_log CFNetwork）：10:16:29.484 收到 302 → 10:16:29.770 收到 200
+  （1.29s，request 386B / response 1657B）⇒ feed 真的被拉下来了
+· 配置（构建产物 Info.plist 实测）：
+    SUFeedURL = https://github.com/irykelee/clipmemory/releases/latest/download/appcast.xml
+    SUEnableAutomaticChecks = 1
+    SUPublicEDKey = 5c0ebj7YORA7QE2jxg6fLQtXAHcE9576hQ8b1ggd0IE=（EdDSA 公钥存在）
+· 用户的更新源策略：UpdateFeedPolicy = gitee（走镜像，不走主渠道）
+
+【已实测 —— 镜像源回退是刚需，不是摆设】
+本机实测三条渠道（curl -L，2026-11-16）：
+    https://github.com/irykelee/clipmemory/releases/latest/download/appcast.xml
+        ⇒ HTTP 000（直连不通；本机网络环境所致）
+    https://gitee.com/irykelee/clipmemory/raw/main/appcast.xml
+        ⇒ HTTP 200，23221 字节
+    https://cdn.jsdelivr.net/gh/irykelee/clipmemory@main/appcast.xml
+        ⇒ HTTP 200，23257 字节
+⇒ 主渠道不可达时 Gitee/jsDelivr 两条镜像都可用 ⇒ 回退路径成立
+
+【已实测 —— 最低系统版本门槛】
+appcast 解析（Gitee 镜像实测，36 个 item）：
+    最新 item：sparkle:version=2.10.0-beta.1，shortVersionString=2.10.0
+    minimumSystemVersion=13.0
+    本机 macOS 27.2.1 ≥ 13.0 ⇒ 门槛通过（不会因系统版本被拦）
+
+【未做 —— 下载段与安装段】
+· 下载会真实覆盖安装包、安装会替换正在运行的 App ⇒ 属于破坏性操作，
+  本次明确不执行（记录为「未验证」，不记 PASS）
+
+【人工复测步骤】
+设置 → 更新 → 「立即检查更新」⇒ 观察是否提示 2.10.0-beta.1；
+再点下载，观察下载进度与 EdDSA 签名校验提示（篡改 appcast 应被拒绝）

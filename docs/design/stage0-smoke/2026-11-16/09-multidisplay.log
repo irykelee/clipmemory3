@@ -1,0 +1,21 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：9 多显示器 —— QuickBar 在哪块屏弹出、跨屏拖拽、非主屏时的坐标
+判定：⏭ SKIPPED（原因：本机只有一块显示器 —— 硬件条件不具备）
+
+【实测 —— 显示器拓扑】
+system_profiler SPDisplaysDataType 实测：
+    Apple M4（10 核）/ Displays:
+      27GX: Resolution 5120x2880 (5K), UI Looks like 2560x1440 @160Hz,
+            Main Display: Yes, Mirror: Off, Online: Yes
+    Resolution 出现次数 = **1**
+⇒ 本机**只有一块屏** ⇒ 无法造出「第二块屏」这个前提 ⇒ 本项无法验证。
+
+【附带的可核事实（源码）】
+· ClipMemory 2.x 的窗口定位逻辑按 NSScreen 处理（本项的判定点之一就是坐标）
+· 清单第 1 节列的 NSScreen / Display 命中 9 个文件，但属**关键词相近**的其它测试
+
+【人工复测步骤（需接第二块显示器）】
+1. 接上第二块屏，确认系统识别为「非主屏」
+2. 把主屏设为另一个 ⇒ 唤起 QuickBar ⇒ 观察弹在哪块屏、坐标是否在可见区域
+3. 把 QuickBar 拖到第二块屏 ⇒ 唤起 ⇒ 观察是否仍弹在第二块屏

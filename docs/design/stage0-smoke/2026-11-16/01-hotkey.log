@@ -1,0 +1,30 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：1 全局热键 —— 默认键位是否可改、是否与其他 App 冲突、IME 状态下是否仍可靠
+判定：◐ 部分可验（配置面 PASS / 触发面 SKIPPED）
+
+【已实测 PASS —— 配置面】
+· UserDefaults 实测值：HotKeyKeyCode=9、HotKeyModifiers=768
+  ⇒ 9 = kVK_ANSI_V，768 = cmdKey(256) | shiftKey(512) ⇒ 实际键位 **⌘⇧V**
+  ⇒ 与源码默认值一致（HotKeyManager.swift:10 defaultConfig = kVK_ANSI_V + cmdKey|shiftKey）
+· 键位「可改」：源码 Settings/GeneralSettingsView.swift:106 `isRecordingHotKey = true`
+  ⇒ 设置页有按键录制入口；HotKeyManager.swift:25-26 把 keyCode/modifiers 落 UserDefaults
+
+【源码事实 —— 冲突检测存在，但只在日志里】
+· HotKeyManager.swift:297 RegisterEventHotKey(...) 返回值被检查
+· HotKeyManager.swift:315 logger.error("Hotkey ... is already registered by another app
+  or ClipMemory instance — global hotkey inactive")
+  ⇒ ⚠️ 冲突会被**记录**（logger.error），但**没有用户可见的提示**（无 NSAlert / 无横幅）
+  ⇒ 按 2.x 自己的《报错→重试→用户可见》三环节标准，这条路径缺「用户可见」一环
+  ⇒ 登记为迁移约束候选（见清单 §4）
+
+【SKIPPED —— 触发面（原因：TCC 权限）】
+· 触发全局热键需要向系统投递按键事件。实测被系统拒绝：
+  osascript 'System Events' → 错误 -1728「osascript 不允许辅助访问」
+  AXIsProcessTrusted = false
+· 因此以下两条**未验证**（不得记 PASS）：
+  ① 唤起 QuickBar 的端到端触发
+  ② IME 组合态下热键是否仍可靠
+· 人工复测步骤（需先给终端「辅助功能」权限）：
+  在任意 App 中按 ⌘⇧V ⇒ 应弹出 QuickBar；切到中文输入法处于拼音组合态时再按 ⌘⇧V
+  ⇒ 应仍能弹出，且不吞键

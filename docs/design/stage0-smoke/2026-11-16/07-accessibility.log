@@ -1,0 +1,20 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：7 辅助功能 —— VoiceOver 朗读、焦点顺序、控件可访问性标签
+判定：⏭ SKIPPED（原因：TCC 权限 —— 无法读取 AX 树）
+
+【为什么 SKIPPED】
+· 实测 AXIsProcessTrusted = false ⇒ AXUIElementCopyAttributeValue 全部取不到值
+· 实测系统菜单栏 AXMenuBar 取不到（osascript 同报 -1728）
+· ⇒ 读不到 AX 树 ⇒ 既读不到控件标签，也读不到焦点顺序
+  （VoiceOver 的朗读依赖同一套 AX 标签，所以标签读不到 ⇒ 朗读也无法验）
+
+【源码事实（说明这一项在 2.x 里是有投入的）】
+· 2.x 有专门的回归测试：AccessibilityHintTests.swift（清单第 1 节列为线索）
+· SafeModeBanner.swift:78-79 / 126-127 显式设置了 accessibilityLabel / accessibilityValue
+  ⇒ 2.x 在关键 UI 上是有做可访问性标注的（这是源码事实，不是运行时验证）
+
+【人工复测步骤（需辅助功能权限）】
+1. 打开 VoiceOver（⌘F5）⇒ 打开主窗口 ⇒ 逐控件听朗读
+2. 用 ⌘F3 / Tab 走一遍焦点顺序 ⇒ 记录顺序是否合理、是否有读不出的控件
+3. 重点：主窗口的条目列表、侧边栏、工具栏按钮、设置页各分段

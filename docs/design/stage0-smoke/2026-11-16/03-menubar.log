@@ -1,0 +1,32 @@
+项号 / 项名 / 环境（OS 版本 + 硬件）/ 操作步骤 / 观察结果
+"
+被测项：3 菜单栏 —— 状态栏图标、右键菜单项、拖拽行为
+判定：◐ 图标 PASS（运行时日志） / 右键菜单 ⛔ 2.x 根本没有 / 拖拽 SKIPPED（TCC）
+
+【已实测 PASS —— 状态栏图标确实创建】
+os_log 实测（process == ClipMemory，2026-11-16 10:16:28）：
+  [com.apple.FrontBoard:SceneExtension] Realizing settings extension
+      __NSStatusItemSceneHostSettings__ on FBSSceneSettings
+  [com.apple.FrontBoard:SceneExtension] Realizing settings extension
+      __NSStatusItemSceneClientSettings__ on FBSSceneClientSettings
+  [com.apple.FrontBoard:Common] Requesting scene
+      <FBSScene: ...; com.apple.appkit.status-items:BCAC5D1B-8BE9-4699-91AC-A0A6A53609FD>
+      from com.apple.MenuBarAgent.systemservices
+  [com.apple.FrontBoard:Common] Request for <FBSScene: ...> complete!   ← 状态栏项已就位
+⇒ 附带：状态栏项由 MenuBarAgent 托管，**不出现在 CGWindowList 的 app 窗口列表里**
+  （CGWindowList 实测 169 个窗口，其中 ClipMemory 0 个 —— 工具本身正常，是托管方式所致）
+
+【⛔ 源码事实 —— 2.x 的状态栏项「没有右键菜单」】
+· AppDelegate.swift:763 `button.target = self; button.action = #selector(statusItemClicked)`
+  ⇒ 状态栏按钮只有**点击**动作，没有 `statusItem.menu = ...` 的赋值（全文检索无此赋值）
+⇒ ⇒ 清单里的「右键菜单项」在 2.x **不存在可继承的行为**；
+   v3 若要提供右键菜单属于**新增功能**，不是「继承 2.x」。
+· AppDelegate.swift:937 `statusItem?.button?.toolTip = L10n.appName` ⇒ tooltip 为应用名
+· AppDelegate.swift:770-793 statusItemClicked：若存在待清理的回收站条目
+  （pendingTrashPurgeCount > 0），点击会**先弹删除确认**而不是打开 QuickBar
+  ⇒ 这是 2.x 的既有交互，v3 若保留需保持一致（且必须可见）
+
+【SKIPPED —— 拖拽行为（原因：TCC 权限，无法拖拽 + 无屏幕录制权限无法取证）】
+
+【人工复测步骤】
+左键点状态栏图标 ⇒ 弹 QuickBar；把图标拖到菜单栏别处 ⇒ 位置是否跟随/是否记住
