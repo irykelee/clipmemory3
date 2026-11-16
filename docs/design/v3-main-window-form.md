@@ -83,6 +83,10 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 >   `javascript:` 的冒号**可以是实体编码**（`javascript&#58;` 在属性值里先解码 ⇒ 浏览器照常执行）；
 >   ⇒ 两者都必须识别，否则「本该报却不报」。
 >   另外 **HTML 注释里的 JS 不执行** ⇒ 不该算 JS 上下文（早先没剥注释 ⇒ 假阳性）。
+>   同样地，**raw text 元素**（`<textarea>` / `<title>` / `<noscript>` / `<xmp>` / `<noembed>` /
+>   `<noframes>` / `<iframe>`）的内容是**纯文本**，里面的 `<script>` 也不执行（Chromium 实测确认）
+>   ⇒ 扫描前剥掉它们的**内容**；但**开标签要保留** —— `srcdoc="<script>…"` 的内容会作为
+>   **独立文档**解析并运行 ⇒ 那是真执行，必须报。
 > · **R6 里的字符串字面量必须大小写不敏感**（`setAttribute('STYLE',…)` / `createElement('STYLE')`）——
 >   JS **方法名**是大小写敏感的（`SetAttribute` 根本不是 API），但 HTML 的**属性名**与**标签名**
 >   是大小写不敏感的 ⇒ 那两个字面量照字面匹配就是一个绕过口。
@@ -237,7 +241,7 @@ cd /Users/iryke/Projects/ClipMemory3
 # 守卫（静态判据 G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6）
 python3 Scripts/lint-main-window-layout.py
 
-# 守卫的变异验证（71 项 = 1 项基线 + 51 项违规注入 + 18 项假阳性断言 + 1 项套件自身单元自检；CI 同跑这一条）
+# 守卫的变异验证（76 项 = 1 项基线 + 52 项违规注入 + 22 项假阳性断言 + 1 项套件自身单元自检；CI 同跑这一条）
 python3 Scripts/lint-main-window-layout-mutation-suite.py
 
 # 样稿（运行时读数 W1 / W2 / W3）

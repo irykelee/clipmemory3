@@ -466,6 +466,16 @@ case("假阳性 min-height: 0e2px（科学计数法也是 0）", expect_red=Fals
      mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
                  ".entries-list { display: grid; gap: 2px; min-height: 0e2px; }"))
 
+# ── raw text 元素：内容是**纯文本**，里面的 <script> 不执行 ─────
+for _tag in ("textarea", "title", "noscript", "iframe"):
+    case(f"假阳性 <{_tag}> 里的伪 <script>（raw text，不执行）", expect_red=False, kind="fp",
+         mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+         f'<div id="stage"></div>\n<{_tag}><script>document.createElement(\'style\')</script></{_tag}>'))
+# ⚠️ 但 `srcdoc` 的内容会作为**独立文档**解析并运行 ⇒ 必须报
+case("R6 <iframe srcdoc=> 里的未转义 <script>（会作为独立文档执行）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<iframe srcdoc="<script>document.createElement(\'style\')</script>"></iframe>'))
+
 # ── 套件自身辅助函数的单元自检 ───────────────────────────────
 # 诱饵场景：文件名里带「错误：」⇒ 首现位置落在文件清单行 ⇒ 若锚点是「首个出现位置」，
 # 切出的「错误段」会把**违规段**也包进去 ⇒ 错误文案断言能被违规文案顶替 ⇒ 假绿。

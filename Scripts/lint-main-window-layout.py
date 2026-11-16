@@ -417,11 +417,37 @@ _JS_URL_ATTR_RE = re.compile(
     r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
 # HTML 注释：里面的一切都**不执行** ⇒ 不该算 JS 上下文
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+# ⚠️ **raw text 元素**：`<textarea>` / `<title>` / `<xmp>` / `<noembed>` / `<noframes>` /
+#    `<noscript>` / `<iframe>` 的内容是**纯文本**，不是标签 ⇒ 里面的 `<script>` **不执行**
+#    （Chromium 实测确认）。
+#    ⇒ 剥掉它们**的内容**，免得把「文本里长得像标签的东西」当成 JS。
+#    （`<style>` / `<script>` 本身是另外两类，分别按 CSS / JS 处理，不在这里剥。）
+# ⚠️ **只剥内容，保留开标签** —— 开标签里的 `srcdoc="<script>…"` 是**真的会执行**的
+#    （srcdoc 内容会作为独立文档解析并运行）⇒ 连开标签一起剥掉会漏报。
+_RAW_TEXT_RE = re.compile(
+    r"(?P<open><(?P<tag>textarea|title|xmp|noembed|noframes|noscript|iframe)\b"
+    r"(?:\"[^\"]*\"|'[^']*'|[^>])*?>)"
+    r"(?P<body>.*?)"
+    r"(?P<close></(?P=tag)\s*>)",
+    re.S | re.I)
 
 
 def _strip_html_comments(text: str) -> str:
     """把 HTML 注释替换成等长空白（保留偏移与换行）⇒ 注释里的 JS 不再被当成执行上下文。"""
     return _HTML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def _strip_raw_text(text: str) -> str:
+    """把 raw text 元素（textarea / title / noscript / …）的**内容**替换成等长空白。
+
+    ⇒ 里面的「长得像标签的文本」不会被当成 JS 上下文（它们不执行）。
+    ⇒ **开标签保留** —— `srcdoc` 属性里的 script 是会执行的。
+    """
+    def repl(m: "re.Match[str]") -> str:
+        return (m.group("open")
+                + re.sub(r"[^\n]", " ", m.group("body"))
+                + m.group("close"))
+    return _RAW_TEXT_RE.sub(repl, text)
 
 
 def js_url_values(text: str):
@@ -448,7 +474,7 @@ def js_regions(text: str) -> list[tuple[str, int]]:
 
     返回 [(代码片段, 该片段在原文件中的起始偏移)] —— 偏移用于把违规行号算准。
     """
-    src = _strip_html_comments(text)
+    src = _strip_raw_text(_strip_html_comments(text))
     out: list[tuple[str, int]] = []
     for m in _SCRIPT_RE.finditer(src):
         out.append((m.group(1), m.start(1)))
