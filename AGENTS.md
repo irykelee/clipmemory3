@@ -1,0 +1,169 @@
+# ClipMemory 3.0 — 工作规约（AGENTS.md）
+
+> 本文件是 **3.0 仓库**的工作规约，**每次会话注入**。
+>
+> ⚠️ **2026-11-17 建立。此前本仓没有 `AGENTS.md` / `CLAUDE.md`** ⇒ 会话注入的是 **2.x 的**
+> `/Users/iryke/Projects/ClipMemory/CLAUDE.md`（Swift / SwiftUI、CryptoService、Sparkle 发版、
+> Cask 打包、7 语种 README……）⇒ **极易误判「正在改 2.x」**。
+> ⇒ **动手前先确认仓库归属**：`pwd` + `git remote -v`。
+
+---
+
+## 0. 仓库身份与边界（先读这条）
+
+| | **3.0（本仓）** | 2.x（另一个仓） |
+|---|---|---|
+| 路径 | `/Users/iryke/Projects/ClipMemory3` | `/Users/iryke/Projects/ClipMemory` |
+| 远端 | `irykelee/clipmemory3`（私有） | `irykelee/clipmemory` |
+| 技术栈 | Rust workspace（`core` + `platform/*` + `tools/*`） | Swift / SwiftUI / XcodeGen / SwiftLint |
+| 阶段 | 重置中，**阶段 0** | 2.10.0 生产版 |
+
+- **2.x 是只读的**：可以读、可以从源码构建来取证，但**不改它**。
+  G0-1 冒烟就是把 2.x 构建成 2.10.0 当**被测对象**，证据落在**本仓**
+  `docs/design/stage0-smoke/2026-11-16/`。
+- 本仓与 2.x **无共享代码、无子模块、无交叉构建**。3.0 是 **v3 独立建库**（总纲 §6.2）。
+
+## 1. 唯一决策来源
+
+`docs/design/v3.0-reset-plan.md` 是 3.0 的**总纲**：
+§1 决策摘要 · §4 核心规则 · §5 UI 选型 · §6 存储与迁移 · §7 阶段与门表 ·
+§8 UI 与设计语言约束 · §12 风险登记 · §13 未决事项 · §14 命令与证据要求。
+**冲突时以总纲为准**；本仓其它文档是总纲的展开，**不是平级来源**。
+
+设计侧的三个单一来源（**不得另起第二份**）：
+
+| 内容 | 唯一来源 |
+|---|---|
+| 令牌**值** | `design/tokens.css` |
+| 键盘 / 交互契约 | `design/interaction.md` |
+| 角色定义 + 取值出处 + 定稿结论 + 遗留项 | `design/design-tokens.md` |
+
+**视觉语言 = A · Local Slot；信息架构 = B · Continuum**（用户 2026-11-15 拍板的混合方向）
+⇒ 不得混用两套；**材质层（玻璃 / 投影）整层删除**；状态色由**平台原生语义色**承担。
+构成表、淘汰理由、不再维护声明、遗留项 LEG-1…7 ⇒ `design/design-tokens.md` §7。
+
+## 2. 阶段与门（总纲 §7）
+
+阶段 0 → 1 → 2 → 3 → 4 → 5。**每阶段必须独立可演示、可回滚。**
+
+当前状态（2026-11-17）：
+
+| 门 | 状态 |
+|---|---|
+| G0-1 | ⚠️ **未满足** —— 2 PASS / 5 部分 / 1 N/A（2 焦点恢复）/ 2 SKIPPED（8 锁屏、9 多显示器） |
+| G0-2 | ◐ 部分完成（文本路径三平台已实测；图片路径未真正跑到） |
+| G0-3 | ⛔ 未完成 |
+| G0-4 | ⛔ 未完成 |
+| G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测） |
+| G0-6 | ◐ 部分完成（10K 语料与启动/内存/CPU 基线未采集） |
+| G1-6 | ◐ 部分完成（深浅色重拍未做） |
+| **G1-7** | 🟢 **已定稿**（2026-11-16，令牌值已落盘） |
+| **G1-8** | 🟢 **已定稿**（主窗口形态：双形态 + 手动切换 + 零预留） |
+
+⇒ **G1-7 / G1-8 未定稿不得进入阶段 3 的生产垂直切片**（现已满足）。
+
+## 3. 核心规则（总纲 §4.2，不可协商）
+
+1. `core` 不 import 任何 UI 工具包，也不直接调用 Keychain / DPAPI / Secret Service / 系统剪贴板。
+2. UI 只通过 command/query 获取不可变快照，不直接执行 SQL，不持有数据库锁。
+3. 所有写操作进入**单写者串行命令流**；读取使用一致快照；锁定、退出、窗口关闭必须取消或排空相应任务。
+4. 剪贴板回调只产生事件，**不在 OS 回调线程中**解密、搜索或写库。
+5. 剪贴板条目保留原始表示与元数据；跨平台内部模型不得把富文本、HTML、图片或文件静默压成纯文本。
+6. `unsafe` 目标为 0；确需使用时必须有隔离契约、审计记录和针对性测试。
+7. 异步运行时、SQLite 绑定和具体 crate 在原型阶段确定并**锁定版本**，不以「最新」替代适配性验证。
+
+**机器强制**：`core/tests/architecture.rs` —— core 无依赖 / 平台层不重定义 core 类型 / 平台层依赖 core
+⇒ 不靠人记，违反即 `cargo test` 变红。
+
+## 4. 构建与检查
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo +1.85 build --workspace --locked          # MSRV（edition 2024 的最低要求）
+
+# 设计侧守卫
+python3 Scripts/lint-main-window-layout.py                 # 版式守卫（G1-8，**已冻结**）
+python3 Scripts/lint-main-window-layout-mutation-suite.py   # 129 项变异验证（断言命中预期规则号）
+python3 Scripts/measure-token-contrast.py                  # 令牌 WCAG 2.2 实测 + 文档 ↔ tokens.css 同步
+actionlint .github/workflows/design-guard.yml .github/workflows/stage0.yml
+```
+
+CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `wayland-feature-check` / `probe` 三平台）
+＋ `.github/workflows/design-guard.yml`（job `main-window-layout` 版式守卫 ＋ job `token-contrast` 令牌守卫）。
+
+> ⚠️ **版式守卫已冻结**（`docs/design/v3-main-window-form.md` §6）：不再做对抗加固、不扩充变异套件。
+> 发现新的绕过口 ⇒ **只记录**到该文件 §3.1c，**不改代码**；
+> **不得**再以「守卫有洞」为由推迟产品侧工作。
+
+## 5. 冻结清单（改动即报红）
+
+`Scripts/frozen-design-candidates.json` 用 sha256 锚定三份原型 HTML：
+
+- `docs/design/clipmemory-v3-slot.html`（A · Local Slot）
+- `docs/design/clipmemory-v3-native.html`（B · Continuum）
+- `docs/design/clipmemory-v3-design.html`（第一代）
+
+它们是**历史候选快照**，内容**不再修改**（**含不改写成引用 `tokens.css`**）。
+理由见 `design/design-tokens.md` §7.3 —— 改写会销毁它们作为历史证据的价值，
+也会让「G1-8 判定了它们哪些版式」这条结论失去可核对的对象。
+⇒ **要改令牌就改 `design/tokens.css`**，不要动原型。
+
+## 6. 证据纪律（总纲 §14）
+
+每份报告必须含：`git commit / dirty 状态`、OS 与硬件、构建 profile 与工具链版本、语料 hash、原始输出与失败日志。
+
+**「退出码 0」不等于通过。** 具体地：
+
+- 「没测到」≠「没有」—— 判据必须**能证伪**：至少两种解释要能被区分开；
+- 「CI 绿」≠「能力具备」—— 看中间产物 / 依赖树 / 实际行为，不看退出码；
+- 断言要**限定范围**：「我测过了」必须限定到「我测的那条路径」；
+- **手写数字当契约必然腐烂** —— 凡是把真值抄进文档当可读副本，必须**同一轮**写出机器同步检查，
+  并做**变异验证**（改了它必须报红；没验证过的同步检查等于没有）；
+- **规范文档的主张 ≠ 原型 / 代码的实现** —— 引用方向文档前要去实现里反证，
+  且不得把「规范性主张」升格成「事实断言」。
+
+## 7. 协作方式
+
+- **任何事做完必须有独立核验**：主 agent 自己做 ⇒ 必须 spawn **独立子 agent** 严格核查；
+  核验期间**不提交 / 不推送**，且**核验对象不得中途改动**。
+- 核验要**能证伪**：只断言「变红」太弱（别的规则变红也会被算成通过）⇒ 断言**命中预期的规则号**。
+- 技术选型**不要问用户**：自己判断并执行，只交付**可度量结果**（准确率 / 速度 / 对比度 / 退出码）。
+- 纯审美 / 方向性决策**必须给样稿由用户拍板**。
+- 破坏性操作走 `/Users/iryke/.minimax/bin/mavis-trash`（`rm -rf` 被全局 deny）；
+  `bash` 里 `awk` / `sed` / `sed -E` 被 deny ⇒ 用 Python。
+- 推送：远端是 ghfast.top 镜像 ⇒ 遇 ref 广播陈旧用
+  `gh api -X PATCH repos/irykelee/clipmemory3/git/refs/heads/main -f sha=<新sha> -F force=false`；
+  `gh` 命令带 `-R irykelee/clipmemory3`。
+
+## 8. 已知坑
+
+1. **规约与工作仓不同源** —— 本文件建立前，会话注入的是 2.x 的 CLAUDE.md ⇒ 会误判在改 2.x。
+   **动手前先 `pwd` + `git remote -v`。**
+2. **2.x 的发版规约对 3.0 不适用** —— 3.0 没有 `project.yml` / `Casks/` /
+   `docs/RELEASE_PUSH_CHECKLIST.md` / `pre_push_verify.sh` ⇒ 2.x 那套 A–E 发版清单在此**查实不适用**，
+   写进 commit message 说明理由，**不要静默跳过**。
+3. **`arboard` 的 Wayland 后端默认不编译，且初始化失败时静默回退 X11**
+   ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。CI 的 `wayland-feature-check` job 专门防这个假绿
+   （断言依赖树里真的出现 wl-clipboard-rs）。
+4. **测 macOS 系统语义色**要避开 `NSApp`（无 GUI 上下文时为 nil ⇒ Swift trap），
+   且 `NSColor(named:)` 对系统色返回 nil ⇒ 用**静态属性** + `NSAppearance.performAsCurrentDrawingAppearance`。
+
+## 9. 相关文件
+
+| 文件 | 作用 |
+|---|---|
+| `docs/design/v3.0-reset-plan.md` | **总纲**（唯一决策来源） |
+| `design/design-tokens.md` | 令牌角色 + 取值出处 + §7 定稿结论 + 遗留项 |
+| `design/tokens.css` | 令牌值单一来源 |
+| `design/interaction.md` | 键盘 / 交互契约 |
+| `docs/design/v3-main-window-form.md` | 主窗口形态定稿（G1-8）+ **守卫冻结条款** §6 |
+| `docs/design/stage0-macos-smoke-checklist.md` | G0-1 十项冒烟清单与判定 |
+| `docs/design/stage0-support-matrix.md` | 三平台支持矩阵、未验证项与风险 |
+| `docs/design/stage0-pre-stage1-cleanup.md` | 阶段 0 收尾清单（含状态对齐与断链检查口径） |
+| `docs/design/stage0-smoke/2026-11-16/` | G0-1 原始证据（10 log + 1 txt + 6 PNG） |
+| `docs/design/ui-lock-contract.md` | 应用锁语义契约（锁定态可见性，与令牌正交） |
+| `Scripts/frozen-design-candidates.json` | 冻结候选清单（sha256 锚定） |
+| `Scripts/measure-token-contrast.py` | 令牌守卫（WCAG 实测 + 文档同步） |
+| `Scripts/lint-main-window-layout.py` | 版式守卫（**已冻结**） |

@@ -62,6 +62,7 @@
 ## 目录结构
 
 ```text
+AGENTS.md                      本仓工作规约（每次会话注入）：仓库边界 / 总纲为准 / 核心规则 / 证据纪律
 core/                        Rust 平台无关核心（类型 + ClipboardPort trait；无任何 OS 依赖）
 design/                      共享设计令牌与 UI 验收基线（G1-7 已落盘：tokens.css 单一来源 + interaction.md 键盘契约）
   tests/architecture.rs        机器守卫：core 无依赖 / platform 不重定义 core 类型
