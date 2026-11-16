@@ -129,10 +129,15 @@ def is_zero_length(value: str) -> bool:
     · 精确 0 写法（`0` / `0px` / `0%` …）⇒ 是
     · 任何单位的 0（`0vh` / `0pt` / `0cm` / `00px` / `0.0px`）⇒ 是
     · `calc(0px)` / `calc(0px + 0%)` ⇒ 是（每个数值分量都是 0）
-    · `var(--h)`（数值未知）⇒ **不是** —— 守卫生效范围取 fail-closed：
+    · `var(--h)` / `var(--h, 0px)`（数值未知）⇒ **不是** —— 守卫生效范围取 fail-closed：
       **证不出它是 0，就不能放过**（宁可多问一句，也不放过一个可能是 700px 的地板）。
+      ⚠️ `var(--h, 0px)` 的**兜底值是 0** 也一样不算数 —— `--h` 一旦被定义成 700px，
+      生效值就是 700px ⇒ 兜底值不能拿来当「它是 0」的证据。
     """
     v = normalize_min_height(value)
+    if "var(" in v:
+        # 变量取值 ⇒ 数值不可知 ⇒ 不能证明是 0（兜底值也不行）
+        return False
     if v in ZERO_MIN_HEIGHT:
         return True
     nums = _NUM_RE.findall(v)
@@ -351,11 +356,16 @@ def grid_columns_violates(value: str) -> bool:
 # 整段注入 ⇒ 守卫**看不见内容** ⇒ 必报。
 R6_BLIND_PATTERNS = (
     (r"insertRule\s*\(", "insertRule()", "运行时插入 CSS 规则"),
-    (r"createElement\s*\(\s*['\"]style['\"]\s*\)", "createElement('style')", "运行时创建 <style>"),
+    # ⚠️ 只把**字符串字面量**做成大小写不敏感（`(?i:…)`）——
+    #    JS 方法名本身是大小写敏感的（`SetAttribute` 不是 API），但
+    #    HTML 的**属性名**与**标签名**是大小写不敏感的：
+    #    `setAttribute('STYLE', …)` 真的会把 style 属性设上、`createElement('STYLE')`
+    #    真的造得出 <style> ⇒ 这两个字面量必须大小写不敏感，否则就是一个绕过口。
+    (r"createElement\s*\(\s*(?i:['\"]style['\"])\s*\)", "createElement('style')", "运行时创建 <style>"),
     (r"\.style\.cssText\s*\+?=", "element.style.cssText =", "整体覆盖 cssText"),
     (r"\.style\.textContent\s*\+?=", "element.style.textContent =", "写入 <style> 文本"),
     (r"\.style\.setProperty\s*\(", "element.style.setProperty(", "按属性写入内联样式"),
-    (r"setAttribute\s*\(\s*['\"]style['\"]", "setAttribute('style', …)", "通过 style 属性注入"),
+    (r"setAttribute\s*\(\s*(?i:['\"]style['\"])", "setAttribute('style', …)", "通过 style 属性注入"),
     (r"\.replaceSync\s*\(", "sheet.replaceSync(", "构造式样式表"),
     (r"adoptedStyleSheets", "adoptedStyleSheets", "挂载构造式样式表"),
 )

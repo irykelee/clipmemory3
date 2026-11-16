@@ -349,6 +349,12 @@ case("R2 min-height: var(--h)（证不出是 0 ⇒ fail-closed 报红）", expec
 case("R2 min-height: calc(100% - 700px)（有非零分量）", expect_rules={"R2"},
      mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
                  ".entries-list { display: grid; gap: 2px; min-height: calc(100% - 700px); }"))
+case("R2 min-height: var(--h, 0px)（兜底值是 0 也证不出是 0 ⇒ 报）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: var(--h, 0px); }"))
+case("R2 min-height: clamp(0px, 700px, 900px)（含 700 量级 ⇒ 报）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
+                 ".entries-list { display: grid; gap: 2px; min-height: clamp(0px, 700px, 900px); }"))
 
 # ── R6 的扫描范围：**只扫 JS 上下文**，不扫正文 ────────────────
 # ⚠️ 早先 R6 扫全文 ⇒ 把「文档正文里描述这些 API 的文字」误判成违规
@@ -365,6 +371,14 @@ case("R6 内联 on* 事件属性里注入样式（JS 上下文，仍须报）", 
 case("R6 javascript: URL 里注入样式（JS 上下文，仍须报）", expect_rules={"R6"},
      mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
      '<div id="stage"></div>\n<a href="javascript:document.querySelector(\'.entries-list\').style.minHeight=\'700px\'">x</a>'))
+# ⚠️ HTML 的**属性名 / 标签名大小写不敏感** ⇒ `setAttribute('STYLE',…)` 与
+#    `createElement('STYLE')` 都是真的 ⇒ 字面量必须大小写不敏感，否则是绕过口。
+case("R6 setAttribute('STYLE', …)（HTML 属性名大小写不敏感 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<script>x.setAttribute(\'STYLE\',\'min-height:700px\');</script>'))
+case("R6 createElement('STYLE')（HTML 标签名大小写不敏感 ⇒ 仍须报）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, '<div id="stage"></div>',
+     '<div id="stage"></div>\n<script>var s=document.createElement(\'STYLE\');</script>'))
 
 # ── 汇总 ────────────────────────────────────────────────────
 print()
