@@ -15,7 +15,7 @@
 | **共享 design-tokens**（统一语义角色 + 三套原型变量映射 + 键盘契约收敛点） | [`design/design-tokens.md`](design/design-tokens.md) |
 | **主窗口形态定稿**（G1-8 / ID-V3-0011：双形态 + 手动切换 + 零预留，含实测与遗留项） | [`docs/design/v3-main-window-form.md`](docs/design/v3-main-window-form.md) |
 | 主窗口形态样稿（自带运行时量测读数） | [`docs/design/v3-main-window-preview/index.html`](docs/design/v3-main-window-preview/index.html) |
-| 主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 六条静态判据，CI job `design-guard`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
+| 主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 **七条**静态判据，CI job `design-guard`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
 | 阶段 1 前的仓库整理清单（9 项体检，带状态） | [`docs/design/stage0-pre-stage1-cleanup.md`](docs/design/stage0-pre-stage1-cleanup.md) |
 | 项目审查报告（2026-11-13 冻结快照） | [`docs/PROJECT_REVIEW_2026-11-13.md`](docs/PROJECT_REVIEW_2026-11-13.md) |
 | 2.x 生产仓（历史资产、缺陷知识、加密格式） | 仓库 `irykelee/clipmemory`（见下方「与 2.x 仓的关系」） |
@@ -69,7 +69,7 @@ platform/
 tools/
   stage0-probe/                能力探针（默认只读；输出仅元数据与长度）
 .github/workflows/stage0.yml    CI：lint / MSRV / Wayland 编译性 / 三平台探针
-.github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8-R1…R6 六条静态判据）
+.github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 七条静态判据）
 Scripts/
   lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
   lint-main-window-layout-mutation-suite.py
@@ -135,7 +135,7 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 ## 改动约定
 
 1. **先读总纲再动手**：总纲 §7 的门与 §13 的拍板时点是排期依据；§12 的 R1–R11 是**风险登记**。
-   ⚠️ **编号消歧**：风险登记的 `R1…R11` 与 G1-8 的版式判据 `G1-8-R1…R6` / `G1-8-W1…W3` **是两套不同的东西** ——
+   ⚠️ **编号消歧**：风险登记的 `R1…R11` 与 G1-8 的版式判据 `G1-8-R1` / `G1-8-R1b` / `G1-8-R2` … `G1-8-R6` / `G1-8-W1` / `G1-8-W2` / `G1-8-W3` **是两套不同的东西** ——
    后者在 [`docs/design/v3-main-window-form.md`](docs/design/v3-main-window-form.md) §3.1，引用时必须带 `G1-8-` 前缀。
 2. **验收必须能指向原始证据**：总纲 §14 规定了每份报告必须包含 `git commit / dirty 状态`、OS 与硬件、构建 profile 与工具链版本、语料 hash、原始输出与失败日志。**「任务退出码为 0」不能替代数据对账、人工 UI 验收或真机能力验证。**
 3. **原型里的「通过 N 项检查」目前不可复现**（无脚本、无结果文件）⇒ 不要把它当证据引用，除非同时落盘脚本与结果。

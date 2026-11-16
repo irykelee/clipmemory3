@@ -275,7 +275,7 @@
     </tr>
     <tr>
       <td><code>G1-8-R2</code></td>
-      <td>承载条目的容器<b>不得</b>声明 <code>min-height</code>（任何值）—— 高度由内容或用户拖拽决定</td>
+      <td>承载条目的容器<b>不得</b>声明 <code>min-height</code> / <code>min-block-size</code>（任何<b>非 0</b> 值；<code>0</code> 是「允许收缩」，不算违规）—— 高度由内容或用户拖拽决定</td>
       <td>静态扫描：条目容器规则（<code>.content</code> / <code>.entries-list</code> / <code>.entries-grid</code> / <code>.main</code> 等）不得出现 <code>min-height</code> / <code>min-block-size</code></td>
       <td class="dim">由守卫强制</td>
     </tr>
@@ -325,7 +325,7 @@
   <p style="margin:0 0 8px">本样稿的 CSS 约束由 <code>Scripts/lint-main-window-layout.py</code> 机器守卫，CI 与本地同一条命令：</p>
   <p class="mono" style="margin:0 0 8px; background:var(--soft); padding:10px 12px; border-radius:4px">python3 Scripts/lint-main-window-layout.py</p>
   <p style="margin:0">
-    守卫检查六件事（静态判据）：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code> / 显式多轨；
+    守卫检查七件事（静态判据）：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code> / 显式多轨；
     <b>R1b</b> 主窗口形态文件必须真的用上 <code>auto-fit</code>；<b>R2</b> 条目容器无 <code>min-height</code> / <code>min-block-size</code>；
     <b>R3</b> 存在手动形态切换控件；<b>R4</b> 渲染条目网格的文件必须声明 <code>&lt;!-- g1-8:main-window --&gt;</code>；
     <b>R5</b> 内联版式属性（栅格列数 / 预留高度）若元素没有语义类名 ⇒ 守卫判不了角色 ⇒ 报红；

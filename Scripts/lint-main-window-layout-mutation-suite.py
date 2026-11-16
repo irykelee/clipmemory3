@@ -12,10 +12,11 @@
 ⚠️ 它只在临时目录里改副本，**不碰仓库文件**。
 
 断言口径（别改这条，容易写成假绿）：
-  · `expect_rules` 给的是**候选规则号集合**，断言「至少命中其一」。
+  · `expect_rules` 给的是规则号集合，断言「**全部命中**」。
     只断言「变红」是不够的 —— 守卫可能因为别的规则变红（红是红了，但归因错了）。
-  · `expect_error=True` 用于「守卫的错误通道」用例（冻结清单类），
-    断言输出里出现「错误：」段 —— 这类问题不带规则号。
+    「至少命中其一」也太弱 ⇒ 一律用「全部命中」。
+  · `expect_error` 给的是**错误文案片段**，断言「错误：」段里**必须含它**。
+    只断言「有错误」同样太弱（报的是另一种错误也算过）⇒ 归因必须对。
   · `expect_red=False` 的用例是**假阳性断言**：任何一条违规都不许出现。
 """
 import hashlib
@@ -54,8 +55,11 @@ def hit_rules(out: str) -> set[str]:
     return set(re.findall(r"✗\s+(R\d+b?)\s", out))
 
 
-def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=False,
+def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=None,
          kind="inject"):
+    """expect_rules      —— 规则号集合，**必须全部命中**（归因错 = 红了也不算数）
+       expect_error     —— 「错误：」段里**必须包含**的文案片段（不给 = 不检查错误通道）
+       kind             —— baseline / inject / fp（只影响计数口径）"""
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td) / "repo"
         root.mkdir()
@@ -72,12 +76,18 @@ def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=Fal
         if not ok:
             why = f"期望{'红' if expect_red else '绿'}，实得{'红' if red else '绿'}"
         elif expect_rules and red:
-            if not (rules & set(expect_rules)):
+            missing = sorted(set(expect_rules) - rules)
+            if missing:
                 ok = False
-                why = f"期望命中规则 {sorted(expect_rules)} 之一，实得 {sorted(rules) or '（无）'}"
-        elif expect_error and not has_error:
-            ok = False
-            why = "期望走「错误：」通道（冻结清单类问题），但输出里没有"
+                why = (f"期望命中规则 {sorted(expect_rules)}（**全部**），"
+                       f"实得 {sorted(rules) or '（无）'}，缺 {missing}")
+        elif expect_error is not None:
+            if not has_error:
+                ok = False
+                why = f"期望走「错误：」通道且含 {expect_error!r}，但输出里没有"
+            elif expect_error not in out:
+                ok = False
+                why = f"「错误：」通道在，但文案不含 {expect_error!r} ⇒ 归因不对"
         elif not expect_red and has_error:
             ok = False
             why = "假阳性用例却报了「错误：」"
@@ -200,7 +210,7 @@ case("R6 JS setAttribute('style', …)", expect_rules={"R6"},
 case("R6 JS .style.setProperty('grid-template-columns', …)", expect_rules={"R6"},
      mutate=edit(PREVIEW_REL, STAGE,
      STAGE + '\n<script>g.style.setProperty("grid-template-columns","repeat(3,1fr)");</script>'))
-case("R6 JS innerHTML 拼出带 style 的标签", expect_rules={"R1", "R5"},
+case("R6 JS innerHTML 拼出带 style 的标签", expect_rules={"R1"},
      mutate=edit(PREVIEW_REL, STAGE,
      STAGE + '''
 <script>stage.innerHTML = '<div class="entries-grid" style="grid-template-columns: repeat(3,1fr)"></div>';</script>
@@ -219,11 +229,12 @@ case("R5 内联栅格无语义类名", expect_rules={"R5"}, mutate=edit(PREVIEW_
     STAGE + '\n<div style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>'))
 
 # ── 静态判据 R1b（主窗口形态文件必须真的用上 auto-fit） ──────
-case("R1b 主窗口形态文件没有 auto-fit", expect_rules={"R1b"}, mutate=edit(PREVIEW_REL,
+case("R1b 主窗口形态文件没有 auto-fit", expect_rules={"R1", "R1b"}, mutate=edit(PREVIEW_REL,
     "repeat(auto-fit, minmax(190px, 1fr))", "1fr 1fr"))
 
 # ── 冻结清单 ────────────────────────────────────────────────
-case("冻结文件内容漂移", expect_error=True, mutate=edit(FROZEN, "min-height: 700px", "min-height: 640px"))
+case("冻结文件内容漂移", expect_error="冻结文件已被改动",
+     mutate=edit(FROZEN, "min-height: 700px", "min-height: 640px"))
 
 
 def manifest_mutate(fn):
@@ -243,7 +254,8 @@ def _add_stale(m, root):
         "reason": "故意登记不违规的文件", "decided_by": "TEST", "frozen_at": "2026-11-15"})
 
 
-case("清单条目失效（登记了不违规的文件）", expect_error=True, mutate=manifest_mutate(_add_stale))
+case("清单条目失效（登记了不违规的文件）", expect_error="清单条目已失效",
+     mutate=manifest_mutate(_add_stale))
 
 
 def _drop_entry(m, root):
@@ -258,7 +270,8 @@ def _missing_field(m, root):
     m["entries"][0].pop("reason", None)
 
 
-case("清单条目缺必填字段", expect_error=True, mutate=manifest_mutate(_missing_field))
+case("清单条目缺必填字段", expect_error="缺少必填字段",
+     mutate=manifest_mutate(_missing_field))
 
 # ── 假阳性：这些都不该报红 ─────────────────────────────────
 case("假阳性 min-height: 0（允许收缩）", expect_red=False, kind="fp",

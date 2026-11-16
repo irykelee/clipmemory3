@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """ClipMemory 3.0 · 主窗口版式守卫（G1-8 / ID-V3-0011）
 
-强制六条静态判据：
+强制七条静态判据：
 
   R1   条目网格不得固定列数、不得 auto-fill；必须存在 auto-fit 栅格
   R1b  主窗口形态文件必须真的用上 auto-fit 栅格
