@@ -2,11 +2,15 @@
 # -*- coding: utf-8 -*-
 """ClipMemory 3.0 · 主窗口版式守卫（G1-8 / ID-V3-0011）
 
-强制三条静态判据：
+强制六条静态判据：
 
-  R1  条目网格不得固定列数、不得 auto-fill；必须存在 auto-fit 栅格
-  R2  承载条目的容器不得声明 min-height（任何值）—— 高度由内容或用户决定
-  R3  主窗口形态文件必须提供「列表 / 画廊」两态的手动切换控件
+  R1   条目网格不得固定列数、不得 auto-fill；必须存在 auto-fit 栅格
+  R1b  主窗口形态文件必须真的用上 auto-fit 栅格
+  R2   承载条目的容器不得声明 min-height（任何非 0 值）—— 高度由内容或用户决定
+  R3   主窗口形态文件必须提供「列表 / 画廊」两态的手动切换控件
+  R4   渲染条目网格的文件必须显式声明自己是主窗口形态文件
+  R5   内联样式里的版式属性必须能判定角色（无语义类名 ⇒ 报红，不猜）
+  R6   样式不得由 JS 在运行时注入（整段注入 ⇒ 报红；单属性赋值 ⇒ 按 R1/R2 判定）
 
 设计要点（踩过的坑，别改）：
 
@@ -32,6 +36,11 @@
 用法：
     python3 Scripts/lint-main-window-layout.py            # 扫描默认范围
     python3 Scripts/lint-main-window-layout.py --root .   # 指定仓库根
+
+扫描范围：
+    全仓的 .html / .css（**实现代码放在 crates/ 下也在范围内**）。
+    排除的**目录名**：target / node_modules / dist / build / vendor / DerivedData / .git /
+    .venv / venv / __pycache__，**以及所有以 "." 开头的目录名**。
 """
 
 from __future__ import annotations
@@ -133,49 +142,80 @@ def strip_comments(css: str) -> str:
     return css
 
 
-# 内联 style 属性：连同所在标签一起抓，才能拿到它的类名（守卫按**语义类名**判定角色）。
+# ── 内联样式：先按**整个标签**切分，再分别取 style / class ──────
 #
-# ⚠️ HTML 的属性名与引号都有多种写法，漏一种就是一个绕过：
+# ⚠️ 早先的实现用 `INLINE_STYLE_RE` 抓 `style=` **之前**的那段属性，
+#    再在这段里找 class ⇒ **`class` 写在 `style` 之后时类名丢失**
+#    ⇒ 守卫判定不了元素角色 ⇒ 静默放过。
+#    实测绕过：<div style="min-height:700px" class="entries-list"> ⇒ R2 零告警。
+# ⇒ 现在先按标签切分（拿到全部属性），再分别取 style / class ⇒ **属性顺序不再影响**。
+#
+# ⚠️ 属性名与引号都有多种写法，漏一种就是一个绕过：
 #     style="..."   style='...'   style = "..."   STYLE="..."
 #     style=grid-template-columns:repeat(3,minmax(0,1fr))   ← 无引号
+#     class="..."   class='...'   CLASS="..."
 # ⇒ 三种引号写法 + 无引号 + 大小写全部支持（实测漏过单引号与大写）。
-INLINE_STYLE_RE = re.compile(
-    r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>[^>]*?)\bstyle\s*=\s*"
-    r"(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<uq>[^\s>]+))",
-    re.S | re.I,
+#
+# ⚠️ 标签扫描**覆盖 <script> 里的字符串** —— innerHTML 拼出来的
+#    `style="…"` 同样是运行时注入的样式，守卫必须看见它。
+#    代价：JS 里写 `<div style="…">` 字面量会被当成真标签 ⇒ 那正是「JS 注入样式」，
+#    本来就该报 ⇒ 不是假阳性。
+TAG_RE = re.compile(
+    r"<(?P<tag>[a-zA-Z][\w:-]*)(?P<attrs>(?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>",
+    re.S,
+)
+
+STYLE_ATTR_RE = re.compile(
+    r"\bstyle\s*=\s*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<uq>[^\s>]+))",
+    re.I,
 )
 
 # class 属性：同样支持单引号 / 大写
 CLASS_ATTR_RE = re.compile(r"\bclass\s*=\s*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)')", re.I)
 
 
-def extract_css(text: str) -> list[tuple[str | None, str, int]]:
-    """返回 [(选择器 or None, css 文本, 起始行号)]。
+def iter_inline_styles(text: str):
+    """产出 (tag, cls_text, decl, line)。
 
-    · `<style>` 块 → 选择器 None（交给 iter_rules 逐规则解析）
-    · 内联 `style="..."` → 选择器 = 该元素的语义类名（`.a.b`；无类名时用标签名）
+    cls_text 为空字符串 ⇒ 该元素**没有 class 属性** ⇒ 守卫判定不了它的角色。
+    """
+    for m in TAG_RE.finditer(text):
+        attrs = m.group("attrs")
+        sm = STYLE_ATTR_RE.search(attrs)
+        if not sm:
+            continue
+        decl = sm.group("dq")
+        if decl is None:
+            decl = sm.group("sq")
+        if decl is None:
+            decl = sm.group("uq") or ""
+        cm = CLASS_ATTR_RE.search(attrs)
+        cls = ""
+        if cm:
+            cls = cm.group("dq") if cm.group("dq") is not None else (cm.group("sq") or "")
+        line = text.count("\n", 0, m.start()) + 1
+        yield (m.group("tag"), cls.strip(), decl, line)
+
+
+def extract_css(text: str) -> list[dict]:
+    """返回样式来源列表。
+
+    每项：{"selector": str|None, "css": str, "line": int,
+           "inline": bool, "has_class": bool, "tag": str}
+
+    · `<style>` 块 → selector None（交给 iter_rules 逐规则解析）
+    · 内联 `style="..."` → selector = 该元素的语义类名（`.a.b`；无类名时用标签名）
       ⚠️ 内联样式**没有花括号**，不能走 iter_rules —— 早先被提取却从不判定 ⇒ 假阴性。
     """
-    chunks: list[tuple[str | None, str, int]] = []
+    chunks: list[dict] = []
     for m in re.finditer(r"<style\b[^>]*>(.*?)</style>", text, flags=re.S | re.I):
         line = text.count("\n", 0, m.start()) + 1
-        chunks.append((None, m.group(1), line))
-    for m in INLINE_STYLE_RE.finditer(text):
-        line = text.count("\n", 0, m.start()) + 1
-        decl = m.group("dq")
-        if decl is None:
-            decl = m.group("sq")
-        if decl is None:
-            decl = m.group("uq") or ""
-        cls = CLASS_ATTR_RE.search(m.group("attrs"))
-        cls_text = ""
-        if cls:
-            cls_text = cls.group("dq") if cls.group("dq") is not None else (cls.group("sq") or "")
-        if cls_text.strip():
-            sel = "".join("." + c for c in cls_text.split())
-        else:
-            sel = m.group("tag")
-        chunks.append((sel, decl, line))
+        chunks.append({"selector": None, "css": m.group(1), "line": line,
+                       "inline": False, "has_class": True, "tag": ""})
+    for tag, cls, decl, line in iter_inline_styles(text):
+        sel = "".join("." + c for c in cls.split()) if cls else tag
+        chunks.append({"selector": sel, "css": decl, "line": line,
+                       "inline": True, "has_class": bool(cls), "tag": tag})
     return chunks
 
 
@@ -268,6 +308,67 @@ def is_entry_container(selector: str) -> bool:
     return any(h in s for h in ENTRY_CONTAINER_HINTS)
 
 
+# ── R1 的取值判据：写出来就违规吗？（auto-fit 不违规） ──────────
+def grid_columns_violates(value: str) -> bool:
+    """按 R1 判据，这条 `grid-template-columns` 取值是不是违规的。
+
+    违规 = 固定列数（`repeat(<n>, …)`）/ `auto-fill` / 显式多轨（`1fr 1fr`）。
+    `auto-fit` 合规。
+    """
+    if REPEAT_FIXED.search(value):
+        return True
+    if re.search(r"auto-fill", value, re.I):
+        return True
+    if re.search(r"auto-fit", value, re.I):
+        return False
+    return count_tracks(value) >= 2
+
+
+# ── R6：JS 注入样式 ────────────────────────────────────────
+# 整段注入 ⇒ 守卫**看不见内容** ⇒ 必报。
+R6_BLIND_PATTERNS = (
+    (r"insertRule\s*\(", "insertRule()", "运行时插入 CSS 规则"),
+    (r"createElement\s*\(\s*['\"]style['\"]\s*\)", "createElement('style')", "运行时创建 <style>"),
+    (r"\.style\.cssText\s*\+?=", "element.style.cssText =", "整体覆盖 cssText"),
+    (r"\.style\.textContent\s*\+?=", "element.style.textContent =", "写入 <style> 文本"),
+    (r"\.style\.setProperty\s*\(", "element.style.setProperty(", "按属性写入内联样式"),
+    (r"setAttribute\s*\(\s*['\"]style['\"]", "setAttribute('style', …)", "通过 style 属性注入"),
+    (r"\.replaceSync\s*\(", "sheet.replaceSync(", "构造式样式表"),
+    (r"adoptedStyleSheets", "adoptedStyleSheets", "挂载构造式样式表"),
+)
+
+# 单属性赋值里，守卫「拥有」的布局属性 —— 其余（display / opacity / 进度条宽度…）
+# 是**行为**而不是版式，报出来只会制造噪声、让守卫被无视 ⇒ 不在 R6 管辖范围。
+JS_LAYOUT_PROPS = {
+    "grid-template-columns",
+    "min-height",
+    "min-block-size",
+}
+JS_STYLE_ASSIGN_RE = re.compile(
+    r"\.style\.(?P<prop>[A-Za-z][A-Za-z-]*)\s*\+?=\s*(?P<value>[^;\n]*)")
+
+
+def camel_to_kebab(prop: str) -> str:
+    """camelCase / kebab-case 属性名 → 统一的 kebab-case。"""
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", prop).lower()
+
+
+def is_css_literal(value: str) -> bool:
+    """这个 JS 取值是**字面量**吗？
+
+    字面量 ⇒ 守卫读得到 ⇒ 可以按 R1/R2 判定；
+    变量 / 表达式 / 模板串 ⇒ 守卫读不到 ⇒ 只能报红（R6）。
+    """
+    v = value.strip()
+    if not v:
+        return False
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        return True
+    if re.fullmatch(r"-?\d+(\.\d+)?(px|%|em|rem|vh|vw|pt|ch)?", v, re.I):
+        return True
+    return v.lower() in ("null", "inherit", "initial", "unset", "auto")
+
+
 def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
@@ -277,14 +378,21 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
 
     if path.suffix.lower() == ".css":
         # .css 文件：整份作为一段 CSS（基线行号 1）
-        css_chunks: list[tuple[str | None, str, int]] = [(None, text, 1)]
+        css_chunks: list[dict] = [{"selector": None, "css": text, "line": 1,
+                                   "inline": False, "has_class": True, "tag": ""}]
     else:
         css_chunks = extract_css(text)
 
-    for selector_override, css, base_line in css_chunks:
+    inline_chunks: list[dict] = []
+
+    for chunk in css_chunks:
+        selector_override = chunk["selector"]
+        css = chunk["css"]
+        base_line = chunk["line"]
         if selector_override is not None:
             # 内联 style=：没有花括号，直接当作一条规则的声明体
             rules = [(selector_override, css, base_line)]
+            inline_chunks.append(chunk)
         else:
             rules = iter_rules(css, base_line)
         for selector, decl_text, start_line in rules:
@@ -324,34 +432,80 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
                             "R2", rel, start_line,
                             f"条目容器声明 `{prop}: {value}` —— 预留了为密集态准备的固定高度（选择器：{selector[:60]}）"))
 
-    # ── R5：无法判定角色的内联栅格（fail-closed，不静默放过） ──
-    # 内联样式按**语义类名**判定角色；没有类名 ⇒ 守卫看不出它是条目网格还是外壳
-    # ⇒ 报红并要求补类名，而不是猜一个结论。
-    for _sel, decl, line in (extract_css(text) if path.suffix.lower() != ".css" else []):
-        if _sel is None:
+    # ── R5：无法判定角色的内联版式属性（fail-closed，不静默放过） ──
+    # 内联样式按**语义类名**判定角色；没有类名 ⇒ 守卫看不出它是条目网格 / 条目容器
+    # 还是别的东西 ⇒ 报红并要求补类名，而不是猜一个结论。
+    #
+    # ⚠️ 管辖的属性必须与 R1 / R2 对齐，否则会出现两种坏结果：
+    #   漏 —— 内联 `min-height:700px` 无类名 ⇒ 零告警（实测绕过，核验第二轮 E3）
+    #   误 —— 把 `width` / `margin` 也算进来 ⇒ 满屏假阳性 ⇒ 守卫被无视（更糟）
+    # ⇒ 判据 = 「若该元素是条目网格/条目容器，这条声明就会违反 R1/R2」。
+    for src in inline_chunks:
+        if src["has_class"]:
             continue
-        if re.match(r"^[a-zA-Z][\w:-]*$", _sel) and "grid-template-columns" in decl:
+        tag = src["tag"]
+        decl = src["css"]
+        # ① 栅格列数：只有「写出来就违规」的取值才需要角色判定
+        for value in css_prop(decl, "grid-template-columns"):
+            if not grid_columns_violates(value):
+                continue
             viol.append(Violation(
-                "R5", rel, line,
-                f"内联样式声明了 `grid-template-columns` 但元素没有语义类名（标签 <{_sel}>）—— "
-                f"守卫无法判定它是条目网格还是外壳 ⇒ 请给它一个类名（如 class=\"entries-grid\"）"))
+                "R5", rel, src["line"],
+                f"内联样式声明了 `grid-template-columns: {value}` 但元素没有语义类名"
+                f"（标签 <{tag}>）—— 守卫无法判定它是条目网格还是外壳 ⇒ "
+                f"请给它一个类名（如 class=\"entries-grid\"）"))
+        # ② 预留高度：min-height / min-block-size 的非 0 值
+        for prop in ("min-height", "min-block-size"):
+            for value in css_prop(decl, prop):
+                if normalize_min_height(value) in ZERO_MIN_HEIGHT:
+                    continue
+                viol.append(Violation(
+                    "R5", rel, src["line"],
+                    f"内联样式声明了 `{prop}: {value}` 但元素没有语义类名"
+                    f"（标签 <{tag}>）—— 守卫无法判定它是不是条目容器 ⇒ "
+                    f"请给它一个类名（如 class=\"entries-list\"）"))
 
     # ── R6：JS 注入样式 ⇒ 静态守卫看不见它的内容 ⇒ 报红 ──
     # 静态守卫只能看 <style> / .css / 内联 style=。
-    # 样式若由 JS 在运行时注入（createElement('style') / insertRule / cssText /
-    # style.textContent），守卫对它**完全失明** ⇒ 明确要求把样式移出 JS。
-    for pat, hint in (
-        (r"insertRule\s*\(", "insertRule()"),
-        (r"createElement\s*\(\s*['\"]style['\"]\s*\)", "createElement('style')"),
-        (r"\.style\.cssText\s*=", "element.style.cssText ="),
-        (r"\.style\.textContent\s*=", "element.style.textContent ="),
-    ):
+    # 样式若由 JS 在运行时注入，守卫对它**完全失明** ⇒ 明确要求把样式移出 JS。
+    for pat, hint, why in R6_BLIND_PATTERNS:
         m = re.search(pat, text)
         if m:
             viol.append(Violation(
                 "R6", rel, text.count("\n", 0, m.start()) + 1,
-                f"文件用 JS 注入样式（{hint}）—— 静态守卫看不见这些规则的内容 ⇒ "
+                f"文件用 JS 注入样式（{hint}：{why}）—— 静态守卫看不见这些规则的内容 ⇒ "
                 f"请把样式写在 <style> 块或 .css 文件里"))
+
+    # ── R6（单属性赋值）：`.style.<布局属性> = …` ──
+    # ⚠️ 早先只覆盖 `cssText` / `textContent` ⇒ 驼峰属性赋值
+    #    `.style.gridTemplateColumns = 'repeat(3,1fr)'` 完全绕过（实测，核验第二轮 B12）。
+    # ⇒ 分两种情形处理：
+    #    · 取值是**字面量** ⇒ 守卫读得到 ⇒ 按 R1/R2 的判据判定（合规就不报）
+    #    · 取值**不是字面量**（变量 / 表达式 / 模板串）⇒ 守卫读不到 ⇒ 报红
+    for m in JS_STYLE_ASSIGN_RE.finditer(text):
+        prop = camel_to_kebab(m.group("prop"))
+        if prop not in JS_LAYOUT_PROPS:
+            continue
+        value = m.group("value").strip()
+        line = text.count("\n", 0, m.start()) + 1
+        if is_css_literal(value):
+            if prop == "grid-template-columns":
+                if not grid_columns_violates(value):
+                    continue
+                reason = f"字面量 `{value}` 按 R1 判据就是违规的固定列数 / auto-fill"
+                rule = "R1"
+            else:
+                if normalize_min_height(value) in ZERO_MIN_HEIGHT:
+                    continue
+                reason = f"字面量 `{value}` 按 R2 判据就是违规的预留高度"
+                rule = "R2"
+        else:
+            reason = f"取值 `{value}` 不是字面量 ⇒ 守卫读不到它写了什么"
+            rule = "R6"
+        viol.append(Violation(
+            "R6", rel, line,
+            f"JS 里给布局属性 `.style.{prop}` 赋值（{reason}，按 {rule} 判据）—— "
+            f"运行时注入的样式守卫判不了角色 ⇒ 请把样式写在 <style> 块或 .css 文件里"))
 
     # ── R4 / R1b / R3：由文件显式声明「我是主窗口形态文件」 ──
     has_marker = MAIN_WINDOW_MARKER in text
@@ -363,7 +517,7 @@ def check_file(path: Path, root: Path) -> tuple[list[Violation], dict]:
     if has_marker:
         if not stats["auto_fit"]:
             viol.append(Violation(
-                "R1", rel, 1,
+                "R1b", rel, 1,
                 "主窗口形态文件未发现 `auto-fit` 栅格 —— 条目网格必须用 auto-fit（auto-fill 与固定列数都不合格）"))
         has_list = re.search(r'data-(?:mode|display)\s*=\s*"list"', text) is not None
         has_gallery = re.search(r'data-(?:mode|display)\s*=\s*"gallery"', text) is not None

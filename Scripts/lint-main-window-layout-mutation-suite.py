@@ -2,14 +2,21 @@
 # -*- coding: utf-8 -*-
 """主窗口版式守卫的**变异验证**（守卫自己也要有人盯着）。
 
-每个变异都往**临时副本**里注入一个违规，然后跑守卫，断言它变红；
-同时断言若干「不该报红」的假阳性用例保持绿。
+每个变异都往**临时副本**里注入一个违规，然后跑守卫，断言它变红
+**并且命中预期的规则号**；同时断言若干「不该报红」的假阳性用例保持绿。
 基线必须绿。任何一项没被捕获 ⇒ 打印 FAIL 并以非 0 退出。
 
 用法：
     python3 Scripts/lint-main-window-layout-mutation-suite.py
 
 ⚠️ 它只在临时目录里改副本，**不碰仓库文件**。
+
+断言口径（别改这条，容易写成假绿）：
+  · `expect_rules` 给的是**候选规则号集合**，断言「至少命中其一」。
+    只断言「变红」是不够的 —— 守卫可能因为别的规则变红（红是红了，但归因错了）。
+  · `expect_error=True` 用于「守卫的错误通道」用例（冻结清单类），
+    断言输出里出现「错误：」段 —— 这类问题不带规则号。
+  · `expect_red=False` 的用例是**假阳性断言**：任何一条违规都不许出现。
 """
 import hashlib
 import json
@@ -42,7 +49,13 @@ def run_guard(root: pathlib.Path):
     return r.returncode, r.stdout + r.stderr
 
 
-def case(name, expect_red=True, mutate=None):
+def hit_rules(out: str) -> set[str]:
+    """从守卫输出里抽出实际命中的规则号。"""
+    return set(re.findall(r"✗\s+(R\d+b?)\s", out))
+
+
+def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=False,
+         kind="inject"):
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td) / "repo"
         root.mkdir()
@@ -51,11 +64,28 @@ def case(name, expect_red=True, mutate=None):
             mutate(root)
         code, out = run_guard(root)
         red = code != 0
+        rules = hit_rules(out)
+        has_error = "错误：" in out
+
         ok = (red == expect_red)
-        results.append((name, "RED" if red else "GREEN", "OK" if ok else "**FAIL**"))
+        why = ""
         if not ok:
-            print(f"\n=== {name} 期望 {'红' if expect_red else '绿'}，实得 {'红' if red else '绿'} ===")
-            print(out[:2000])
+            why = f"期望{'红' if expect_red else '绿'}，实得{'红' if red else '绿'}"
+        elif expect_rules and red:
+            if not (rules & set(expect_rules)):
+                ok = False
+                why = f"期望命中规则 {sorted(expect_rules)} 之一，实得 {sorted(rules) or '（无）'}"
+        elif expect_error and not has_error:
+            ok = False
+            why = "期望走「错误：」通道（冻结清单类问题），但输出里没有"
+        elif not expect_red and has_error:
+            ok = False
+            why = "假阳性用例却报了「错误：」"
+
+        results.append((name, "RED" if red else "GREEN", "OK" if ok else "**FAIL**", kind))
+        if not ok:
+            print(f"\n=== {name} —— {why} ===")
+            print(out[:2500])
         return out
 
 
@@ -80,81 +110,120 @@ def write(rel, content):
     return _m
 
 
+STAGE = '<div id="stage"></div>'
+
 # ── 基线 ────────────────────────────────────────────────────
-case("基线（无注入）", expect_red=False)
+case("基线（无注入）", expect_red=False, kind="baseline")
 
 # ── 静态判据 R1 ─────────────────────────────────────────────
-case("R1 固定列数 repeat(3,…)", mutate=edit(PREVIEW_REL,
+case("R1 固定列数 repeat(3,…)", expect_rules={"R1"}, mutate=edit(PREVIEW_REL,
     "repeat(auto-fit, minmax(190px, 1fr))", "repeat(3, minmax(190px, 1fr))"))
-case("R1 auto-fill 代替 auto-fit", mutate=edit(PREVIEW_REL,
+case("R1 auto-fill 代替 auto-fit", expect_rules={"R1"}, mutate=edit(PREVIEW_REL,
     "repeat(auto-fit,", "repeat(auto-fill,"))
-case("R1 显式多轨 1fr 1fr", mutate=edit(PREVIEW_REL,
+case("R1 显式多轨 1fr 1fr", expect_rules={"R1"}, mutate=edit(PREVIEW_REL,
     "repeat(auto-fit, minmax(190px, 1fr))", "1fr 1fr"))
-case("R1 .css 文件里的固定列数", mutate=write("docs/design/evil.css",
+case("R1 .css 文件里的固定列数", expect_rules={"R1"}, mutate=write("docs/design/evil.css",
     ".entries-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }\n"))
-case("R1 内联 style= 的固定列数", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '<div id="stage"></div>\n<div class="entries-grid" style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>'))
+case("R1 内联 style= 的固定列数", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '\n<div class="entries-grid" style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>'))
 
 # ── 静态判据 R2 ─────────────────────────────────────────────
-case("R2 条目容器 min-height", mutate=edit(PREVIEW_REL,
+case("R2 条目容器 min-height", expect_rules={"R2"}, mutate=edit(PREVIEW_REL,
     ".entries-list { display: grid; gap: 2px; }",
     ".entries-list { display: grid; gap: 2px; min-height: 700px; }"))
-case("R2 条目容器 min-block-size", mutate=edit(PREVIEW_REL,
+case("R2 条目容器 min-block-size", expect_rules={"R2"}, mutate=edit(PREVIEW_REL,
     ".entries-list { display: grid; gap: 2px; }",
     ".entries-list { display: grid; gap: 2px; min-block-size: 700px; }"))
-case("R2 .main 上的 min-height", mutate=edit(PREVIEW_REL,
+case("R2 .main 上的 min-height", expect_rules={"R2"}, mutate=edit(PREVIEW_REL,
     ".main { min-width: 0;", ".main { min-width: 0; min-height: 700px;"))
-case("R2 .css 文件里的 min-height", mutate=write("docs/design/evil2.css",
+case("R2 .css 文件里的 min-height", expect_rules={"R2"}, mutate=write("docs/design/evil2.css",
     ".entries-list { display: grid; min-height: 700px; }\n"))
 
-
 # ── 内联样式的**引号 / 大小写 / 无引号**变体（每一种都是绕过） ──
-case("内联 style 单引号", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+case("内联 style 单引号", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <div class="entries-grid" style='grid-template-columns: repeat(3, minmax(0,1fr));'></div>
 '''))
-case("内联 STYLE 大写", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+case("内联 STYLE 大写", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <div class="entries-grid" STYLE="grid-template-columns: repeat(3, minmax(0,1fr));"></div>
 '''))
-case("内联 class 单引号", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+case("内联 class 单引号", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <div class='entries-grid' style='grid-template-columns: repeat(3, minmax(0,1fr));'></div>
 '''))
-case("内联 style 无引号", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+case("内联 style 无引号", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <div class="entries-grid" style=grid-template-columns:repeat(3,minmax(0,1fr));></div>
 '''))
-case("内联 CLASS 大写", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+case("内联 CLASS 大写", expect_rules={"R1"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <div CLASS="entries-grid" style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>
 '''))
-case("R6 JS 注入样式", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '''<div id="stage"></div>
+
+# ── 第二轮核验发现的 4 个绕过（必须逐个钉住） ────────────────
+# E1：style 写在 class **之前** ⇒ 早先的实现只抓 style= 之前的属性段
+#     ⇒ 类名丢失 ⇒ 守卫判不了角色 ⇒ 静默放过。
+case("E1 内联 style 写在 class 之前（属性顺序绕过）", expect_rules={"R2"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<div style="min-height:700px" class="entries-list"></div>'))
+# E3：内联**无类名** + min-height ⇒ 早先 R5 只管 grid-template-columns ⇒ 零告警。
+case("E3 内联无类名 + min-height:700px", expect_rules={"R5"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<div style="min-height:700px"></div>'))
+# E4：内联**无类名** + 属性名**大写** + repeat(3,…) ⇒ 早先 R5 的属性名比较是大小写敏感的。
+case("E4 内联无类名 + 大写属性名 + repeat(3,…)", expect_rules={"R5"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<div style="GRID-TEMPLATE-COLUMNS: repeat(3, minmax(0,1fr));"></div>'))
+# B12：JS 驼峰属性赋值 ⇒ 早先 R6 只覆盖 cssText / textContent ⇒ 完全绕过。
+case("B12 JS 驼峰赋值 .style.gridTemplateColumns", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '''
+<script>var g = document.querySelector(".entries-grid");
+g.style.gridTemplateColumns = "repeat(3, minmax(0,1fr))";</script>
+'''))
+
+# ── R6：JS 注入样式的其他出口 ───────────────────────────────
+case("R6 JS 注入样式（createElement style）", expect_rules={"R6"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '''
 <script>var st=document.createElement("style");st.textContent=".entries-grid{grid-template-columns:repeat(3,1fr)}";document.head.appendChild(st);</script>
 '''))
+case("R6 JS .style.minHeight 赋值（字面量）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>var g=document.querySelector(".entries-list");g.style.minHeight="700px";</script>'))
+case("R6 JS .style.minHeight 赋值（变量 ⇒ 守卫读不到）", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>var g=document.querySelector(".entries-list");g.style.minHeight=h+"px";</script>'))
+case("R6 JS setAttribute('style', …)", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>g.setAttribute("style","min-height:700px");</script>'))
+case("R6 JS .style.setProperty('grid-template-columns', …)", expect_rules={"R6"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>g.style.setProperty("grid-template-columns","repeat(3,1fr)");</script>'))
+case("R6 JS innerHTML 拼出带 style 的标签", expect_rules={"R1", "R5"},
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '''
+<script>stage.innerHTML = '<div class="entries-grid" style="grid-template-columns: repeat(3,1fr)"></div>';</script>
+'''))
+
 # ── 静态判据 R3 ─────────────────────────────────────────────
-case("R3 删掉全部 data-mode=gallery", mutate=edit(PREVIEW_REL,
+case("R3 删掉全部 data-mode=gallery", expect_rules={"R3"}, mutate=edit(PREVIEW_REL,
     'data-mode="gallery"', 'data-mode="GALLERYX"', count=-1))
 
 # ── 静态判据 R4（marker） ───────────────────────────────────
-case("R4 删掉 g1-8:main-window 标记", mutate=edit(PREVIEW_REL,
+case("R4 删掉 g1-8:main-window 标记", expect_rules={"R4"}, mutate=edit(PREVIEW_REL,
     "<!-- g1-8:main-window -->\n", ""))
 
 # ── 静态判据 R5（内联无类名） ───────────────────────────────
-case("R5 内联栅格无语义类名", mutate=edit(PREVIEW_REL,
-    '<div id="stage"></div>',
-    '<div id="stage"></div>\n<div style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>'))
+case("R5 内联栅格无语义类名", expect_rules={"R5"}, mutate=edit(PREVIEW_REL, STAGE,
+    STAGE + '\n<div style="grid-template-columns: repeat(3, minmax(0,1fr));"></div>'))
+
+# ── 静态判据 R1b（主窗口形态文件必须真的用上 auto-fit） ──────
+case("R1b 主窗口形态文件没有 auto-fit", expect_rules={"R1b"}, mutate=edit(PREVIEW_REL,
+    "repeat(auto-fit, minmax(190px, 1fr))", "1fr 1fr"))
 
 # ── 冻结清单 ────────────────────────────────────────────────
-case("冻结文件内容漂移", mutate=edit(FROZEN, "min-height: 700px", "min-height: 640px"))
+case("冻结文件内容漂移", expect_error=True, mutate=edit(FROZEN, "min-height: 700px", "min-height: 640px"))
 
 
 def manifest_mutate(fn):
@@ -174,43 +243,62 @@ def _add_stale(m, root):
         "reason": "故意登记不违规的文件", "decided_by": "TEST", "frozen_at": "2026-11-15"})
 
 
-case("清单条目失效（登记了不违规的文件）", mutate=manifest_mutate(_add_stale))
+case("清单条目失效（登记了不违规的文件）", expect_error=True, mutate=manifest_mutate(_add_stale))
 
 
 def _drop_entry(m, root):
     m["entries"] = [e for e in m["entries"] if e["path"] != FROZEN]
 
 
-case("清单漏登记（删掉一个仍违规的文件）", mutate=manifest_mutate(_drop_entry))
+case("清单漏登记（删掉一个仍违规的文件）", expect_rules={"R1", "R2", "R4"},
+     mutate=manifest_mutate(_drop_entry))
 
 
 def _missing_field(m, root):
     m["entries"][0].pop("reason", None)
 
 
-case("清单条目缺必填字段", mutate=manifest_mutate(_missing_field))
+case("清单条目缺必填字段", expect_error=True, mutate=manifest_mutate(_missing_field))
 
 # ── 假阳性：这些都不该报红 ─────────────────────────────────
-case("假阳性 min-height: 0（允许收缩）", expect_red=False,
+case("假阳性 min-height: 0（允许收缩）", expect_red=False, kind="fp",
      mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
                  ".entries-list { display: grid; gap: 2px; min-height: 0; }"))
-case("假阳性 min-height: 0 !important", expect_red=False,
+case("假阳性 min-height: 0 !important", expect_red=False, kind="fp",
      mutate=edit(PREVIEW_REL, ".entries-list { display: grid; gap: 2px; }",
                  ".entries-list { display: grid; gap: 2px; min-height: 0 !important; }"))
-case("假阳性 卡片内部 .card-body 的 min-height", expect_red=False,
+case("假阳性 卡片内部 .card-body 的 min-height", expect_red=False, kind="fp",
      mutate=edit(PREVIEW_REL, ".card-body { flex: 1; min-height: 96px;",
                  ".card-body { flex: 1; min-height: 140px;"))
-case("假阳性 设计展示用三列栅格 .logo-grid", expect_red=False,
+case("假阳性 设计展示用三列栅格 .logo-grid", expect_red=False, kind="fp",
      mutate=write("docs/design/design-grid.html",
                   "<style>.logo-grid { display: grid; grid-template-columns: repeat(3, 1fr); }</style>\n"))
+case("假阳性 JS .style.display（行为属性，不归 R6 管）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>el.style.display = "none";</script>'))
+case("假阳性 JS .style.width（行为属性，不归 R6 管）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<script>el.style.width = pct + "%";</script>'))
+case("假阳性 内联 auto-fit 且无类名（合规，不报）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<div style="grid-template-columns: repeat(auto-fit, minmax(190px,1fr));"></div>'))
+case("假阳性 内联 min-height:0 且无类名（合规，不报）", expect_red=False, kind="fp",
+     mutate=edit(PREVIEW_REL, STAGE,
+     STAGE + '\n<div style="min-height:0"></div>'))
 
 # ── 汇总 ────────────────────────────────────────────────────
 print()
-print(f"{'变异':<44} {'实得':<6} {'判定'}")
-print("-" * 62)
-for name, got, verdict in results:
-    print(f"{name:<44} {got:<6} {verdict}")
+print(f"{'变异':<48} {'实得':<6} {'判定'}")
+print("-" * 66)
+for name, got, verdict, _kind in results:
+    print(f"{name:<48} {got:<6} {verdict}")
 fails = [r for r in results if r[2] != "OK"]
-print("-" * 62)
-print(f"共 {len(results)} 项，失败 {len(fails)} 项")
+n_base = sum(1 for r in results if r[3] == "baseline")
+n_inject = sum(1 for r in results if r[3] == "inject")
+n_fp = sum(1 for r in results if r[3] == "fp")
+print("-" * 66)
+print(f"共 {len(results)} 项 = {n_base} 项基线（须绿）"
+      f" + {n_inject} 项违规注入（须红且命中预期规则号）"
+      f" + {n_fp} 项假阳性断言（须绿）"
+      f"，失败 {len(fails)} 项")
 sys.exit(1 if fails else 0)

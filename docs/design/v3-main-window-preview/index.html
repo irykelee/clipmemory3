@@ -289,19 +289,19 @@
       <td><code>G1-8-W1</code></td>
       <td>稀疏态<b>不出现为密集态预留的版式空白</b>：条目容器自身高度 = 内容高度</td>
       <td>运行时量测：条目容器（<code>.entries-list</code> / <code>.entries-grid</code>）底边 − 最后一条目底边 = <b>0px</b></td>
-      <td id="r4-cell">—</td>
+      <td id="w1-cell">—</td>
     </tr>
     <tr>
       <td><code>G1-8-W2</code></td>
       <td>同一份数据在两形态下<b>条目数一致、选中项不丢</b></td>
       <td>运行时量测：切换形态前后条目数与 <code>selected</code> id 比对</td>
-      <td id="r5-cell">—</td>
+      <td id="w2-cell">—</td>
     </tr>
     <tr>
       <td><code>G1-8-W3</code></td>
       <td>画廊形态下，<b>1 条</b>与<b>3 条</b>均<b>不出现空轨道</b>（<code>auto-fit</code> 折叠空轨道）</td>
       <td>运行时量测：<b>网格容器</b>右边界 − 最右条目右边界 = <b>0px</b>（基准取网格容器而非内容区：内容区有 15px 滚动条，比错基准会读出假阳性）</td>
-      <td id="r6-cell">—</td>
+      <td id="w3-cell">—</td>
     </tr>
   </tbody>
 </table>
@@ -328,7 +328,8 @@
     守卫检查六件事（静态判据）：<b>R1</b> 条目栅格用 <code>auto-fit</code> 且无固定列数 / <code>auto-fill</code> / 显式多轨；
     <b>R1b</b> 主窗口形态文件必须真的用上 <code>auto-fit</code>；<b>R2</b> 条目容器无 <code>min-height</code> / <code>min-block-size</code>；
     <b>R3</b> 存在手动形态切换控件；<b>R4</b> 渲染条目网格的文件必须声明 <code>&lt;!-- g1-8:main-window --&gt;</code>；
-    <b>R5</b> 内联栅格元素必须带语义类名。<br>
+    <b>R5</b> 内联版式属性（栅格列数 / 预留高度）若元素没有语义类名 ⇒ 守卫判不了角色 ⇒ 报红；
+    <b>R6</b> 样式不得由 JS 在运行时注入。<br>
     页面上的三条运行时读数（<b>W1</b> 预留空白 / <b>W2</b> 形态切换保真 / <b>W3</b> 空轨道）是<b>每次渲染重算</b>的，不是常量。
     旧的 <code>clipmemory-v3-slot.html</code> / <code>clipmemory-v3-native.html</code> / <code>clipmemory-v3-design.html</code>
     是<b>冻结的历史候选</b>（G1-8 已判定其主窗口形态被淘汰），
@@ -481,8 +482,8 @@
       + '</aside>';
   }
 
-  // 形态切换前后的快照 —— R5 判据的真数据源。
-  // ⚠️ 早先这里的 R5 读数是**写死的 PASS**（无条件输出）⇒ 仪表是假的。
+  // 形态切换前后的快照 —— W2 判据的真数据源。
+  // ⚠️ 早先这里的 W2 读数是**写死的 PASS**（无条件输出）⇒ 仪表是假的。
   //    现在改成：切换形态时比对「条目数」与「选中项」，不一致就报 FAIL。
   let lastSnapshot = null;
 
@@ -584,27 +585,27 @@
       + '<span>窗口高 <b>' + winH + 'px</b></span>'
       + '<span>侧栏高 <b>' + sideH + 'px</b></span>';
 
-    const r4 = document.getElementById('r4-cell');
-    if (r4) {
-      r4.innerHTML = (reservedInEntries === 0)
+    const w1 = document.getElementById('w1-cell');
+    if (w1) {
+      w1.innerHTML = (reservedInEntries === 0)
         ? '<span class="ok">PASS</span> · 条目容器内预留空白 <b>0px</b>（容器不设 min-height，高度=内容高度）'
         : '<span class="bad">FAIL</span> · 条目容器内预留空白 ' + reservedInEntries + 'px';
     }
-    const r6 = document.getElementById('r6-cell');
-    if (r6) {
-      r6.innerHTML = state.mode === 'gallery'
+    const w3 = document.getElementById('w3-cell');
+    if (w3) {
+      w3.innerHTML = state.mode === 'gallery'
         ? (emptyTrackRight <= 1
             ? '<span class="ok">PASS</span> · 最右条目右边界贴齐网格容器，空轨道 <b>' + emptyTrackRight + 'px</b>'
             : '<span class="bad">FAIL</span> · 空轨道 ' + emptyTrackRight + 'px')
         : '<span class="dim">仅画廊形态适用（列表为单列，横向天然无空轨道）</span>';
     }
-    const r5 = document.getElementById('r5-cell');
-    if (r5) {
+    const w2 = document.getElementById('w2-cell');
+    if (w2) {
       if (prev && prev.mode !== current.mode) {
         // 真比对：切换形态前后，条目数与选中项都必须一致
         const countOk = prev.count === current.count;
         const selOk = prev.selected === current.selected;
-        r5.innerHTML = (countOk && selOk)
+        w2.innerHTML = (countOk && selOk)
           ? '<span class="ok">PASS</span> · 切换 <code>' + esc(prev.mode) + '</code> → <code>' + esc(current.mode)
             + '</code>：条目数 ' + prev.count + ' → ' + current.count + ' 一致，选中项 <code>'
             + esc(current.selected) + '</code> 保留'
@@ -614,7 +615,7 @@
             + '，选中项 <code>' + esc(prev.selected) + '</code> → <code>' + esc(current.selected) + '</code>'
             + (selOk ? '' : '（**选中项丢了**）');
       } else {
-        r5.innerHTML = '<span class="dim">尚未验证</span> · 切一次形态即可在此看到'
+        w2.innerHTML = '<span class="dim">尚未验证</span> · 切一次形态即可在此看到'
           + '「条目数一致 + 选中项保留」的真实比对结果（本读数不是写死的）';
       }
     }

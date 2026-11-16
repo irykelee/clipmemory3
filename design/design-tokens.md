@@ -195,9 +195,11 @@ B: `label/secondary/tertiary/content/row/glass/fill/accent/brand`），
 7. **主窗口版式守卫接入 CI**：`Scripts/lint-main-window-layout.py`
    （已在 `.github/workflows/design-guard.yml` 中运行；CI job `design-guard`）。
    ⇒ 本仓的 HTML/CSS 一旦出现「固定列数 / `auto-fill` / 条目容器 `min-height` /
-   缺少列表·画廊两态切换」，CI 立即变红。
+   缺少列表·画廊两态切换 / 内联版式属性无语义类名 / JS 运行时注入样式」，CI 立即变红。
    ⚠️ 守卫对**冻结的历史候选**照常扫描并打印违规（不静默跳过），
    文件内容用 sha256 锚定 —— 改动它们会让 CI 变红，逼出一次显式的重新评估。
+   ⚠️ 守卫自己也被盯着：`Scripts/lint-main-window-layout-mutation-suite.py`
+   （41 项变异验证）**与守卫同跑**在 CI 里 —— 断言的是「**命中预期规则号**」，不只是「变红」。
 
 ## 6. 相关文件
 
