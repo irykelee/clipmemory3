@@ -66,5 +66,9 @@ python3 Scripts/stage0-corpus.py verify \
 ## 尚未覆盖
 
 语料目前只有 **文本 / 图片** 两种 kind。**富文本（HTML）与文件列表**未纳入 ——
-它们属于 G0-2 的「原始表示差异清单」范畴（需先扩 `core::ContentKind`，
-见 `docs/design/stage0-support-matrix.md` §2.3 ③），等该项授权后补。
+它们属于 G0-2 的「原始表示差异清单」范畴。
+⚠️ **前置条件已在本轮满足**：`core::ContentKind` 已扩为
+`Text` / `Html` / `Image` / `FileList` / `Empty`，探针已能枚举四种原生表示
+（见 [`stage0-raw-representation-matrix.md`](../../docs/design/stage0-raw-representation-matrix.md)）。
+⚠️ **但语料本身仍未补** —— 扩 `ContentKind` 只让「表示能被报告」，
+不等于「语料里有 HTML 与文件列表样本」⇒ 采集 HTML / 文件列表样本**仍待授权**。

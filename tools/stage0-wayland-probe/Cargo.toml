@@ -1,0 +1,19 @@
+[package]
+name = "stage0-wayland-probe"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# ⚠️ **本探针独立于 arboard** —— 它直接用 `wl-clipboard-rs` 探测 Wayland data-control。
+#   `wl-clipboard-rs` **不是新依赖**：它已经在依赖树里（`arboard` 的
+#   `wayland-data-control` feature 拉进来的同一个 0.9.3）⇒ 依赖树里**只有一份**。
+core = { workspace = true }
+
+# ⚠️ **target-specific**：Wayland 只有 Linux 有 ⇒ 在 macOS / Windows 上
+#   这个依赖**根本不该存在**（否则 cargo 会报「unused dependency」）。
+#   依赖树里仍然只有**一份** `wl-clipboard-rs`（与 arboard 用的是同一个 0.9.3）。
+[target.'cfg(target_os = "linux")'.dependencies]
+wl-clipboard-rs = { workspace = true }

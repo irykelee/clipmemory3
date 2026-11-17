@@ -7,7 +7,9 @@
 #
 # 规则（总纲 §4.2）：
 #   1. core 不 import 任何 UI 工具包，也不直接调用 Keychain / DPAPI / Secret Service / 系统剪贴板
-#      ⇒ 由 core/tests/architecture.rs 的机器守卫强制，不靠人记
+#      ⇒ 由两台机器守卫强制，不靠人记：
+#        · Scripts/lint-core-dependencies.py ⇒ core **无任何依赖**（真正的 TOML 解析器）
+#        · core/tests/architecture.rs      ⇒ 平台层不重定义 core 类型 / 平台层依赖 core
 [workspace]
 resolver = "3"
 members = [
@@ -19,6 +21,10 @@ members = [
     "platform/windows",
     "platform/linux",
     "tools/stage0-probe",
+    # ⚠️ **独立**于 arboard 的 Wayland data-control 探针（G0-5）。
+    #   存在的唯一理由：arboard 的实际后端**不可观测**，
+    #   而「Wayland data-control 本身可用」是另一件事 ⇒ 必须能单独测它。
+    "tools/stage0-wayland-probe",
 ]
 
 [workspace.package]
@@ -35,6 +41,11 @@ publish = false
 # 不是随手写的「最新」。精确版本由 Cargo.lock 钉死。
 arboard = "3.7"
 core = { path = "core" }
+# ⚠️ **不是新依赖** —— `wl-clipboard-rs` 已经在依赖树里
+# （`arboard` 的 `wayland-data-control` feature 拉进来的同一个 0.9.3）。
+# 这里把它**显式**列出来，是为了让 `tools/stage0-wayland-probe`
+# 能**直接**用它做独立探测（不经过 arboard）⇒ 依赖树里**只有一份**。
+wl-clipboard-rs = "0.9"
 
 [profile.release]
 lto = true

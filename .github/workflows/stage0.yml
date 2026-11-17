@@ -11,6 +11,18 @@ name: stage0
 #     **静默回退到 X11** ⇒ 「Linux 探针通过」**不能**读作「Wayland 通过」。
 #   · 焦点恢复、自动回贴（模拟按键）、生物识别 ACL、桌面集成**无法在 CI 验证**。
 # ⇒ CI 结果只覆盖「已验证」列，「未验证」列由真实桌面实测补齐。
+#
+# ⚠️ **`corpus-verify` 还没被设成 required check**（2026-11-16 实测）：
+#   本仓是**私有**仓，GitHub 对私有仓的 **branch protection** 与 **rulesets**
+#   都要求 GitHub Pro / Team（或把仓设为 public）
+#   ⇒ `gh api .../branches/main/protection` 与 `.../rulesets` 均返回
+#      **403 "Upgrade to GitHub Pro or make this repository public to enable this feature."**
+#   ⇒ **不是权限问题**（本 token 对该仓的 `permissions.admin = true`），
+#      **是套餐限制** ⇒ **本机无法自行设置**。
+#   ⇒ 替代保障（当前）：`corpus-verify` 已经在 `lint`/`msrv` 之外**独立成 job**，
+#      失败会红；是否合并由**人**判断 ⇒ 门禁强度依赖流程，不依赖平台强制。
+#   ⇒ 需要平台强制时：升级套餐，或把 `corpus-verify` 的判据挪进**每个** job。
+#   ⇒ 详见 `docs/design/stage0-support-matrix.md` §5。
 
 on:
   push:
@@ -41,6 +53,57 @@ jobs:
           cargo --version
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # ⚠️ **钉死 Python 小版本**（总纲 §4.2 规则 7「锁定版本，不以『最新』替代适配性验证」）。
+      #   与 `corpus-verify` / `design-guard.yml` 的做法保持一致。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # ⚠️ **「退出码不许说谎」的机器化自测**（2026-11-16 第三轮独立核验后新增）。
+      #   背景：`Scripts/stage0/` 下的 helper 曾三次栽在「失败也报成功」上：
+      #     ① `cmd | grep … | head` 取管道**最后一个**命令的退出码 ⇒ 恒为 0；
+      #     ② 强制解包 ⇒ Swift trap（exit 133）且 stdout 全丢；
+      #     ③ 同步失败只 print ⇒ 退出码仍是 0（而它写**用户真实的 2.x 偏好域**）。
+      #   ⇒ 这条 job 用 **stub**（替换 osascript / pbpaste / pgrep / swiftc / sleep / screencapture）
+      #     逐个注入故障，断言**退出码非 0 且 stderr 有原因**。
+      #   ⚠️ **绝不发合成按键、绝不动真实剪贴板** —— 全部外部依赖都是 stub。
+      # ⚠️ 这里只跑 `--shell-only`：Swift 部分需要 **swiftc + Xcode**，
+      #   而 helper 是按 2026-11-16 当时的 SDK 写的 ⇒ CI runner 的 Xcode 版本漂移
+      #   会让它**假红**（编译失败 ≠ 退出码回归）⇒ Swift 部分暂留本地，理由见
+      #   `docs/design/stage0-support-matrix.md` §5。
+      - name: shell helper 的退出码自测（失败必须非 0）
+        run: python3 Scripts/stage0/test-exit-codes.py --shell-only
+      # ⚠️⚠️ **变异验证**（2026-11-16 第七轮核验后入库）：
+      #   上一条只证明「自测现在是绿的」⇒ **证明不了自测有牙齿**。
+      #   ⇒ 这里对被测脚本注入 10 条具体故障（架空退出码检查 / 吞失败 /
+      #     判据读错文档 / 去掉同名断言 / 去掉前台复核 / **stub 退回旧缺陷**…），
+      #     每条都必须让自测**报红**，且 **M4 与 M5 的红集必须不同**
+      #     （否则「④⑤ 独立性」是假的 —— 第七轮核验实测过这个失效形态）。
+      #   ⇒ 变异在**临时副本**上做 ⇒ 工作区零改动；全部走 stub ⇒ 不碰用户剪贴板。
+      #   ⚠️ **条数以脚本输出为准**（脚本会校验文档里的条数声明 ⇒ 数字腐烂会红）。
+      - name: 退出码自测的变异验证（10 条故障注入 + 1 条独立性断言）
+        run: python3 Scripts/stage0/mutation-suite.py --shell-only
+      # ⚠️⚠️ **core 无依赖守卫**（2026-11-16 第六轮独立核验 F-1 的真绕过修复后新增）。
+      #   背景：原先这条守卫是 `core/tests/architecture.rs` 里**手写的行扫描**
+      #   ⇒ 漏过**根级点号键**（`dependencies.dummy = { path = "…" }`）与
+      #     **根级内联表**（`dependencies = { dummy = { path = "…" } }`）
+      #     ⇒ 实测：守卫 rc=0 全绿，而 `cargo tree` 显示 core **真的挂上了**那个依赖
+      #       ⇒ **真绕过**。
+      #   ⇒ 现在改用**真正的 TOML 解析器**（标准库 `tomllib`，Python ≥ 3.11）
+      #     ⇒ 这两种写法在结构上不存在。
+      #   ⚠️ 脚本**自带自测**（必须检出 / 不得误判各一组用例）
+      #     ⇒ 检测逻辑失灵时它**拒绝给出结论**（退出非 0），不会假装绿。
+      - name: core 无依赖守卫（真正的 TOML 解析器）
+        run: python3 Scripts/lint-core-dependencies.py
+      # ⚠️⚠️ **架构守卫的变异验证**（2026-11-16 第八轮核验 F-1 后入库）。
+      #   背景：「架构守卫有牙齿」此前**只存在于提交说明里**，仓库里没有可复跑的产物
+      #     ⇒ 审阅者无法复核 ⇒ 结论退化成「相信我」。
+      #   ⇒ 现在套件入库：对架构守卫注入 14 条变异（规则类 / 负向类 / 守卫削弱类），
+      #     每条都要么**必须报红**、要么**必须保持绿**、要么**必须抓不到已知违规**
+      #     ⇒ 「守卫恒绿（扫错目录 / 扫描器坏了）」这种失效形态会被当场抓住。
+      #   ⚠️ **慢**：它在临时副本里重编 core + 测试 ⇒ 约 1–2 分钟。
+      #     （副本用独立 CARGO_TARGET_DIR ⇒ 不污染本 job 的 target/。）
+      - name: 架构守卫的变异验证（14 条变异必须逐条符合预期）
+        run: python3 Scripts/architecture-mutation-suite.py
 
   msrv:
     # ⚠️ job 级 `name:` 里**不能用** `${{ env.* }}` —— GitHub 的 `env` 上下文
@@ -114,6 +177,49 @@ jobs:
         run: cargo build --workspace --features platform-common/wayland-data-control --locked
       - name: 启用 wayland-data-control 后测试
         run: cargo test --workspace --features platform-common/wayland-data-control --locked
+      # ⚠️ **独立探针**（tools/stage0-wayland-probe）也必须被编进来 ——
+      #   它是 arboard 那一侧的**对照**：arboard 的实际后端不可观测，
+      #   「Wayland data-control 本身可用」必须能单独测。
+      # ⚠️ **钉死 Python 小版本**（同 `corpus-verify` / `lint` job 的口径）。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 确认 Wayland 独立探针被编进来
+        run: |
+          set -o pipefail
+          cargo build --workspace --features platform-common/wayland-data-control --locked --bin stage0-wayland-probe
+          test -x target/debug/stage0-wayland-probe
+      # ⚠️ **这条断言测的是「探针不撒谎」，不是「Wayland 可用」** ——
+      #   GitHub 的 runner 上**没有 Wayland 会话**（也没有 X11），
+      #   ⇒ 独立探针必须如实报「不是 Wayland 会话」并以退出码 1 结束。
+      #   ⇒ 如果它在这里报「可用」或退出码 0，那说明探针在**没有合成器时也会给出正面结论**
+      #      ⇒ 那正是我们要防的那类假绿。
+      # ⚠️ 顺带的好处：这一步会**真的执行 Linux 代码路径**（连接失败分支）
+      #   ⇒ 探针的 Linux 侧代码在 CI 里**每天都被跑**，不会悄悄腐烂。
+      - name: 在非 Wayland 会话上跑独立探针（必须如实报「不是 Wayland 会话」）
+        run: |
+          set +e
+          ./target/debug/stage0-wayland-probe > wayland-probe.json
+          code=$?
+          set -e
+          if [ "${code}" -ne 1 ]; then
+            echo "::error::expected exit 1 (no wayland session), got ${code}"
+            cat wayland-probe.json
+            exit 1
+          fi
+          export PYTHONIOENCODING=utf-8
+          python3 - <<'PY'
+          import json, sys
+          with open("wayland-probe.json", encoding="utf-8") as f:
+              d = json.load(f)
+          assert d.get("verdict") == "no-wayland-session", d.get("verdict")
+          # arboard 的后端**永远**不可观测 —— 这个字段不许被填成任何别的值。
+          assert d.get("arboard_backend") == "UNOBSERVABLE", d.get("arboard_backend")
+          # 没有 Wayland 会话 ⇒ X11 回退也不可达 ⇒ 两个判据都必须是 false。
+          assert d.get("data_control_available") is False, d.get("data_control_available")
+          assert d.get("x11_fallback_reachable") is False, d.get("x11_fallback_reachable")
+          print("wayland independent probe correctly reported: no-wayland-session")
+          PY
       - name: 确认 Wayland 后端真的被编入（防止静默忽略导致假绿）
         run: |
           set -o pipefail
@@ -162,6 +268,11 @@ jobs:
           else
             cargo run --release --bin stage0-probe -- --write-back | tee stage0-probe.json
           fi
+      # ⚠️ **钉死 Python 小版本**（同 `corpus-verify` / `lint` job 的口径）。
+      #   ⚠️ Windows runner 的 `python3` 可能指向 Store 版 stub ⇒ 必须显式 setup。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: 校验探针输出是合法 JSON 且未泄露内容
         shell: bash
         run: |
@@ -178,7 +289,10 @@ jobs:
           if forbidden:
               sys.exit("probe output contains suspected content fields: %s" % (forbidden,))
           for k in ("text_len", "image_len"):
-              assert isinstance(d.get(k), int), "%s must be an integer length" % k
+              # ⚠️ 必须用 `type(x) is int`，**不能**用 `isinstance(x, int)` ——
+              #   Python 里 `bool` 是 `int` 的子类 ⇒ `isinstance(True, int)` 为真
+              #   ⇒ `len: true` 会被放行（2026-11-16 独立核验的变异测试发现）。
+              assert type(d.get(k)) is int, "%s must be an integer length" % k
 
           # Capability assertions.
           # Without these, a regression in capture or write-back would NOT fail CI:
@@ -192,11 +306,73 @@ jobs:
               "write_back_ok must be true (write-back capability failed)"
           assert d.get("roundtrip_ok") is True, \
               "roundtrip_ok must be true (write-then-read did not match)"
+          # image_roundtrip_ok: the IMAGE write-back path is a SEPARATE capability from
+          # the text one (each platform has its own image backend). A green text
+          # roundtrip must NOT be read as a green image roundtrip.
+          assert d.get("image_roundtrip_ok") is True, \
+              "image_roundtrip_ok must be true (image write-back roundtrip failed)"
           # restore_ok: the probe must put the runner's clipboard back.
           assert d.get("restore_ok") is True, \
               "restore_ok must be true (probe failed to restore the original clipboard)"
           assert d.get("error") is None, \
               "probe reported an error: %r" % (d.get("error"),)
+
+          # G0-2 requires a "raw representation difference list": the probe must
+          # enumerate all FOUR native representations (text / html / image / file list).
+          # The list is compared line by line ACROSS platforms => the order must be
+          # fixed, or the comparison silently stops being meaningful.
+          reps = d.get("representations")
+          assert isinstance(reps, list), "representations must be a list"
+          assert len(reps) == 4, \
+              "representations must cover exactly the four native representations, got %d" % (len(reps),)
+          assert [r.get("kind") for r in reps] == ["text", "html", "image", "file_list"], \
+              "representations must have a fixed order for cross-platform comparison: %r" \
+              % ([r.get("kind") for r in reps],)
+
+          # Privacy constraint, second level: each representation entry must carry
+          # metadata only. An unexpected field is a hard failure, not a warning.
+          for r in reps:
+              assert set(r.keys()) == {"kind", "present", "len", "item_count", "error"}, \
+                  "representation entry has unexpected fields: %r" % (sorted(r.keys()),)
+              assert type(r.get("present")) is bool, "present must be a boolean"
+              # ⚠️ 同上：`type(x) is int` 而不是 `isinstance(x, int)`（bool 会混进来）。
+              assert type(r.get("len")) is int, "len must be an integer length"
+              assert r.get("item_count") is None or type(r.get("item_count")) is int, \
+                  "item_count must be null or an integer"
+
+          # restore_semantics: the PRODUCTION mapping from a representation group to
+          # the matching arboard call CANNOT be unit-tested -- any such test would
+          # touch the developer's real clipboard. The probe verifies it by READ-BACK
+          # (write a known payload -> restore -> read it back -> compare).
+          # => The Rust unit tests cover the WIRING only (they inject a fake
+          #    clipboard) => mutating `impl RestoreSink for ArboardClipboard`
+          #    (e.g. put_html -> put_text) leaves `cargo test -p platform-common`
+          #    GREEN.
+          #    VERIFIED 2026-11-16: that mutation was applied to a scratch copy
+          #    => "26 passed; 0 failed", rc=0.
+          # => This assertion is therefore the only coverage of the PRODUCTION
+          #    adapter: `html_group_exact` requires the HTML read-back to contain
+          #    the marker, and a text-only write leaves the HTML flavour absent
+          #    => ok=False => this job goes red.
+          #    ⚠️ That claim is a STATIC argument, not a runtime observation:
+          #    the probe's write-back mode moves the real clipboard, so it was
+          #    not run locally. The job below runs it on a throwaway CI runner.
+          rs = d.get("restore_semantics")
+          assert isinstance(rs, list), "restore_semantics must be a list"
+          assert [c.get("check") for c in rs] == [
+              "text_exact",
+              "image_exact",
+              "html_group_exact",
+              "file_list_exact",
+              "empty_really_empty",
+              "multi_reports_failure",
+              "drop_named_image",
+          ], "restore_semantics must cover all seven checks in a fixed order: %r" \
+             % ([c.get("check") for c in rs],)
+          for c in rs:
+              assert c.get("ok") is True, \
+                  "restore-semantics check failed: %s" % (c.get("check"),)
+
           print("probe output validated:", sorted(d.keys()))
           PY
       - uses: actions/upload-artifact@v4

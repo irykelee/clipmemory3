@@ -7,5 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 # ⛔ 故意为空：core 不得依赖任何 OS / UI / 剪贴板 crate。
-# 机器守卫见 core/tests/architecture.rs —— 它会解析本文件并断言无依赖。
+#
+# 机器守卫见 Scripts/lint-core-dependencies.py —— 它用**真正的 TOML 解析器**
+# （标准库 tomllib）读本文件并断言**没有任何依赖声明**
+# （含根级点号键 `dependencies.x = …` / 根级内联表 `dependencies = { … }` /
+#   BOM / target.* / workspace.* —— 这些是手写行扫描的真绕过口）。
+#
+# ⚠️ 守卫**故意不放**进 core 的 [dev-dependencies]：
+#   那会让「core 无依赖」从**字面为真**退化成「core 无运行时依赖」。
 [dependencies]

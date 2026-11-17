@@ -65,7 +65,7 @@
 AGENTS.md                      本仓工作规约（每次会话注入）：仓库边界 / 总纲为准 / 核心规则 / 证据纪律
 core/                        Rust 平台无关核心（类型 + ClipboardPort trait；无任何 OS 依赖）
 design/                      共享设计令牌与 UI 验收基线（G1-7 已落盘：tokens.css 单一来源 + interaction.md 键盘契约）
-  tests/architecture.rs        机器守卫：core 无依赖 / platform 不重定义 core 类型
+  tests/architecture.rs        机器守卫：platform 不重定义 core 类型 / platform 依赖 core
 platform/
   common/                      arboard 剪贴板层（三平台共享）
   macos/ windows/ linux/       三平台适配器（平台标识 + 未验证能力清单）
@@ -132,12 +132,19 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   第 **8** 项（锁屏唤醒）**待补做** ⇒ **口径已定 ≠ 已过门**，状态仍为「未满足」。
   逐项清单、判定标准与证据落盘位置见
   [`stage0-macos-smoke-checklist.md`](docs/design/stage0-macos-smoke-checklist.md)。
-- **G0-2 部分完成**：三平台**文本**捕获与写回往返已由 CI 实测通过（见支持矩阵 §2.1）；
-  ⚠️ **图片路径缺的是代码、不是硬件** —— macOS 图片捕获本地已实测可用（只读探针实测
-  `content_kind: "image"`，**采集当次的快照**，取决于当时剪贴板里正好有图），
-  但 `enum Payload` 只有 `Text` ⇒ **没有图片写回分支**；
-  且「原始表示差异清单」当前**探针结构上产不出**（`ContentKind` 只有 Text/Image/Empty，
-  而 `arboard` 已提供 `html()`/`file_list()` ⇒ 能测只是没做）。详见支持矩阵 §2.3 ①②③。
+- **G0-2 部分完成**（**2026-11-16 续：两个代码缺口已闭合**）：
+  - ✅ **图片写回路径已补齐** —— `Payload` 现有 `Text` / `Html` / `Image` / `FileList` 四个变体，
+    `write_back()` 四个分支齐全；探针写回模式新增**图片哨兵往返**
+    （2×2 不透明 RGBA → 捕获 → 写回 → 读回**逐字节**比对），字段 `image_roundtrip_ok`，
+    在 CI 里是**硬断言**（不绿就报红）。本机 macOS 实测 `image_roundtrip_ok: true`。
+  - ✅ **「原始表示差异清单」已产出** ——
+    [`stage0-raw-representation-matrix.md`](docs/design/stage0-raw-representation-matrix.md)
+    （逐平台的原生格式 / 读法 / 写法 / 共存与独占语义，**实测与源码依据分列**）。
+    探针**连做四次 `get()`** 逐项枚举四种原生表示（`ContentKind` 已扩为
+    `Text` / `Html` / `Image` / `FileList` / `Empty`），JSON 的 `representations` 字段
+    是机器可读来源。
+  - ⏳ **仍缺**：**用户真实内容**的三平台实测样本（现有 CI 证据是合成哨兵）
+    ⇒ 状态仍是「部分完成」。详见支持矩阵 §2.3 ①②③。
 - **G0-3 / G0-4 未完成**：三平台热键 / 焦点恢复 / 回贴，以及 Keychain / DPAPI / Secret Service
   的锁定、解锁、不可用、权限撤销四条路径，均未验证。
 - **G0-6 部分完成**：硬件/OS/构建配置/原始输出已具备（见支持矩阵 §1.1）；
@@ -180,11 +187,18 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 4. **应用锁相关改动一律以 `docs/design/ui-lock-contract.md` 为准**，不要在单个原型里另立语义。
 5. **类型只定义一次**：`Capture` / `PortError` / `ContentKind` / `ProbeReport` / `ClipboardPort`
    全部住在 `core`；`platform/*` 不得另起同义定义。违反会被 `core/tests/architecture.rs` 报红。
-6. **守卫必须验过它有牙齿**：新增/修改机器守卫时，用**变异验证**（注入违规 ⇒ 必须变红）证明有效，
+   ⚠️ 受保护的类型名集合是**从 `core/src` 推导**的，不是手抄清单 ⇒ core 新增类型自动受保护。
+6. **core 不得有任何依赖**：违反会被 `Scripts/lint-core-dependencies.py` 报红
+   （真正的 TOML 解析器 ⇒ 手写行扫描的绕过口在结构上不存在）。
+7. **守卫必须验过它有牙齿**：新增/修改机器守卫时，用**变异验证**（注入违规 ⇒ 必须变红）证明有效，
    不要只看它绿。
-7. **CI 绿不等于能力具备**：CI 只能覆盖可自动化部分；「未验证」列由真实桌面实测补齐。
+   ⇒ **架构侧**：`python3 Scripts/architecture-mutation-suite.py`
+   —— **架构守卫变异套件：**14 条变异**（规则类 / 负向类 / 守卫削弱类），
+   每条要么必须报红、要么必须保持绿、要么必须抓不到已知违规
+   ⇒ 「守卫恒绿（`repo_root()` 算错 / 扫描器坏了）」这类失效形态会被当场抓住。
+8. **CI 绿不等于能力具备**：CI 只能覆盖可自动化部分；「未验证」列由真实桌面实测补齐。
    探针的「未验证」清单是**能力缺口清单**，不是待办装饰。
-8. **设计侧也有机器守卫**：`python3 Scripts/lint-main-window-layout.py`
+9. **设计侧也有机器守卫**：`python3 Scripts/lint-main-window-layout.py`
    强制 G1-8 的 R1 / R1b / R2 / R3 / R4 / R5 / R6（条目栅格用 `auto-fit`、条目容器不预留 `min-height`、
    主窗口提供列表/画廊两态手动切换、**渲染条目网格的文件必须显式声明自己是主窗口形态文件**、
    内联版式属性若元素没有语义类名则守卫判不了角色须报红、样式不得由 JS 运行时注入）。
@@ -203,4 +217,9 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
     还原结果由探针输出的 `restore_ok` 字段暴露；`restore_ok: false` 即表示**没能还原**。
   - ⚠️ 若剪贴板内容是本探针不支持的类型（HTML / 文件列表等），
     探针会**明确报「无法自动恢复」**而不是静默清空 —— 遇到该报错请手动补回原内容。
+  - ⚠️⚠️ **多表示并存时恢复不了完整**（2026-11-16 独立核验实测）：`arboard` 的写回是
+    **独占式**的（每次写都清空剪贴板）⇒ 原剪贴板**同时**带多种表示时，
+    只能恢复其中一组，其余**必然被丢弃**。⇒ 探针现在会**如实报失败**
+    （`restore_ok: false` + `error` 明写丢了哪几种），**不会**把「恢复了一组」
+    说成「恢复了原剪贴板」⇒ 遇到该报错请手动补回其余表示。
 

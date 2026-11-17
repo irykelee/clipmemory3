@@ -66,28 +66,48 @@ case "${1:-}" in
     echo "  （后台 PID $!）"
     ;;
   check)
-    echo "=== 锁屏唤醒测试 · 判据 A（剪贴板本身是否保住了标记）==="
+    # ⚠️ **stdout 只放成功结果** ⇒ 失败路径（退出码 1 / 2 / 3）的**全部**输出
+    #   （含 banner 与判定）一律走 **stderr**。
+    #   （2026-11-16 第九轮核验 Low-1：原先 exit 2 / 3 的判定文本走 stdout
+    #    ⇒ `check | grep "判定"` 在不可判定时**照样命中** ⇒ 假绿风险；
+    #    而同一脚本 exit 1 的原因却走 stderr ⇒ 脚本内部自身也不一致。）
     if [ ! -f "$MARKER_FILE" ]; then
-      echo "  ❌ 找不到标记文件 $MARKER_FILE ⇒ 还没跑过 schedule" >&2
+      {
+        echo "=== 锁屏唤醒测试 · 判据 A（剪贴板本身是否保住了标记）==="
+        echo "  ❌ 找不到标记文件 $MARKER_FILE ⇒ 还没跑过 schedule"
+      } >&2
       exit 1
     fi
     MARK="$(cat "$MARKER_FILE")"
     CUR_FULL="$(pbpaste 2>/dev/null)"
     CUR="${CUR_FULL:0:200}"
-    echo "  写入的标记: $MARK"
-    echo "  当前剪贴板: ${CUR}"
     if [ "$CUR_FULL" = "$MARK" ]; then
-      echo "  ⇒ 判定: 标记【仍在剪贴板】。"
-      echo "     ⇒ 第 3 步若 ClipMemory 没捕获到 ⇒ 是【App 锁屏期丢复制】，"
-      echo "        属真实缺陷（不是测试机制问题）。"
+      {
+        echo "=== 锁屏唤醒测试 · 判据 A（剪贴板本身是否保住了标记）==="
+        echo "  写入的标记: $MARK"
+        echo "  当前剪贴板: ${CUR}"
+        echo "  ⇒ 判定: 标记【仍在剪贴板】。"
+        echo "     ⇒ 第 3 步若 ClipMemory 没捕获到 ⇒ 是【App 锁屏期丢复制】，"
+        echo "        属真实缺陷（不是测试机制问题）。"
+      }
       exit 0
     elif [ -z "$CUR_FULL" ]; then
-      echo "  ⇒ 判定: 当前剪贴板【为空】。剪贴板内容在锁屏期间被清空/换会话 ⇒"
-      echo "     【本项测试不可判定】(不能据此说 App 丢了复制)。请换方案后重试。"
+      {
+        echo "=== 锁屏唤醒测试 · 判据 A（剪贴板本身是否保住了标记）==="
+        echo "  写入的标记: $MARK"
+        echo "  当前剪贴板: ${CUR}"
+        echo "  ⇒ 判定: 当前剪贴板【为空】。剪贴板内容在锁屏期间被清空/换会话 ⇒"
+        echo "     【本项测试不可判定】(不能据此说 App 丢了复制)。请换方案后重试。"
+      } >&2
       exit 2
     else
-      echo "  ⇒ 判定: 剪贴板已被【其它内容】覆盖 ⇒ 本项测试不可判定。"
-      echo "     （被覆盖说明锁屏后有别的程序写过剪贴板，例如恢复旧剪贴板的机制）"
+      {
+        echo "=== 锁屏唤醒测试 · 判据 A（剪贴板本身是否保住了标记）==="
+        echo "  写入的标记: $MARK"
+        echo "  当前剪贴板: ${CUR}"
+        echo "  ⇒ 判定: 剪贴板已被【其它内容】覆盖 ⇒ 本项测试不可判定。"
+        echo "     （被覆盖说明锁屏后有别的程序写过剪贴板，例如恢复旧剪贴板的机制）"
+      } >&2
       exit 3
     fi
     ;;

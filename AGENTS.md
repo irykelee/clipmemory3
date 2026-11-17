@@ -2,7 +2,7 @@
 
 > 本文件是 **3.0 仓库**的工作规约，**每次会话注入**。
 >
-> ⚠️ **2026-11-17 建立。此前本仓没有 `AGENTS.md` / `CLAUDE.md`** ⇒ 会话注入的是 **2.x 的**
+> ⚠️ **2026-11-16 建立。此前本仓没有 `AGENTS.md` / `CLAUDE.md`** ⇒ 会话注入的是 **2.x 的**
 > `/Users/iryke/Projects/ClipMemory/CLAUDE.md`（Swift / SwiftUI、CryptoService、Sparkle 发版、
 > Cask 打包、7 语种 README……）⇒ **极易误判「正在改 2.x」**。
 > ⇒ **动手前先确认仓库归属**：`pwd` + `git remote -v`。
@@ -46,12 +46,12 @@
 
 阶段 0 → 1 → 2 → 3 → 4 → 5。**每阶段必须独立可演示、可回滚。**
 
-当前状态（2026-11-17）：
+当前状态（2026-11-16）：
 
 | 门 | 状态 |
 |---|---|
 | G0-1 | ⚠️ **未满足** —— 2 PASS / 5 部分 / 1 N/A（2 焦点恢复）/ 2 SKIPPED（8 锁屏、9 多显示器）。**过门口径（2026-11-16 用户拍板）**：「PASS **或** 已登记迁移约束」⇒ 可结案，**SKIPPED 不再一票否决** ⇒ 第 **9** 项（多显示器，本机单屏 ⇒ 硬件不具备）**已登记为迁移约束**（🟡 低；兜底 = 阶段 3 的 **G3-2** 重验），第 **8** 项**待补做** ⇒ **口径已定 ≠ 已过门**，状态仍是「未满足」 |
-| G0-2 | ◐ 部分完成（文本路径三平台已实测；⚠️ **图片路径缺的是代码不是硬件** —— `enum Payload` 只有 `Text` ⇒ 无图片写回分支；「原始表示差异清单」当前探针结构上产不出 —— `ContentKind` 只有 Text/Image/Empty） |
+| G0-2 | ◐ 部分完成（**2026-11-16 续：两个代码缺口已闭合** —— ✅ 图片写回路径已补齐（`Payload` 四变体 + `write_back` 四分支 + 探针图片哨兵往返 `image_roundtrip_ok`，CI 硬断言）；✅ 「原始表示差异清单」已产出（[`stage0-raw-representation-matrix.md`](docs/design/stage0-raw-representation-matrix.md)），探针连做四次 `get()` 枚举四种原生表示。⏳ 仍缺**用户真实内容**的三平台样本 ⇒ 状态仍「部分完成」） |
 | G0-3 | ⛔ 未完成 |
 | G0-4 | ⛔ 未完成 |
 | G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测；⚠️ 探针的 `display_server` 是**环境变量推断** ≠ arboard 实际后端 ⇒ 报 "wayland" 不算证据） |
@@ -72,8 +72,21 @@
 6. `unsafe` 目标为 0；确需使用时必须有隔离契约、审计记录和针对性测试。
 7. 异步运行时、SQLite 绑定和具体 crate 在原型阶段确定并**锁定版本**，不以「最新」替代适配性验证。
 
-**机器强制**：`core/tests/architecture.rs` —— core 无依赖 / 平台层不重定义 core 类型 / 平台层依赖 core
-⇒ 不靠人记，违反即 `cargo test` 变红。
+**机器强制**（两台，缺一不可）：
+· `Scripts/lint-core-dependencies.py` —— **core 无任何依赖** ＋ **每个 platform crate
+  都声明了 core 依赖**
+  （用标准库 `tomllib` 这个**真正的 TOML 解析器** ⇒ 根级点号键 / 根级内联表 /
+  BOM 这些「手写行扫描的真绕过口」在结构上不存在；脚本**自带自测**，
+  检测逻辑失灵时它拒绝给出结论）⇒ 违反即该脚本退出非 0（CI 的 `lint` job 会红）。
+· `core/tests/architecture.rs` —— 平台层不重定义 core 类型 / 平台层的源码**真的用了**
+  core 的类型
+  ⇒ 违反即 `cargo test` 变红。core 的**受保护类型名集合是从 `core/src` 推导**的
+  （不是手抄清单 ⇒ core 新增类型自动受保护），并用「**平台层 import 的名字
+  必须在推导集合里**」做交叉验证 ⇒ 扫描器失灵会当场暴露。
+· ⚠️ **两台守卫都有「牙齿」是**机器可复核**的**：
+  `python3 Scripts/architecture-mutation-suite.py`（**架构守卫变异套件：**14 条变异**）
+  ⇒ 注入违规必须报红 / 注入了不该算违规的东西必须保持绿 / 改坏守卫自己必须抓不到已知违规。
+  ⇒ 「守卫恒绿」这种失效形态**当场**暴露 ⇒ 结论不靠「相信我」。
 
 ## 4. 构建与检查
 
@@ -89,12 +102,29 @@ python3 Scripts/lint-main-window-layout-mutation-suite.py   # 129 项变异验�
 python3 Scripts/measure-token-contrast.py                  # 令牌 WCAG 2.2 实测 + 文档 ↔ tokens.css 同步
 actionlint .github/workflows/design-guard.yml .github/workflows/stage0.yml
 
+# 架构守卫（core 无依赖；真正的 TOML 解析器 + 自带自测）
+python3 Scripts/lint-core-dependencies.py
+python3 Scripts/architecture-mutation-suite.py     # 架构守卫变异套件：**14 条变异**（CI 也跑）
+
+# 阶段 0 helper 的「退出码不许说谎」自测（全部走 stub，绝不动用户剪贴板）
+python3 Scripts/stage0/test-exit-codes.py --shell-only   # CI 跑这个（不依赖 Xcode）
+python3 Scripts/stage0/test-exit-codes.py                # 本机全量（需要 swiftc）
+python3 Scripts/stage0/mutation-suite.py --shell-only     # 变异验证（退出码自测变异套件：**10 条故障注入 + 1 条独立性断言**）
+
 # 性能语料契约（G0-6）：确定性重建 + 与入库 hash 逐文件比对
 python3 Scripts/stage0-corpus.py verify \
   --manifest fixtures/perf-10k/manifest.json \
   --files fixtures/perf-10k/files.sha256
 # 重新采集性能基线（会改写剪贴板？不会 —— 只跑探针的只读模式）
 python3 Scripts/stage0-bench.py measure --out docs/design/stage0-perf/<日期>/<平台>-<profile>.json
+
+# 阶段 0 人工测试 helper（Swift 源码，必须先编译；**二进制不入库**）
+bash Scripts/stage0/build.sh            # → ${TMPDIR:-/tmp}/clipmemory3-helpers
+# ⚠️ helper 的副作用分级见 Scripts/stage0/README.md —— 🔴 档会改剪贴板 / 发合成按键
+
+# Wayland **独立**探针（独立于 arboard；只报「data-control 可用」，
+# ⚠️ 永远不能证明「arboard 走了 Wayland」）
+cargo run --features platform-common/wayland-data-control --bin stage0-wayland-probe
 ```
 
 CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `wayland-feature-check` / `probe` 三平台）
@@ -192,6 +222,11 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `wayla
 | `docs/design/stage0-pre-stage1-cleanup.md` | 阶段 0 收尾清单（含状态对齐与断链检查口径） |
 | `docs/design/stage0-smoke/2026-11-16/` | G0-1 原始证据（10 log + 1 txt + 6 PNG） |
 | `docs/design/stage0-perf/2026-11-16/` | G0-6 性能基线原始报告（硬件/OS/profile/工具链/语料 hash/原始输出） |
+| `docs/design/stage0-perf-2x-baseline-plan.md` | G0-6 的口径与 2.x 基线的**隔离方案**（⏳ **待用户拍板**） |
+| `docs/design/stage0-raw-representation-matrix.md` | **原始表示差异清单**（G0-2）—— 四种表示 × 平台的原生格式/读法/写法/独占语义 |
+| `docs/design/stage1-entry-plan.md` | **阶段 1 入口方案**（阶段 0 收尾清单 + 可并行的起步动作） |
+| `Scripts/stage0/` | G0-1 的人工测试 helper（按 `ax`/`window`/`clipboard`/`ime`/`color` 分目录 + `build.sh` + `README.md`） |
+| `tools/stage0-wayland-probe/` | Wayland data-control **独立**探针（`README.md` 写死了「arboard 实际后端 = 不可观测」的判据） |
 | `docs/design/ui-lock-contract.md` | 应用锁语义契约（锁定态可见性，与令牌正交） |
 | `Scripts/frozen-design-candidates.json` | 冻结候选清单（sha256 锚定） |
 | `Scripts/measure-token-contrast.py` | 令牌守卫（WCAG 实测 + 文档同步） |
