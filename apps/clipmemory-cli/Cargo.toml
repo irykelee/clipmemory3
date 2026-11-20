@@ -1,0 +1,16 @@
+[package]
+name = "clipmemory-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "clipmem"
+path = "src/main.rs"
+
+[dependencies]
+core = { workspace = true }
+core-crypto = { path = "../../core-crypto" }
+platform-common = { path = "../../platform/common" }

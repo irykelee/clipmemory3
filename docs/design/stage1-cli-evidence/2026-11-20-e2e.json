@@ -1,0 +1,43 @@
+{
+  "schema": "cm3-cli-evidence-v1",
+  "captured_at_unix_ms": 1795141963084,
+  "platform": "macos",
+  "repo_head": "4e1620c00730cea20b319cc4355f2ff3bfdda7e4",
+  "history_bin_sha256": "1d473a010de662656e981938f8d7abeb4c6f1be37d98453683d132ee91fcbda5",
+  "history_bin_bytes": 3750,
+  "key_file_mode": "0o600",
+  "data_dir_mode": "0o700",
+  "plaintext_marker_probe": "REAL_030_clipmem",
+  "plaintext_in_history_bin": false,
+  "entries_captured": 30,
+  "empty_entries_after_s2_fix": 0,
+  "note": "history.bin 载荷全为密文；用真实入库的 marker 逐字节 grep 不到明文（实测，非写死）。",
+  "non_reproducible": [
+    "history_bin_sha256"
+  ],
+  "non_reproducible_reason": "core-crypto 每次加密都用**新 nonce**（复用 nonce 会让同一密钥下的两段明文互相泄露） ⇒ **sha256 每次都不同**（实测 6 次 6 个不同值）⇒ 该字段不可复现。 ⚠️ **history_bin_bytes 是可复现的**（条目编码用定宽字段 + 固定长度 marker ⇒ 总字节数与时间戳无关； 实测 6/6 次都是 3750）⇒ **不在**本名单里。",
+  "reproduce": {
+    "note": "**必须**在**隔离 HOME** 下跑（CM3_HOME=$(mktemp -d)）⇒ 真实数据目录不受污染；⚠️ 每条 CLI 命令都要带 `HOME=\"$CM3_HOME\"` 前缀 ⇒ 只设变量不生效。",
+    "marker_rule": "printf 'REAL_%03d_clipmem' <n> | pbcopy ⇒ 逐次复制 ⇒ 每次 clipmem watch --once",
+    "steps": [
+      "cd /Users/iryke/Projects/ClipMemory3 && cargo build -p clipmemory-cli",
+      "CM3_HOME=\"$(mktemp -d)\"",
+      "for i in $(seq 1 30); do printf 'REAL_%03d_clipmem' $i | pbcopy; HOME=\"$CM3_HOME\" ./target/debug/clipmem watch --once; done",
+      "HOME=\"$CM3_HOME\" ./target/debug/clipmem list --limit 40   # 期望：30 条、0 条空",
+      "f=\"$CM3_HOME/Library/Application Support/ClipMemory3/history.bin\"",
+      "test -f \"$f\" || { echo \"NO-FILE: 检查根本没跑成\"; exit 1; }",
+      "if grep -q 'REAL_030_clipmem' \"$f\"; then echo LEAK; exit 1; else echo OK; fi",
+      "stat -f '%Sp %N' \"$CM3_HOME/Library/Application Support/ClipMemory3\" \"$CM3_HOME/Library/Application Support/ClipMemory3/key.bin\""
+    ],
+    "expected": {
+      "entries_captured": 30,
+      "empty_entries_after_s2_fix": 0,
+      "plaintext_in_history_bin": false,
+      "key_file_mode": "0o600",
+      "data_dir_mode": "0o700",
+      "history_bin_bytes": 3750
+    },
+    "side_effects": "**会动真实系统剪贴板** ⇒ 动之前先备份（pbpaste > 备份），测完恢复。",
+    "leak_check_semantics": "三态可区分：「OK」= 检查跑成且无明文；「LEAK」= 有明文（rc=1）；「NO-FILE」= 检查根本没跑成（rc=1）⇒ **不会把失败写成成功**。"
+  }
+}

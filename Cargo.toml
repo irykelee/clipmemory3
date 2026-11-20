@@ -30,6 +30,10 @@ members = [
     "core-crypto",
     # 阶段 1 B 线第 1 步 · 子步 1.5：端到端最小链路 harness（**可执行程序**，不是单元测试）
     "tools/stage1-core-harness",
+    # ⚠️ **阶段 1 B 线第 2 步 · CLI 版剪贴板管理器**（**产品**，不是工具）：
+    #   接**真实系统剪贴板** ⇒ 捕获 → 加密落盘 → 检索 → 取回。
+    #   依赖 platform-common（arboard 封装）⇒ 不在 app 层直接依赖 arboard。
+    "apps/clipmemory-cli",
 ]
 
 [workspace.package]

@@ -301,7 +301,7 @@ def build_report(args):
                 "（2026-11-17 更正：core 的**链路级**数已经有了，见 "
                 "docs/design/stage1-core-minimal-chain.md；"
                 "**链路级 ≠ 应用级**，不得填进 §11 的「3.0 目标」栏。"
-                "2.x 侧同一项仍需授权隔离副本。）"
+                "2.x 侧同一项按 2026-11-20 拍板降级为「参考基线」⇒ 不再采集。）"
             ),
         },
         {
@@ -309,7 +309,7 @@ def build_report(args):
             "gate": "G2-4",
             "reason": (
                 "同上：3.0 侧缺**应用级**（链路级已有，见 stage1-core-minimal-chain.md）；"
-                "2.x 侧需授权隔离副本。"
+                "2.x 侧降级为「参考基线」⇒ 不再采集。"
             ),
         },
         {
@@ -317,7 +317,7 @@ def build_report(args):
             "gate": "G2-5",
             "reason": (
                 "同上：3.0 侧缺**应用级**（链路级已有，见 stage1-core-minimal-chain.md）；"
-                "2.x 侧需授权隔离副本。"
+                "2.x 侧降级为「参考基线」⇒ 不再采集。"
             ),
         },
         {

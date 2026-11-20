@@ -30,6 +30,9 @@ use core::{
     Capture, ClipboardPort, ContentKind, EmptyReadBack, ImageFingerprint, PortError, ProbeReport,
     RepresentationProbe, RestoreSemantics, RestoreSemanticsInputs, evaluate_restore_semantics,
 };
+// ⚠️ `Representations` 住在 `core::domain` ⇒ 走**模块路径**导入
+//   （`core/src/lib.rs` 里那条 `use` 是**私有**导入 ⇒ 不能从 `core::` 顶层引用）。
+use core::domain::Representations;
 
 /// arboard 错误 → core 的平台无关错误。
 ///
@@ -297,6 +300,34 @@ impl ClipboardPort for ArboardClipboard {
 
     fn platform_id(&self) -> &'static str {
         self.platform_id
+    }
+
+    fn capture_content(&mut self) -> Result<Representations, PortError> {
+        // ⚠️ **四种表示分别读一次**（与 `capture()` 同一读法）——
+        //   `arboard` 的 `Get` 是构建器，`text()` / `html()` / `image()` / `file_list()`
+        //   各自独立取一种表示，且**可以同时存在**于同一份剪贴板内容上。
+        let text = self.inner.get().text().ok();
+        let html = self.inner.get().html().ok();
+        let image = self.inner.get().image().ok();
+        let file_list = self.inner.get().file_list().ok();
+
+        // ⚠️ **不复用 `pick_primary` 的结果**：那会把「文本 + HTML」压成**只有 HTML**
+        //   ⇒ 而本方法要的是**四种表示分列**（总纲 §4.2 规则 5）。
+        Ok(Representations {
+            text,
+            html,
+            image: image.map(|img| ImageFingerprint {
+                width: img.width,
+                height: img.height,
+                bytes: img.bytes.into_owned(),
+            }),
+            file_list: file_list.map(|paths| {
+                paths
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect()
+            }),
+        })
     }
 }
 

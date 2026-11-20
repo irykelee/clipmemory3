@@ -181,7 +181,7 @@
 |---|---|
 | [`v3.0-reset-plan.md`](v3.0-reset-plan.md) §7 | 总纲的阶段划分与验收门（**唯一决策来源**） |
 | [`stage0-support-matrix.md`](stage0-support-matrix.md) | 阶段 0 的逐门状态、未验证项与风险 |
-| [`stage0-perf-2x-baseline-plan.md`](stage0-perf-2x-baseline-plan.md) | G0-6 口径与 2.x 基线的隔离方案（**待用户拍板**） |
+| [`stage0-perf-2x-baseline-plan.md`](stage0-perf-2x-baseline-plan.md) | G0-6 口径与 2.x 基线的隔离方案（✅ **已拍板：降级为「参考基线」**） |
 | [`stage0-raw-representation-matrix.md`](stage0-raw-representation-matrix.md) | 四种原生表示的跨平台差异（第 1 步 1.1 的直接输入） |
 | [`v3-main-window-form.md`](v3-main-window-form.md) | 主窗口形态定稿（G1-8） |
 | [`../../design/design-tokens.md`](../../design/design-tokens.md) §7 | 令牌定稿结论与遗留项（G1-7） |
