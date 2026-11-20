@@ -55,6 +55,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# ⚠️ **这里不再有任何「条数」常量**（第二十三轮独立核验 ⇒ 第三十四轮换机制）。
+#:
+#: 旧版这里有 5 个手写裸整数（`MUTATION_ITEMS` / `LAYOUT_*_COUNT`），
+#: 靠「变异套件里那个比较**会不会执行**」来保证它们不腐烂 ——
+#: 而「证明一个比较会执行」在 Python 里**不可判定** ⇒ 连续三轮各被找出 4/4/6 个绕过口。
+#:
+#: ⇒ 现在**承诺只写在文档里**（文档里的总数与四项 breakdown 必须等于现算值），
+#:   真值由 `Scripts/lint-main-window-layout-mutation-suite.py` 的
+#:   **用例登记表现算** ⇒ `Scripts/check-count-contracts.py` 直接拿现算值核对文档。
+#: ⇒ 代码里**不再有**可以腐烂的条数副本 ⇒ 「这个比较会不会执行」这个问题**从机制上消失**。
+
 # ── 扫描范围：全仓的 HTML / CSS ─────────────────────────────
 # ⚠️ `.css` 文件**整份**作为一段 CSS 解析（早先只把 HTML 的 <style> 抠出来，
 #    .css 被计入"扫描文件"却从不被解析 ⇒ 假阴性；实测已复现）。

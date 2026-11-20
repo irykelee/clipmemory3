@@ -80,7 +80,7 @@ jobs:
       #     （否则「④⑤ 独立性」是假的 —— 第七轮核验实测过这个失效形态）。
       #   ⇒ 变异在**临时副本**上做 ⇒ 工作区零改动；全部走 stub ⇒ 不碰用户剪贴板。
       #   ⚠️ **条数以脚本输出为准**（脚本会校验文档里的条数声明 ⇒ 数字腐烂会红）。
-      - name: 退出码自测的变异验证（10 条故障注入 + 1 条独立性断言）
+      - name: 退出码自测的变异验证（10 条故障注入 + 1 条独立性断言）  # cm3-count:exit-code-fault-injections=10  # cm3-count:exit-code-independence-assertions=1
         run: python3 Scripts/stage0/mutation-suite.py --shell-only
       # ⚠️⚠️ **core 无依赖守卫**（2026-11-16 第六轮独立核验 F-1 的真绕过修复后新增）。
       #   背景：原先这条守卫是 `core/tests/architecture.rs` 里**手写的行扫描**
@@ -97,13 +97,48 @@ jobs:
       # ⚠️⚠️ **架构守卫的变异验证**（2026-11-16 第八轮核验 F-1 后入库）。
       #   背景：「架构守卫有牙齿」此前**只存在于提交说明里**，仓库里没有可复跑的产物
       #     ⇒ 审阅者无法复核 ⇒ 结论退化成「相信我」。
-      #   ⇒ 现在套件入库：对架构守卫注入 14 条变异（规则类 / 负向类 / 守卫削弱类），
+      #   ⇒ 现在套件入库：对架构守卫注入 14 条变异（规则类 / 负向类 / 守卫削弱类），  # cm3-count:arch-mutations=14
       #     每条都要么**必须报红**、要么**必须保持绿**、要么**必须抓不到已知违规**
       #     ⇒ 「守卫恒绿（扫错目录 / 扫描器坏了）」这种失效形态会被当场抓住。
       #   ⚠️ **慢**：它在临时副本里重编 core + 测试 ⇒ 约 1–2 分钟。
       #     （副本用独立 CARGO_TARGET_DIR ⇒ 不污染本 job 的 target/。）
-      - name: 架构守卫的变异验证（14 条变异必须逐条符合预期）
+      - name: 架构守卫的变异验证（14 条变异必须逐条符合预期）  # cm3-count:arch-mutations=14
         run: python3 Scripts/architecture-mutation-suite.py
+      # ⚠️⚠️ **扫描门守卫的变异验证**（2026-11-17 第十三轮独立核验 F-1 后入库，
+      #   **第十四～十六轮三次重写** ⇒ 下面写的是**当前**形态，不是最初那版）。
+      #   背景：文档曾断言「调用点丢弃判定结果」这种绕过**结构上不可表达**，
+      #     核验员**实测证伪**：`let _ = plaintext_scan_gate(..);`
+      #     ⇒ harness `exit 0`、JSON 报 `hits = 0`、clippy **绿**、单测**全绿**
+      #     ⇒ **磁盘上真躺着明文，CI 全绿**。
+      #   ⚠️ **修法换过两次，两次都被下一轮核验实测证伪**（⇒ 别照抄任何一版）：
+      #     ① 第十四轮：`#![deny(clippy::let_underscore_must_use)]` ⇒ **废**
+      #        （该 lint 只覆盖 `let _ =` 一种形态；且 **clippy lint 只在 `cargo clippy`
+      #        下求值** ⇒ `cargo build`/`test`/`run` 下**惰性** ⇒ 生产构建照样漏）。
+      #        ⇒ 现在它只剩**辅助 lint** 身份（`main.rs` 头注释已如实降级）。
+      #     ② 第十五轮：门函数返回 `usize` + 内部 `exit 1` ⇒ **仍有洞**
+      #        （`Result` 变体留在**生产构建**里 ⇒ 生产调用点可调它并丢弃结果
+      #        ⇒ 整条门被跳过 ⇒ exit 0 + 明文在盘 + 报告 `hits = 0`）。
+      #   ⇒ **当前形态**（第十六轮）：
+      #     · `gate_inner` 是**唯一**判定实现（判定分支内联）；
+      #     · 失败交给 `on_fail: impl FailSink`，而 `FailSink::fail` 的返回类型是
+      #       **`!`**（**方法返回类型** ⇒ 稳定；⚠️ 写在 `Fn` trait 的**参数位置**
+      #       仍是实验特性 ⇒ MSRV 1.85 实测 `error[E0658]`）
+      #       ⇒ **调用方写不出一个「不失败的 sink」**；
+      #     · 唯一的 `Result` 变体 `plaintext_scan_gate_check` 标 **`#[cfg(test)]`**
+      #       ⇒ **生产二进制里根本不存在**（二进制符号表已实测：生产无、test 有）
+      #       ⇒ 「生产代码调它并丢弃 Result」在**编译期**就不可能。
+      #   ⇒ **扫描门守卫**用 **3 条变异**证明上面三条性质各有牙齿（每条都断言  # cm3-count:scan-gate-mutations=3
+      #     **具体的 rc 与具体的错误文案**，不只断言「变红」）：
+      #     ① **M-A** 判定分支被删 ⇒ 自检必须变红（rc=0 + 输出含「没有终止进程」）；
+      #     ② **M-B** 生产代码引用仅测试可见的 `Result` 变体 ⇒ 必须**编译不过**
+      #        （rc=101 + 输出含 `cannot find` + 符号名）；
+      #     ③ **M-C** 写一个**不失败**的 sink ⇒ 必须**编译不过**（类型不匹配）。
+      #   ⇒ 「条数契约」由本守卫自己核对（设计文档 / AGENTS.md / README / 本文件
+      #     四处逐字声明必须与脚本条数一致）⇒ **手写副本不再是第二个真值**。
+      #   ⚠️ **耗时**：本机实测约 10 秒（临时副本里重编 harness + 跑 clippy/单测）；
+      #     **CI runner 上未实测**（共享 2 核 ⇒ 只会更慢，不会更快）。
+      - name: 扫描门守卫的变异验证（3 条变异必须逐条符合预期）  # cm3-count:scan-gate-mutations=3
+        run: python3 Scripts/check-harness-scan-gate.py
 
   msrv:
     # ⚠️ job 级 `name:` 里**不能用** `${{ env.* }}` —— GitHub 的 `env` 上下文
@@ -155,6 +190,276 @@ jobs:
           python3 Scripts/stage0-corpus.py verify \
             --manifest fixtures/perf-10k/manifest.json \
             --files fixtures/perf-10k/files.sha256
+
+  perf-evidence:
+    # ⚠️ 「文档里的数字」必须与「证据文件」**同源**（仓库 AGENTS.md §6：
+    #   「手写数字当契约必然腐烂」⇒ 凡是把真值抄进文档当可读副本，
+    #   必须同一轮写出机器同步检查，**并做变异验证**）。
+    #
+    #   背景（2026-11-17）：G0-6 的零风险项采集（2.x 安装包体积 + 参考硬件信息）
+    #   落在 `docs/design/stage0-perf/2026-11-17/macos-release-2x-app-size.json`，
+    #   而同样的数字被抄进了**三份文档**（支持矩阵 §1 / 总纲 G0-6 行 / 2.x 基线方案 §3.3）
+    #   ⇒ 那三处是**第二份真值**，会与 JSON 悄悄分叉。
+    #
+    #   ⇒ 本 job 的判据**不是**「文档里含有那个字符串」（那样旧值残留会漏过），
+    #     而是**从文档里把数字解析出来再与 JSON 比对**：
+    #     同一标签下的**每一个**匹配都必须等于 JSON 里的值
+    #     ⇒ 改 JSON 报红 / 改文档报红 / 同标签下新旧值并存也报红。
+    #
+    # ⚠️ **「退出码 0」≠ 通过**：所以这里**同时**跑变异套件，
+    #   断言**每一条变异**都**报红且命中预期的契约编号**（只断言「变红」太弱 ——
+    #   别的契约变红也会被算成通过）。
+    name: 性能证据 ↔ 文档数字同步
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 文档 ↔ 证据数字一致
+        run: python3 Scripts/check-stage0-perf-evidence.py
+      - name: 该守卫的自测（解析与判定逻辑没坏）
+        run: python3 Scripts/check-stage0-perf-evidence.py --self-test
+      - name: 该守卫的变异套件（变异须报红且命中预期契约编号）
+        run: python3 Scripts/check-stage0-perf-evidence.py --mutation-suite
+
+  doc-contracts:
+    # ⚠️ **文档里的手写数字必须与实测值一致**（仓库 AGENTS.md §6：
+    #   「手写数字当契约必然腐烂」⇒ 凡是把真值抄进文档当可读副本，
+    #   必须同一轮写出机器同步检查，**并做变异验证**）。
+    #
+    #   背景（2026-11-18 第十六轮独立核验 L-2 实测）：支持矩阵里
+    #   「解析包共 66 个 / 外部 60 / 声明 rust-version 44 / 未声明 16」这一行，
+    #   在**同一个提交里**就已经腐烂（本批新增 `core-crypto` + `aes-gcm` 等依赖后
+    #   实际是 116 / 107 / 89 / 18）⇒ **结论方向对、支撑数字全错**。
+    #
+    #   ⇒ 本 job 覆盖三组**曾经腐烂过**的数字：
+    #     · 依赖链包数 ⇒ 实测源 `cargo metadata --locked`
+    #     · 测试条数   ⇒ 实测源 `cargo test --workspace --locked`
+    #     · 明文标记数 ⇒ 实测源 独立扫描器 `load_markers()` + harness 的常量
+    #   判据是**从文档里把数字解析出来再与实测值比**（不是「文档里含有那个字符串」）
+    #   ⇒ 改文档报红 / 实测值变报红 / 同标签新旧值并存也报红。
+    #
+    # ⚠️ 语料 `fixtures/perf-10k/out/` **刻意不入库**（`.gitignore:26`）⇒
+    #   守卫会**按需现生成**一份（确定性 ⇒ 与入库契约逐位一致，实测约 0.2 s）。
+    name: 文档手写数字 ↔ 实测值同步
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup override set "${RUST_TOOLCHAIN}"
+      - name: 钉死 Python 小版本
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 文档 ↔ 实测值一致
+        run: python3 Scripts/check-stage0-doc-contracts.py
+      - name: 该守卫的自测（解析与判定逻辑没坏）
+        run: python3 Scripts/check-stage0-doc-contracts.py --self-test
+      - name: 该守卫的变异套件（变异须报红且命中预期契约编号）
+        run: python3 Scripts/check-stage0-doc-contracts.py --mutation-suite
+      # ⚠️⚠️ **条数契约守卫**（2026-11-18 新增 ⇒ 治「逐文件枚举短语表」的老毛病）。
+      #   背景：「14 条变异」这类**条数**在本仓散落 20+ 处，  # cm3-exempt:举例（不是条数声明）
+      #     「3 个用例」同理，  # cm3-exempt:举例（不是条数声明）
+      #   此前每个守卫各自维护一张**逐文件逐字**的短语表
+      #   ⇒ **每新增一处副本就再失明一次**
+      #   ⇒ 实测记录：第十六轮 M-2（CI 步骤名腐烂成「2 条变异」而守卫全绿）、  # cm3-exempt:叙述历史缺陷（不是条数声明）
+      #     第十七轮 Medium 1、第十七轮 Low 1 —— **同一族病，已犯三次**。
+      #   ⇒ 现在改成**发现式**：全仓扫 `cm3-count:<套件 id>=<N>` 标记，
+      #     真值由 **owner 脚本**读出（不手写），
+      #     且**残留扫描**让「新增副本却忘绑定」当场报红。
+      - name: 条数契约（文档条数 ↔ 代码真值）
+        run: python3 Scripts/check-count-contracts.py
+      - name: 该守卫的变异套件（变异须报红且命中预期消息）
+        run: python3 Scripts/check-count-contracts-mutation-runner.py
+      # ⚠️ **自测也要进 CI**（第十九轮 I-2）：
+      #   自测断言数是**清单驱动**的（`len(SELF_TEST_SPECS)`）⇒ 不会与实现脱节；
+      #   但「自测本身跑不跑得通」必须有人执行 ⇒ 进 CI 才有 CI 级证据。
+      - name: 该守卫的自测（解析与判定逻辑没坏）
+        run: python3 Scripts/check-count-contracts-self-test.py
+
+  stage1-harness-budget:
+    # ⚠️ **搜索 P95 预算必须有人执行**（2026-11-17 第十轮独立核验 H-1 修法）。
+    #   核验实测：把 `SearchIndex::search` 拖慢 100 ms/次 ⇒ `cargo test` 0 红、
+    #   harness exit 0，搜索 P95 超总纲 §11 预算 **2.2 倍仍然通过**
+    #   ⇒ 「≤ 50 ms ✅」当时**只是人工比对**，没有任何机器在守它。
+    # ⇒ 现在 harness 自带 `--max-search-p95-ms`（**默认 50** = 总纲 §11），
+    #   超预算 ⇒ stderr 说明超出多少 + **退出码非 0** ⇒ 本 job 变红。
+    # ⚠️ 判据是**逐轮**判定（`--repeat N` 里任一轮超预算即失败）。
+    # ⚠️ 这**不是**「平台支持」的证明，只是**性能预算的门禁**。
+    name: 阶段 1 核心链路 · 搜索 P95 预算
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup override set "${RUST_TOOLCHAIN}"
+      - name: 钉死 Python 小版本
+        # ⚠️ **钉死 Python 小版本**（总纲 §4.2 规则 7「锁定版本，不以『最新』替代适配性验证」）
+        #   —— 与 `corpus-verify` / `perf-evidence` 的做法保持一致。
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 生成 10K 性能语料（固定种子 ⇒ 与入库契约同一份）
+        run: python3 Scripts/stage0-corpus.py generate --out "$RUNNER_TEMP/corpus"
+      - name: 跑端到端最小链路并执行搜索 P95 预算
+        # ⚠️ **预算显式传 50 ms**（= 总纲 §11），不依赖默认值 ⇒ 改默认值不会悄悄改判据。
+        # ⚠️ **这个预算依赖 runner 性能**（F-6，2026-11-17 第十三轮核验登记）：
+        #   本地实测（Apple M4）prefix P95 = 2.8–3.5 ms ⇒ 余量约 15×；
+        #   而 `ubuntu-latest` 是**共享 2 核 runner** ⇒ **未在 ubuntu 上实测过**
+        #   ⇒ 若某天 runner 变慢到 > 50 ms，这个 job 会以「超预算」变红
+        #   ⇒ 那时它**可能不是回归**，而是 runner 抖动 ⇒ 本条判据的**余量未经实测**。
+        run: |
+          cargo run --release --locked -p stage1-core-harness -- \
+            --corpus "$RUNNER_TEMP/corpus" --repeat 3 --max-search-p95-ms 50 \
+            --store "$RUNNER_TEMP/store" --out "$RUNNER_TEMP/harness.json"
+      - name: 明文扫描**门函数**的自检（判定失败 ⇒ 必须终止进程）
+        # ⚠️ 门函数 `plaintext_scan_gate` 返回 `usize`（**不是 `Result`**）
+        #   ⇒ **调用点没有可丢弃的错误** ⇒ 「调用了但丢弃结果」在**类型层面**不可表达；
+        #   判定失败 ⇒ **进程直接 exit 1** ⇒ 磁盘上躺着明文时**不可能** exit 0。
+        # ⚠️ 这一步证明「终止进程」**真的成立**（不是「文档写了就算」）：
+        #   自检模式造一个**含明文**的合成存储 ⇒ 门函数必须**以非 0 退出**；
+        #   若门函数退化成「只返回错误」⇒ 它会**返回** ⇒ 自检打印
+        #     「没有终止进程」并 exit 0 ⇒ **本步判红**。
+        # ⚠️ 「非 0」还不够（编译失败也是非 0）⇒ 同时要求输出含判定消息
+        #   「存储文件里搜到了」⇒ 证明是**因判定失败**而退出，不是崩在别处。
+        # ⚠️ 不需要语料 ⇒ 这一步可以独立跑。
+        run: |
+          set +e
+          cargo run --release --locked -p stage1-core-harness -- \
+            --self-check-plaintext-gate \
+            >"$RUNNER_TEMP/gate-selfcheck.out" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/gate-selfcheck.out"
+          if [ "$rc" -eq 0 ]; then
+            echo "❌ 门函数自检 exit 0 ⇒ 门函数没有终止进程 ⇒ 判定可被绕过"
+            exit 1
+          fi
+          if ! grep -q "存储文件里搜到了" "$RUNNER_TEMP/gate-selfcheck.out"; then
+            echo "❌ 门函数自检输出里没有「存储文件里搜到了」⇒ 不是因判定失败而退出"
+            exit 1
+          fi
+          echo "✅ 门函数在判定失败时正确终止进程（exit $rc）"
+      - name: "**独立实现**的明文扫描（与 harness 的 Rust 实现**不同源**）"
+        # ⚠️ **为什么要有这条独立路径**（2026-11-17 第十二轮独立核验 M-2 实测）：
+        #   Rust harness 自带明文扫描，但它**既是运动员又是裁判** ⇒
+        #   「调用了扫描但丢弃结果」这种绕过在调用点上结构可表达
+        #   ⇒ 实测：往存储里**真的写入明文**后，变体 harness `exit 0`、`cargo test` 绿、
+        #     `cargo clippy` 绿 ⇒ **磁盘上真躺着明文，CI 全绿**。
+        #   ⇒ ⇒ **同源自证的断言没有证明力** ⇒ 必须有一条**独立实现**的判据。
+        #   本步用 Python（另一门语言、另一份实现）扫**全部**语料文本前缀
+        #   （独立扫描器 8120 条，⚠️ 远多于 harness 自带的 16 条）⇒ 覆盖更全。
+        run: |
+          python3 Scripts/check-stage0-plaintext-scan.py --self-test
+          python3 Scripts/check-stage0-plaintext-scan.py \
+            --store "$RUNNER_TEMP/store/store.bin" --corpus "$RUNNER_TEMP/corpus"
+      - name: 独立扫描器的**反向**自检（植入明文 ⇒ 必须失败）
+        # ⚠️ 「退出码 0」≠ 通过 ⇒ 证明这条独立判据**真的会红**：
+        #   往存储副本里植入一段**真实语料明文** ⇒ 扫描器必须报出 ⇒ 退出码非 0。
+        run: |
+          # ⚠️ **跨层契约要用 harness「自己」的标记**（第十四轮核验 L-2）：
+          #   CI 内联脚本**复述**一遍 harness 的派生规则 ⇒ 那是**第二份真值**
+          #   （实测已经分叉：内联脚本的条数与扫描器去重后的条数**不一致**）
+          #   ⇒ 改成让 harness 自己打印 ⇒ 断言验的是**harness 的真实规则**。
+          cargo run --release --locked -p stage1-core-harness -- \
+            --print-plaintext-markers --corpus "$RUNNER_TEMP/corpus" \
+            >"$RUNNER_TEMP/harness-markers.txt"
+          python3 - "$RUNNER_TEMP" <<'PYEOF'
+          import importlib.util, pathlib, sys
+          tmp = pathlib.Path(sys.argv[1])
+          # ⚠️ 标记派生规则**只有一份** ⇒ 直接复用扫描器的 `load_markers()`
+          spec = importlib.util.spec_from_file_location(
+              "cm3_scan", "Scripts/check-stage0-plaintext-scan.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          markers = mod.load_markers(tmp / "corpus")
+          if len(markers) < 5000:
+              print(f"❌ 语料标记只有 {len(markers)} 条，取不到第 5000 条做 canary")
+              sys.exit(1)
+          # ⚠️ **跨层契约**（第十三轮核验 N-3）：
+          #   canary 必须**落在 harness 自己的标记之外**
+          #   ⇒ 才谈得上「harness 自扫会漏、独立路径能抓」
+          #   ⇒ 否则这条自检证明不了「独立路径覆盖面更大」。
+          harness_markers = [
+              bytes.fromhex(line.strip())
+              for line in (tmp / "harness-markers.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+          if not harness_markers:
+              print("❌ 没读到 harness 打印的标记清单 ⇒ 跨层契约无法验证")
+              sys.exit(1)
+          canary = markers[5000]
+          if canary in harness_markers:
+              print(f"❌ canary 落在 harness 自带的 {len(harness_markers)} 条标记里"
+                    " ⇒ 证明不了「独立路径覆盖面更大」")
+              sys.exit(1)
+          src = tmp / "store" / "store.bin"
+          dst = tmp / "store" / "store-leaky.bin"
+          dst.write_bytes(src.read_bytes() + canary)
+          print(f"已植入 canary（第 5000 条语料文本）——它**不在** harness 自带的 "
+                f"{len(harness_markers)} 条标记里")
+          print("  ⇒ harness 自扫会漏掉它 ⇒ 靠这条**独立路径**抓 ⇒ 分层设计成立")
+          PYEOF
+          set +e
+          python3 Scripts/check-stage0-plaintext-scan.py \
+            --store "$RUNNER_TEMP/store/store-leaky.bin" --corpus "$RUNNER_TEMP/corpus" \
+            >"$RUNNER_TEMP/leaky-scan.out" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/leaky-scan.out"
+          if [ "$rc" -eq 0 ]; then
+            echo "❌ 独立扫描器在真实明文泄漏下仍然 exit 0 ⇒ 判据失效（护栏恒绿）"
+            exit 1
+          fi
+          # ⚠️ **不能只看「非 0」**（2026-11-17 第十三轮核验 F-2）：
+          #   扫描器「**抓到明文**」与「**判据自身不成立**」**共用 exit 1**；
+          #   任何 Python traceback 也是 1、OOM 是 137
+          #   ⇒ 只断言「非 0」⇒ 扫描器**什么也没检测到**也会打 ✅（护栏恒绿）。
+          #   ⇒ 这里**同时**要求：退出码 == 1 **且**输出里出现「存储文件里搜到了」
+          #     ⇒ 证明是**因抓到明文而失败**，不是因别的原因失败。
+          if [ "$rc" -ne 1 ]; then
+            echo "❌ 期望退出码 1（判据失败），实际 $rc ⇒ 不是判据失败（可能是扫描器崩溃 / 语料缺失）"
+            exit 1
+          fi
+          if ! grep -q "存储文件里搜到了" "$RUNNER_TEMP/leaky-scan.out"; then
+            echo "❌ 扫描器输出里没有「存储文件里搜到了」⇒ 不是因抓到明文而失败（护栏恒绿）"
+            exit 1
+          fi
+          echo "✅ 独立扫描器在真实明文泄漏下正确失败（exit $rc，且输出含「存储文件里搜到了」）"
+      - name: 预算判据的**反向**自检（预算设 0 ⇒ 必须失败）
+        # ⚠️ 「退出码 0」≠ 通过 ⇒ 这里证明**判据真的会红**：
+        #   把预算设成 0 ms ⇒ 只要搜索有任何耗时就必须失败 ⇒ 退出码非 0。
+        # ⚠️ **不能只看「非 0」**（2026-11-17 第十一轮独立核验 L-1）：
+        #   编译失败 / 语料缺失也是「非 0」⇒ 会被误读成「判据有效」。
+        #   ⇒ 这里**同时**要求：退出码 == 1（harness 的判据失败码）
+        #     **且** stderr 里出现「超出预算」⇒ 证明是**判据**失败，不是别的错。
+        run: |
+          set +e
+          cargo run --release --locked -p stage1-core-harness -- \
+            --corpus "$RUNNER_TEMP/corpus" --repeat 1 --max-search-p95-ms 0 \
+            --out "$RUNNER_TEMP/harness-overbudget.json" \
+            >"$RUNNER_TEMP/overbudget.out" 2>&1
+          rc=$?
+          set -e
+          echo "--- harness 输出 ---"
+          cat "$RUNNER_TEMP/overbudget.out"
+          if [ "$rc" -eq 0 ]; then
+            echo "❌ 预算判据在 0 ms 预算下仍然 exit 0 ⇒ 判据失效（护栏恒绿）"
+            exit 1
+          fi
+          if [ "$rc" -ne 1 ]; then
+            echo "❌ 期望退出码 1（判据失败），实际 $rc ⇒ 不是判据失败（可能是编译/语料错误）"
+            exit 1
+          fi
+          if ! grep -q "超出预算" "$RUNNER_TEMP/overbudget.out"; then
+            echo "❌ stderr 里没有「超出预算」⇒ 不是预算判据失败（护栏恒绿）"
+            exit 1
+          fi
+          echo "✅ 预算判据在超预算时正确失败（exit $rc，且 stderr 指明超出预算）"
 
   wayland-feature-check:
     name: Wayland feature 可编译性

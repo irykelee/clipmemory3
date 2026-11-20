@@ -12,10 +12,14 @@
 「④ 与 ⑤ 的红集**不同**」（独立性）。
 
 ⚠️ **为什么它必须入库**（2026-11-16 第七轮核验发现，Low）：
-   文档 `docs/design/stage0-support-matrix.md` §2.4 声称「9 条变异全部报红」，
+   文档 `docs/design/stage0-support-matrix.md` §2.4 声称「N 条故障注入全部报红」
+   （⑨ 之外的表行数 = **10**：① ② ③a ③b ④ ⑤ ⑥ ⑦ ⑧ ⑨ —— ③ 被拆成 ③a / ③b
+   ⇒ 圈号只到 ⑨，但**行数是 10**），
    但若 runner 只在开发者机器的 /tmp 里 ⇒ **仓库里没人能重跑**
    ⇒ 那条声称**不可复核** ⇒ 等于没有。
    ⇒ 现在 runner 就在仓库里，`python3 Scripts/stage0/mutation-suite.py` 即可复现。
+   ⚠️ **不要在这里手写条数** —— 真值在 ``MUTATIONS``（``len(MUTATIONS)``），
+   文档侧的条数由 ``DOC_PHRASE``（机器可校验）兜住。
 
 判据纪律
 --------
@@ -35,12 +39,12 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -175,19 +179,48 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
 #: ⚠️ **为什么要把两者分开数**（2026-11-16 第八轮核验 F7）：
 #:   本脚本的输出曾写成「11/11」，而 ``MUTATIONS`` 只有 **10** 条 ——
 #:   第 11 项是「M4 与 M5 的红集必须不同」这条**独立性断言**，
-#:   它**不是**一次故障注入 ⇒ 把两者混在一个分母里 ⇒ 读者以为「11 条变异」，
+#:   它**不是**一次故障注入 ⇒ 把两者混在一个分母里 ⇒ 读者以为断言也是变异，
 #:   而仓库里只有 10 条 ⇒ 文档与代码对不上。
 #: ⇒ 现在分开报，并把「文档里写的条数」做成**机器可校验**的契约（见 ``DOC_CONTRACTS``）。
-INDEPENDENCE_ASSERTIONS = 1
+def _independence_m4_m5(red_sets: dict) -> tuple[str, bool, str, list[str]]:
+    """独立性断言：M4（读最旧）与 M5（读最前）必须被**不同的**检查抓住。
+
+    ⇒ 返回 (断言名, 是否成立, 结论行, 明细行)。
+    """
+    r4, r5 = set(red_sets.get("M4", [])), set(red_sets.get("M5", []))
+    if r4 and r5 and r4 != r5:
+        detail = [f"M4 独有：{f}" for f in sorted(r4 - r5)]
+        detail += [f"M5 独有：{f}" for f in sorted(r5 - r4)]
+        return ("M4/M5 独立性", True, "M4 与 M5 的红集**不同** ⇒ 两者相互独立", detail)
+    return (
+        "M4/M5 独立性",
+        False,
+        "M4 与 M5 的红集相同或缺失 ⇒ **独立性不成立**",
+        [f"M4={sorted(r4)}", f"M5={sorted(r5)}"],
+    )
+
+
+#: 独立性断言清单（**条数从清单长度算** ⇒ 不手写数字）。
+#:
+#: ⚠️ **为什么要清单化**（2026-11-18 第十八轮核验 M-3 实测）：
+#:   原先 `INDEPENDENCE_ASSERTIONS = 1` 是个**裸整数常量**且**从未被比较过**
+#:   ⇒ 有人加新独立性断言而忘了改常量 ⇒ 文档与代码**一起**腐烂，
+#:   而守卫两边都读同一个错值 ⇒ **恒绿**。
+#: ⇒ 现在断言本身是**函数**，清单驱动 ⇒ 条数与实际断言**不可能脱节**。
+INDEPENDENCE_CHECKS: tuple[Callable[[dict], tuple[str, bool, str, list[str]]], ...] = (
+    _independence_m4_m5,
+)
+INDEPENDENCE_ASSERTIONS = len(INDEPENDENCE_CHECKS)
 
 #: 文档里必须出现的「条数声明」契约。
 #:
 #: ⚠️ **为什么要有这一层**（本仓铁律：手写数字当契约必然腐烂）：
-#:   「10 条故障注入」这个数字**真值在脚本里** ⇒ 文档只是它的**可读副本**
-#:   ⇒ 副本会腐烂（有人加了第 11 条变异却忘了改文档）⇒
+#:   「条数」这个数字**真值在脚本里** ⇒ 文档只是它的**可读副本**
+#:   ⇒ 副本会腐烂（有人加了新变异却忘了改文档）⇒
 #:   ⇒ 所以同一轮就写出机器同步检查：文档里出现这个键时，**条数必须与脚本一致**。
 #:
-#: 键名固定为 ``退出码自测变异套件：``，后面必须紧跟 ``10 条故障注入 + 1 条独立性断言``。
+#: 键名固定为 ``退出码自测变异套件：``，后面必须紧跟 ``N 条故障注入 + M 条独立性断言``
+#: （N/M 由清单长度算 ⇒ 这里**不手写**数字）。
 DOC_CONTRACTS: list[str] = [
     "Scripts/stage0/README.md",
     "AGENTS.md",
@@ -354,21 +387,17 @@ def main() -> int:
                 print(out[-2000:])
             results.append((f"{key} {desc}", ok, failed))
 
-    # ── 独立性：M4（读最旧）与 M5（读最前）必须被**不同的**检查抓住 ──
+    # ── 独立性断言（清单驱动 ⇒ 条数与实际断言不可能脱节）──
     print()
-    r4, r5 = set(red_sets.get("M4", [])), set(red_sets.get("M5", []))
-    if r4 and r5 and r4 != r5:
-        print("✅ M4 与 M5 的红集**不同** ⇒ 两条变异独立")
-        for f in sorted(r4 - r5):
-            print(f"     M4 独有：{f}")
-        for f in sorted(r5 - r4):
-            print(f"     M5 独有：{f}")
-        results.append(("M4/M5 独立性", True, []))
-    else:
-        print("❌ M4 与 M5 的红集相同或缺失 ⇒ **独立性不成立**")
-        print(f"     M4={sorted(r4)}")
-        print(f"     M5={sorted(r5)}")
-        results.append(("M4/M5 独立性", False, []))
+    for check in INDEPENDENCE_CHECKS:
+        name, ok, headline, detail = check(red_sets)
+        if ok:
+            print(f"✅ {headline}")
+        else:
+            print(f"❌ {headline}")
+        for line in detail:
+            print(f"     {line}")
+        results.append((name, ok, []))
 
     bad = [n for n, ok, _ in results if not ok]
     print()

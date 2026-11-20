@@ -1,0 +1,11 @@
+[package]
+name = "stage1-core-harness"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core = { workspace = true }
+core-crypto = { path = "../../core-crypto" }

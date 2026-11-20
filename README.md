@@ -63,20 +63,37 @@
 
 ```text
 AGENTS.md                      本仓工作规约（每次会话注入）：仓库边界 / 总纲为准 / 核心规则 / 证据纪律
-core/                        Rust 平台无关核心（类型 + ClipboardPort trait；无任何 OS 依赖）
-design/                      共享设计令牌与 UI 验收基线（G1-7 已落盘：tokens.css 单一来源 + interaction.md 键盘契约）
+core/                        Rust 平台无关核心（**零依赖**；条目模型 / 存储 / 搜索 / 加密 trait）
+  src/{domain,codec,storage,search,crypto}.rs
+                               最小可运行链路（阶段 1 B 线第 1 步；见 docs/design/stage1-core-minimal-chain.md）
+  src/search/fold_table.rs    规范化折叠表（4123 条，**从 2.x 实测导出**，非手抄）
   tests/architecture.rs        机器守卫：platform 不重定义 core 类型 / platform 依赖 core
+core-crypto/                 AES-256-GCM 实现（aes-gcm）；**住在 core 之外** ⇒ core 保持零依赖
+design/                      共享设计令牌与 UI 验收基线（G1-7 已落盘：tokens.css 单一来源 + interaction.md 键盘契约）
 platform/
   common/                      arboard 剪贴板层（三平台共享）
   macos/ windows/ linux/       三平台适配器（平台标识 + 未验证能力清单）
 tools/
   stage0-probe/                能力探针（默认只读；输出仅元数据与长度）
-.github/workflows/stage0.yml    CI：lint / MSRV / Wayland 编译性 / 三平台探针
+  stage0-wayland-probe/        Wayland data-control **独立**探针（不依赖 arboard 的后端判定）
+  stage1-core-harness/         端到端最小链路 harness（capture→加密→落盘→搜索→取回 + P95 预算判据）
+.github/workflows/stage0.yml    CI：lint / MSRV / corpus-verify / perf-evidence / doc-contracts / stage1-harness-budget / Wayland 编译性 / 三平台探针
 .github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 七条静态判据）
 Scripts/
   lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
   lint-main-window-layout-mutation-suite.py
-                                  守卫的变异验证（129 项 = 1 基线 + 94 违规注入 + 30 假阳性断言 + 4 套件自检；CI 同跑）
+                                  守卫的变异验证（132 项 = 1 基线 + 94 违规注入 + 30 假阳性断言 + 7 套件自检）  # cm3-count:layout-mutation-items=132  # cm3-count:layout-base-count=1  # cm3-count:layout-inject-count=94  # cm3-count:layout-fp-count=30  # cm3-count:layout-self-count=7
+  check-layout-suite-execution.py  版式套件的**运行时见证**（**CI 走这条**；直接跑套件**不经见证** ⇒ 不计入「CI 已验证」）
+  check-count-contracts.py         条数契约守卫（发现式：文档里的条数 ↔ 代码真值）
+  check-count-contracts-self-test.py  条数契约守卫的**自测**入口（**自己执行**断言清单 ⇒ 不采信守卫自报）
+  check-count-contracts-mutation-runner.py  条数契约守卫的**变异套件**入口（**自装观察器** ⇒「真跑了几条」不由被审实现自报）
+  count-contracts-mutations.py     条数契约守卫的**变异套件实现**（**自包含 ⇒ 不 import 守卫本体** ⇒ 守卫被换成假实现时骗不过它）
+  check-stage0-perf-evidence.py  G0-6 证据 ↔ 文档数字同步（**从文档解析数字**再与 JSON 比对）
+  check-stage0-doc-contracts.py  文档里的可重算数字 ↔ 实测值（依赖链包数 / 测试条数 / 明文标记数）
+  check-stage0-plaintext-scan.py **独立实现**的明文扫描（Python；与 harness 的 Rust 实现不同源）
+  check-harness-scan-gate.py     扫描门守卫变异套件（3 条变异，含反向对照）  # cm3-count:scan-gate-mutations=3
+  check-count-contracts.py       文档里的**条数** ↔ 代码真值（**发现式**：扫标记 ⇒ 新增副本不再失明）
+  stage0-corpus.py               10K 性能语料的确定性生成与校验
   frozen-design-candidates.json  冻结的历史候选清单（sha256 锚定 + 淘汰理由）
 docs/
   design/                    总纲、设计候选文档、原型、预览图、支持矩阵、logo
@@ -85,7 +102,10 @@ spark-output/
   dashboard.html           设计 Skill 链路看板（工具视图）
   bench/                   竞品研究产物
   context/                 看板状态注入数据
-fixtures/                  跨语言黄金样本（阶段 1 产出，尚未建立）
+fixtures/
+  perf-10k/                 10K 性能语料的**契约**（manifest + 逐文件 sha256；本体不入库，可确定性重建）
+  fold-table.sha256        折叠表整表 sha256（钉死，防止表被悄悄改坏）
+  fold-golden-vectors.json 38 条 2.x 实测黄金向量（可按文档里的 Swift 探针重测）
 apps/                      UI 壳（阶段 1 选型后建立，尚未建立）
 ```
 
@@ -107,6 +127,20 @@ cargo test --workspace --locked
 python3 Scripts/stage0-corpus.py verify \
   --manifest fixtures/perf-10k/manifest.json \
   --files fixtures/perf-10k/files.sha256
+
+# G0-6 证据 ↔ 文档数字同步（CI job `perf-evidence`）
+python3 Scripts/check-stage0-perf-evidence.py
+python3 Scripts/check-stage0-perf-evidence.py --self-test
+python3 Scripts/check-stage0-perf-evidence.py --mutation-suite
+
+# 明文扫描的两条判据（**不同源**）+ 扫描门守卫（CI job `stage1-harness-budget`）
+python3 Scripts/check-stage0-plaintext-scan.py --self-test
+python3 Scripts/check-harness-scan-gate.py
+
+# 文档里的**条数** ↔ 代码真值（**发现式**守卫；CI job `doc-contracts`）
+python3 Scripts/check-count-contracts.py
+python3 Scripts/check-count-contracts-self-test.py
+python3 Scripts/check-count-contracts-mutation-runner.py
 ```
 
 **工具链**：`rust-toolchain.toml` 钉死 1.100.0；MSRV = 1.85（edition 2024 的最低要求）。
@@ -149,11 +183,18 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
   的锁定、解锁、不可用、权限撤销四条路径，均未验证。
 - **G0-6 部分完成**：硬件/OS/构建配置/原始输出已具备（见支持矩阵 §1.1）；
   **10K 性能语料已落** —— 固定种子确定性生成、`corpus_sha256` **机器可校验**
-  （`Scripts/stage0-corpus.py verify`，五项变异验证全报红，含**内容口径交叉校验**），
+  （`Scripts/stage0-corpus.py verify`，多项变异验证全报红，含**内容口径交叉校验**），
   契约在 [`fixtures/perf-10k/`](fixtures/perf-10k/)；
-  **一次性能基线已采**（见 [`docs/design/stage0-perf/2026-11-16/`](docs/design/stage0-perf/2026-11-16/)）。
-  ⚠️ **仍缺应用级基线**：**常驻内存**、**空闲 CPU**、冷启动到可查询、10K 插入、单条保存 P95、
-  搜索 P95、列表滚动帧时间、安装包体积 —— **core 尚无 storage/search 链路 ⇒ 当前无可测对象**（阶段 1 补）。
+  **一次性能基线已采**（见 [`docs/design/stage0-perf/2026-11-16/`](docs/design/stage0-perf/2026-11-16/)）；
+  **参考硬件信息 + 2.x 安装包体积已采**（2026-11-17，只读采集，见
+  [`docs/design/stage0-perf/2026-11-17/`](docs/design/stage0-perf/2026-11-17/)）。
+  ⚠️ **仍缺应用级基线**：**常驻内存**、**空闲 CPU**、冷启动到可查询、列表滚动帧时间、
+  3.0 安装包体积 —— **3.0 还没有应用 / UI 候选**。
+  ⚠️ **2026-11-17 更新**：阶段 1 B 线第 1 步已落地 core 最小可运行链路 ⇒
+  **3.0 侧已有链路级实测数**（10K 插入 / 单条保存 P95 / 搜索 P95，见
+  [`docs/design/stage1-core-minimal-chain.md`](docs/design/stage1-core-minimal-chain.md)）
+  ⇒ 但**链路级 ≠ 应用级** ⇒ **不得**填进总纲 §11 的「3.0 目标」栏（那属 G2-4 / G2-5）；
+  **2.x 侧**那 5 项仍需授权隔离副本。
   ⚠️ 已采到的 RSS / 空闲 CPU 是**采集器**的，不是 3.0 应用的 ⇒ **不得**拿来填总纲 §11 那两栏。
 - **视觉方向与令牌均已定稿**（2026-11-16 落盘）：用户选定**混合方向** ——
   **Local Slot 的视觉语言 + Continuum 的信息架构**；主窗口形态另由 **G1-8** 定稿为
@@ -193,7 +234,7 @@ CI 另跑 `wayland-feature-check` job —— 它**只验证 Wayland 后端能编
 7. **守卫必须验过它有牙齿**：新增/修改机器守卫时，用**变异验证**（注入违规 ⇒ 必须变红）证明有效，
    不要只看它绿。
    ⇒ **架构侧**：`python3 Scripts/architecture-mutation-suite.py`
-   —— **架构守卫变异套件：**14 条变异**（规则类 / 负向类 / 守卫削弱类），
+   —— **架构守卫变异套件：**14 条变异**（规则类 / 负向类 / 守卫削弱类），<!--cm3-count:arch-mutations=14-->
    每条要么必须报红、要么必须保持绿、要么必须抓不到已知违规
    ⇒ 「守卫恒绿（`repo_root()` 算错 / 扫描器坏了）」这类失效形态会被当场抓住。
 8. **CI 绿不等于能力具备**：CI 只能覆盖可自动化部分；「未验证」列由真实桌面实测补齐。

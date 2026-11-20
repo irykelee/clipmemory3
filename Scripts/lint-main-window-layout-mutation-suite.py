@@ -38,6 +38,33 @@ FROZEN = "docs/design/clipmemory-v3-slot.html"
 results = []
 
 
+class Case:
+    """一个**已登记、尚未执行**的用例。
+
+    ⚠️ **为什么要拆成「登记 / 执行」两段**（第二十三轮独立核验 ⇒ 第三十四轮换机制）：
+      旧版 `case()` 一被调用就**立刻**执行 ⇒ 「本套件到底有几个用例」只能靠
+      一个**手写常量**（`MUTATION_ITEMS = 129`）声明 ⇒ 而「那个常量有没有被比较过」
+      在 Python 里**不可判定** ⇒ 连续三轮各被找出 4/4/6 个绕过口。
+      ⇒ 现在模块体**只登记**（不执行）⇒ 外部守卫导入本模块就能**现算**出
+      「总数」与「按 kind 的 breakdown」⇒ **代码里没有可腐烂的条数副本**，
+      承诺只存在于**文档**（文档说 129 ⇒ 必须等于现算的 129）。
+    """
+
+    __slots__ = ("name", "kind", "runner")
+
+    def __init__(self, name: str, kind: str, runner):
+        self.name = name
+        self.kind = kind
+        self.runner = runner
+
+
+#: 用例登记表（**模块级** ⇒ 外部守卫导入本模块即可现算条数）。
+#:
+#: ⚠️ **覆盖域限制（如实登记）**：用例必须经 `case()` / `selfcheck()` **登记**；
+#:   绕过登记直接执行的代码**不在**守卫管辖范围内 ⇒ 属**代码审查**事项。
+CASES: list[Case] = []
+
+
 def make_copy(dst: pathlib.Path):
     for item in ("Scripts", "docs", "design", "spark-output", ".gitignore"):
         src = SRC / item
@@ -98,11 +125,99 @@ def selfcheck(name, ok, detail=""):
     那么「违规段」的文案也会被当成「错误段」的文案 ⇒ 错误文案断言被顶替 ⇒ 假绿。
     这类问题**从外部注入看不出来**（因为注入用例要同时满足「诱饵文件存在」与
     「期望文案只出现在违规段」—— 后者会让正确实现也失败）⇒ 必须直接测这个函数。
+
+    ⚠️ 现在**只登记**，真正的判定发生在 `run_all()` 里（`ok` 仍在登记时**求值**
+    ⇒ 语义与旧版一致）。
     """
+    CASES.append(Case(name, "selftest", lambda: _selfcheck_run(name, ok, detail)))
+
+
+def _selfcheck_run(name, ok, detail=""):
     results.append((name, "SELFCHK", "OK" if ok else "**FAIL**", "selftest"))
     if not ok:
         print(f"\n=== {name} —— {detail} ===")
     return ok
+
+
+def _registry_gap(executed, registered):
+    """比对「实际执行的用例」与「登记在册的用例」⇒ 脱钩就返回说明（一致返回 None）。
+
+    ⚠️ **为什么要有这一层**（第二十四轮 F-1 实测的绕过口）：
+      外部守卫数的是**用例登记表**（`CASES`）⇒ 若有人绕过 `case()` / `selfcheck()`
+      登记、**直接执行**用例，那些用例**不在登记表里**（守卫数不到）**却真的跑了**；
+      反过来，**登记了却没执行**（runner 变成空操作）也一样能蒙混过关
+      ⇒ 实测两条完整伤害链都跑得通：套件 rc=0 **且** 守卫 rc=0，
+        而套件总数能从 129 变成 4（**已登记的代码** ⇒ 不在旧版登记的限制范围内）。
+    ⇒ 现在把「登记」与「执行」**当成两个集合**来比：
+      ① 条数必须相等（多执行 = 没登记；少执行 = 登记了却没跑）；
+      ② 每条用例的 **(名字, kind)** 必须一一对应（换名 / 换 kind 也算脱钩）。
+    ⇒ 返回**不一致的说明**；一致返回 None。
+
+    ⚠️ **本函数是「套件侧」的核对 ⇒ 它本身不是外部见证**（第二十六轮实测）：
+      比对基准与调用点**都由套件自己提供** ⇒ 若二者**同时**被换成子集
+      ⇒ 比对恒等 ⇒ 本函数恒绿（实测：只跑 20/132 条 ⇒ 套件 rc=0）。
+      ⇒ 真正的外部见证在 `Scripts/check-count-contracts.py` 的**检查 ⓪c**：
+        守卫**亲自执行**本套件、**自装观察器**记录哪些 runner 真的被调用、
+        **自己算差值**（登记 − 实际调用）⇒ 观察器在**另一个文件**里 ⇒ 截断本套件
+        的执行影响不到它。
+    """
+    if len(executed) != len(registered):
+        return (f"实际执行 {len(executed)} 条 ≠ 登记在册 {len(registered)} 条"
+                f" ⇒ 有用例**没经** `case()` / `selfcheck()` 登记"
+                f"（或登记了却没执行）⇒ 文档承诺的条数会与套件实际脱钩")
+    reg = sorted((c.name, c.kind) for c in registered)
+    exe = sorted((r[0], r[3]) for r in executed)
+    if reg != exe:
+        only_reg = [x for x in reg if x not in exe]
+        only_exe = [x for x in exe if x not in reg]
+        return (f"登记在册的用例集合与实际执行的用例集合不一致"
+                f"（只在登记里：{only_reg[:3]}；只在执行里：{only_exe[:3]}）"
+                f" ⇒ 文档承诺的条数会与套件实际脱钩")
+    return None
+
+def _exit_check_position_ok() -> bool:
+    """（AST）核对必须落在**出口**上 ⇒ 「`run_all()` 之后追加的执行」也跑不掉。
+
+    ⚠️ **为什么要有这条自检**（第二十五轮独立核验 A2b）：
+      核对原先在 `run_all()` **内部**算 ⇒ 「`run_all()` 之后追加的执行」发生在
+      核对之后 ⇒ **逃逸**（实测 rc=0 假绿）⇒ 核对必须挪到**出口**上。
+      ⇒ 这条自检把「核对在出口」这个**位置**性质钉住：
+        ① `main()` 的最后一条语句是 `return _report(...)`（出口必经 `_report`）；
+        ② `_registry_gap` 在 `_report` 里被调用；
+        ③ `_registry_gap` **不在** `run_all` 里被调用（否则又在执行路径中间）。
+    """
+    import ast
+    import pathlib as _pl
+
+    try:
+        tree = ast.parse(_pl.Path(__file__).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return False
+    funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    main_fn = funcs.get("main")
+    report_fn = funcs.get("_report")
+    run_fn = funcs.get("run_all")
+    if main_fn is None or report_fn is None or run_fn is None:
+        return False
+
+    # ① `main` 的最后一条语句必须是 `return _report(results, CASES)`
+    #    ⚠️ **实参也要钉住**（第二十五轮 M-1 链 ②）：
+    #    基准若被换成登记表的**子集** ⇒ 比对恒等 ⇒ 恒绿 ⇒ 实参必须是**完整** `CASES`。
+    last = main_fn.body[-1]
+    if not (isinstance(last, ast.Return) and isinstance(last.value, ast.Call)
+            and getattr(last.value.func, "id", None) == "_report"):
+        return False
+    arg_names = [getattr(a, "id", None) for a in last.value.args]
+    if arg_names != ["results", "CASES"]:
+        return False
+
+    # ②③ `_registry_gap` 只允许出现在 `_report` 里
+    def calls_gap(fn) -> bool:
+        return any(isinstance(node, ast.Call)
+                   and getattr(node.func, "id", None) == "_registry_gap"
+                   for node in ast.walk(fn))
+
+    return calls_gap(report_fn) and not calls_gap(run_fn)
 
 
 def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=None,
@@ -114,11 +229,17 @@ def case(name, expect_red=True, mutate=None, expect_rules=None, expect_error=Non
     ⚠️ 断言**各自独立**判定，不是 elif 链。
        早先用 elif 时，「同时声明 expect_rules 与 expect_error」的用例会**静默吞掉**
        错误文案断言 ⇒ 套件照样绿 ⇒ 假绿陷阱。现在直接禁止两者同时声明。
+    ⚠️ 现在**只登记**（不执行）⇒ 见 `Case` 的说明。
     """
     if expect_rules and expect_error:
         raise AssertionError(
             f"用例 {name!r} 同时声明了 expect_rules 与 expect_error —— 口径二选一，"
             f"否则其中一条断言会被静默跳过")
+    CASES.append(Case(name, kind, lambda: _case_run(
+        name, expect_red, mutate, expect_rules, expect_error, kind)))
+
+
+def _case_run(name, expect_red, mutate, expect_rules, expect_error, kind):
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td) / "repo"
         root.mkdir()
@@ -692,21 +813,92 @@ selfcheck(
     (lambda v: "\n" not in v.detail)(_GUARD.Violation("R2", "x.html", 1, "a\nb")),
     "Violation 没有压行 ⇒ 违规文案能造出「行首 错误：」顶替错误段")
 
+selfcheck(
+    "自检：登记数与执行数不一致时必须报出缺口",
+    _registry_gap([("x", "RED", "OK", "baseline")], []) is not None,
+    "_registry_gap 对「执行数 ≠ 登记数」不报错 ⇒ 绕过登记直接执行仍能脱钩")
+
+selfcheck(
+    "自检：条数相同但用例集合不同也必须报出缺口",
+    _registry_gap([("x", "RED", "OK", "baseline")],
+                  [Case("y", "baseline", lambda: None)]) is not None,
+    "_registry_gap 对「条数相同、集合不同」不报错 ⇒ 换名/换 kind 仍能脱钩")
+
+selfcheck(
+    "自检：核对必须落在出口（run_all 之后的追加执行也跑不掉）",
+    _exit_check_position_ok(),
+    "_exit_check_position_ok 为假 ⇒ 核对被挪回执行路径中间 ⇒ "
+    "run_all() 之后的追加执行会逃逸（第二十五轮 A2b）")
+
 # ── 汇总 ────────────────────────────────────────────────────
-print()
-print(f"{'变异':<48} {'实得':<6} {'判定'}")
-print("-" * 66)
-for name, got, verdict, _kind in results:
-    print(f"{name:<48} {got:<6} {verdict}")
-fails = [r for r in results if r[2] != "OK"]
-n_base = sum(1 for r in results if r[3] == "baseline")
-n_inject = sum(1 for r in results if r[3] == "inject")
-n_fp = sum(1 for r in results if r[3] == "fp")
-n_self = sum(1 for r in results if r[3] == "selftest")
-print("-" * 66)
-print(f"共 {len(results)} 项 = {n_base} 项基线（须绿）"
-      f" + {n_inject} 项违规注入（须红且命中预期规则号）"
-      f" + {n_fp} 项假阳性断言（须绿）"
-      f" + {n_self} 项套件自身单元自检"
-      f"，失败 {len(fails)} 项")
-sys.exit(1 if fails else 0)
+def run_all():
+    """执行**全部已登记**的用例（顺序 = 登记顺序）。
+
+    ⚠️ **为什么要有这一层**：模块体只登记 ⇒ 导入本模块**不会**跑用例
+      ⇒ 外部守卫可以**现算**出条数（`len(CASES)` / 按 kind 计数）⇒ 代码里没有手写副本。
+    ⚠️ **这里只执行、不判定**（第二十五轮核验 A2b 的教训）：
+      核对原先在**本函数内部**算 ⇒ 「`run_all()` **之后**追加的执行」发生在
+      核对之后 ⇒ **逃逸**（实测 rc=0 假绿）⇒ 核对必须落在**出口**上。
+    """
+    for c in CASES:
+        c.runner()
+
+
+def _report(executed, registered) -> int:
+    """打印结果 + **核对「登记 ⇔ 执行」** + 返回进程退出码。
+
+    ⚠️ **核对必须是这里的最后一步**（第二十五轮核验 A2b）：
+      判定放在**出口**上 ⇒ 任何在此之前发生的执行——模块体、某个用例的 runner、
+      `run_all()` 之后——**全部**在管辖范围内；反之，把核对放在执行路径的**中间**
+      ⇒ 后面追加的执行就跑到它前面去了。
+    """
+    print()
+    print(f"{'变异':<48} {'实得':<6} {'判定'}")
+    print("-" * 66)
+    for name, got, verdict, _kind in executed:
+        print(f"{name:<48} {got:<6} {verdict}")
+    fails = [r for r in executed if r[2] != "OK"]
+    # ⚠️ **汇总从「登记表」推导，不是从 `results`**（第三十四轮配套）：
+    #   文档承诺的是「**登记在册的用例**」⇒ 汇总必须说同一件事
+    #   ⇒ 否则「绕过登记直接执行」的用例会让汇总与文档承诺**各说各话**。
+    n_base = sum(1 for c in registered if c.kind == "baseline")
+    n_inject = sum(1 for c in registered if c.kind == "inject")
+    n_fp = sum(1 for c in registered if c.kind == "fp")
+    n_self = sum(1 for c in registered if c.kind == "selftest")
+    print("-" * 66)
+    # ⚠️ **这里没有、也**不需要**「条数自校验」**（第三十四轮换机制）：
+    #   旧版这里拿 `len(results)` 与**手写常量**比 —— 而「那个常量有没有被比较过」
+    #   在 Python 里不可判定 ⇒ 连续三轮各被找出 4/4/6 个绕过口。
+    #   ⇒ 现在**没有手写常量**了：唯一的承诺写在**文档**里
+    #     （文档里的总数与四项 breakdown 必须等于现算值），
+    #     由 `Scripts/check-count-contracts.py` 拿 `CASES` 的**现算值**核对。
+    print(f"共 {len(registered)} 项 = {n_base} 基线（须绿）"
+          f" + {n_inject} 违规注入（须红且命中预期规则号）"
+          f" + {n_fp} 假阳性断言（须绿）"
+          f" + {n_self} 套件自检"
+          f"，失败 {len(fails)} 项")
+    # ⚠️ **登记与执行必须逐条对得上** ⇒ 「绕过 `case()` / `selfcheck()` 登记」
+    #   直接执行、或「登记了却没执行」的用例**当场报红**（第二十四轮 F-1 的修法）。
+    # ⚠️ **这一行必须是本函数的最后一步**（第二十五轮核验 A2b）：
+    #   判定放在**出口**上 ⇒ `run_all()` 之后追加的执行也在管辖范围内；
+    #   放在执行路径的**中间** ⇒ 后面的执行就跑到它前面去了（实测 rc=0 假绿）。
+    gap = _registry_gap(executed, registered)
+    if gap:
+        print(f"❌ {gap} ⇒ 请改用登记入口")
+        return 1
+    return 1 if fails else 0
+
+
+def main() -> int:
+    """执行全部用例 ⇒ **最后**交给 `_report()` 打印 + 核对 + 定退出码。
+
+    ⚠️ **为什么核对不在 `main()` 里**：核对必须发生在**所有**执行之后
+      ⇒ 放在 `_report()`（由 `main()` 最后调用）才不会被「执行路径中间」的
+      追加执行绕过（第二十五轮核验 A2b）。
+    """
+    run_all()
+    return _report(results, CASES)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

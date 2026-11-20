@@ -25,6 +25,12 @@ jobs:
   main-window-layout:
     name: 主窗口版式守卫
     runs-on: ubuntu-latest
+    # ⚠️ **见证报告的落盘路径**（第三十轮 Critical-1 的修法）：
+    #   见证成功后把报告写到这个文件 ⇒ 下面那一步 `test -s` 才是
+    #   「见证真的跑过」的**物证** ⇒ 「工作流里有见证这一步」不再只是一行文字
+    #   ⇒ 见证步骤被换成**永不执行的诱饵**时，这一步必然红。
+    env:
+      CM3_WITNESS_REPORT: ${{ github.workspace }}/.cm3-witness-report.txt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,14 +38,23 @@ jobs:
           python-version: "3.12"
       - name: 运行守卫
         run: python3 Scripts/lint-main-window-layout.py
-      # ⚠️ 守卫自己也要有人盯着：变异验证把 94 个违规注入临时副本，
+      # ⚠️ 守卫自己也要有人盯着：变异验证把 94 违规注入临时副本，  # cm3-count:layout-inject-count=94
       # 断言守卫**每一项都变红且命中预期的规则号**（只断言「变红」是不够的 ——
-      # 因为别的规则变红也会被算成通过 ⇒ 假绿），并断言 30 个假阳性用例保持绿
-      # + 4 项对套件自身辅助函数的单元自检（合计 129 项）。
+      # 因为别的规则变红也会被算成通过 ⇒ 假绿），并断言 30 假阳性断言保持绿  # cm3-count:layout-fp-count=30
+      # + 7 套件自检（合计 132 项）。  # cm3-count:layout-self-count=7  # cm3-count:layout-mutation-items=132
       # ⇒ 守卫逻辑被改坏（或改得「太宽」不再报错）时，本 job 会立刻变红。
       # 只在临时目录里改副本，不碰仓库文件。
-      - name: 守卫的变异验证（守卫自己有牙齿吗）
-        run: python3 Scripts/lint-main-window-layout-mutation-suite.py
+      - name: 守卫的变异验证（**经运行时见证**跑 ⇒ 工作流内容里**只有经见证跑**那条路）
+        # ⚠️ **必须经见证**（第二十七轮独立核验实测的逃逸 A）：
+        #   套件能察觉自己被见证 ⇒ 若 CI 还留一条「直接跑套件」的路，
+        #   它就可以「被见证时跑满、独立跑时只跑一半」⇒ 两处都绿 ⇒
+        #   文档承诺的条数变成谎言 ⇒ **检查 ⓪d** 机器核对「不许直接跑」。
+        run: python3 Scripts/check-layout-suite-execution.py
+      - name: 消费见证报告（见证没真跑 ⇒ 这里红）
+        # ⚠️ **artifact 锚定**（第三十轮 Critical-1 的修法）：
+        #   上一步被换成「永不执行的诱饵」⇒ 报告文件不存在 ⇒ 这一步红
+        #   ⇒ 「套件只跑了一部分」这类伤害**必须**先过这一关。
+        run: test -s "$CM3_WITNESS_REPORT" && grep -q "^CM3-WITNESS " "$CM3_WITNESS_REPORT"
 
   # ⚠️ 独立 job，不动上面那个**已冻结**的版式守卫 job（冻结条款见
   #    docs/design/v3-main-window-form.md §6 —— 冻结的是「版式守卫」，

@@ -79,7 +79,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 >   写一句 `setAttribute('style',…)` 就在正文里，守卫直接报红 ⇒ **守卫连用自己的语言解释自己都做不到**。
 >   ⇒ 扫描范围必须限定到「真正会执行 JS 的地方」。
 > · **R6 的 JS 上下文识别按 HTML5 的「元素类型规则」判定**（不是一串正则猜边界）——
->   实测踩过 **16 个真绕过口**（全部经 Chromium 实测**真的会执行**），根因全是同一件事：
+>   实测踩过**一批真绕过口**（全部经 Chromium 实测**真的会执行**），根因全是同一件事：
 >   **守卫的「边界」与浏览器的「边界」对不齐** ⇒ 一条对不齐就是一个静默绕过口。
 >   ① **结束标签**：浏览器认 `</tag` + (空白 | `/` | `>`)，之后可带属性 ⇒
 >      `</script >` / `</script/>` / `</script foo="bar">` / `</textarea class=x>` 全是合法结束标签；
@@ -94,7 +94,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 >   ⑤ **CDATA**：HTML（非外来内容）里 `<![CDATA[ … ]]>` 是 **bogus comment** ⇒ 不执行。
 >   ⇒ 现在是一个**左到右的 HTML 分词器**：按文档顺序判元素类型 ⇒ 天然解决
 >      「`<textarea>` 在 `<script>` 内」与「`<script>` 在 `<textarea>` 内」两种互斥关系。
->      16 个绕过口已逐个固化成变异套件里的用例（§6）。**细节见 §3.1c。**
+>      这些绕过口已逐个固化成变异套件里的用例（§6）。**细节见 §3.1c。**
 > · **R6 里的字符串字面量必须大小写不敏感**（`setAttribute('STYLE',…)` / `createElement('STYLE')`）——
 >   JS **方法名**是大小写敏感的（`SetAttribute` 根本不是 API），但 HTML 的**属性名**与**标签名**
 >   是大小写不敏感的 ⇒ 那两个字面量照字面匹配就是一个绕过口。
@@ -175,7 +175,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 脚本内容里出现 `<!--<script` ⇒ 进入 DOUBLE 状态 ⇒ 其后的**第一个** `</script` 只把状态
 退回 ESCAPED（**不结束脚本**）⇒ 真正的结束标签是**下一个**（独立核验第七轮 Major-4）。
 
-**结束标签的识别规则**（这是 16 个绕过口里最隐蔽的一类）：
+**结束标签的识别规则**（这是这批绕过口里最隐蔽的一类）：
 浏览器认 `</tag` + **空白 | `/` | `>`**，之后**可以带属性** ⇒
 `</script >` / `</script/>` / `</script foo="bar">` / `</textarea class=x>` 全是合法结束标签。
 守卫早先只认「正好 `</tag>`」⇒ 比浏览器**多切一刀** ⇒ 后面真实执行的 JS 被藏起来。
@@ -183,7 +183,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 **为什么按文档顺序扫**：「`<textarea>` 在 `<script>` 内」与「`<script>` 在 `<textarea>` 内」
 两种关系**互斥**，只有顺序扫才能一次判对（正则做不到）。
 
-**16 个绕过口（全部经 Chromium 实测「真的会执行」）**
+**这批绕过口（全部经 Chromium 实测「真的会执行」）**
 
 | 组 | 写法 | 早先 | 现在 |
 |---|---|---|---|
@@ -193,7 +193,7 @@ G1-7 修订要求「视觉语言单一来源 ＋ 信息架构单一来源」。�
 | 注释 | 脚本里的 `<!--`（Annex B 行注释）/ JS 字符串里的 `<!--` / 属性值里的 `<!--` | 漏（**回归**） | 报 |
 | 等价写法 | `Object.assign(el.style,…)` / `Object.defineProperty(el.style,…)` / `Reflect.apply(sheet.insertRule,…)` | 漏 | 报 |
 
-⇒ 这 16 条**逐条**固化在变异套件里（§6），改坏任意一条 ⇒ 套件变红。
+⇒ 这些**逐条**固化在变异套件里（§6），改坏任意一条 ⇒ 套件变红。
 
 **已知假阳性（刻意保留，不是缺陷）**
 
@@ -341,8 +341,8 @@ cd /Users/iryke/Projects/ClipMemory3
 # 守卫（静态判据 G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6）
 python3 Scripts/lint-main-window-layout.py
 
-# 守卫的变异验证（129 项 = 1 项基线 + 94 项违规注入 + 30 项假阳性断言 + 4 项套件自身单元自检；CI 同跑这一条）
-python3 Scripts/lint-main-window-layout-mutation-suite.py
+# 守卫的变异验证（132 项 = 1 基线 + 94 违规注入 + 30 假阳性断言 + 7 套件自检；CI 经**见证**跑这一条）  # cm3-count:layout-mutation-items=132  # cm3-count:layout-base-count=1  # cm3-count:layout-inject-count=94  # cm3-count:layout-fp-count=30  # cm3-count:layout-self-count=7
+python3 Scripts/check-layout-suite-execution.py
 
 # 样稿（运行时读数 W1 / W2 / W3）
 open docs/design/v3-main-window-preview/index.html

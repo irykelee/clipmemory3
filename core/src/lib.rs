@@ -6,6 +6,20 @@
 //! ⚠️ **core 是唯一事实源**：`Capture` / `PortError` / `ClipboardPort` / `ProbeReport`
 //! 定义在此，`platform/*` **不得**再各自定义一份同义类型 —— 否则三平台的「同构」
 //! 只是口头约定，编译器无从校验，跨平台差异会悄悄渗进来。
+//!
+//! ── 阶段 1 B 线第 1 步（原型级最小链路）新增的模块 ──
+//!
+//! · [`domain`] —— 条目模型：**四种原生表示分列存储**（总纲 §4.2 规则 5）+ 手写序列化
+//! · [`storage`] —— 最小存储：内存 + 临时文件，同一个 trait；写操作串行化
+//! · [`search`] —— 规范化 + 前缀 / 子串搜索（规则出处指向 2.x 的 `FuzzySearchMatcher`）
+//! · [`crypto`] —— **接口先行**：只有 `trait Cipher`，没有实现 ⇒ core 仍然零依赖
+
+pub mod crypto;
+pub mod domain;
+pub mod search;
+pub mod storage;
+
+mod codec;
 
 /// 捕获到的内容类型。
 ///

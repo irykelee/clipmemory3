@@ -44,7 +44,7 @@ Scripts/stage0/
 ├── build.sh                  ← 编译全部 Swift helper
 ├── check.sh                  ← 被 source 的小工具：跑命令、验退出码（**退出码不许说谎**）
 ├── test-exit-codes.py        ← 「退出码不许说谎」的**机器化自测**（stub 注入故障；**项数以脚本输出为准**）
-├── mutation-suite.py         ← 上面那份自测的**变异验证**（退出码自测变异套件：**10 条故障注入 + 1 条独立性断言** ⇒ 逐条报红）
+├── mutation-suite.py         ← 上面那份自测的**变异验证**（退出码自测变异套件：**10 条故障注入 + 1 条独立性断言** ⇒ 逐条报红）  # cm3-count:exit-code-fault-injections=10  # cm3-count:exit-code-independence-assertions=1
 ├── lockscreen-helper.sh      ← G0-1 第 8 项（锁屏唤醒）的判据 A（此前已入库）
 ├── ax/                       ← 辅助功能（AX）树与焦点
 ├── window/                   ← 窗口枚举 / 抬升 / 截图

@@ -127,5 +127,15 @@
     "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
     "python": "Python 3.14.10",
     "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
-  }
+  },
+  "superseded_notes": [
+    {
+      "recorded_at": "2026-11-17",
+      "applies_to": "not_measured[*].reason",
+      "note": "本文件是 **2026-11-16 采集当日的快照** ⇒ 它的 not_measured 理由按当日事实书写，其中「core 尚无 storage 写入链路 ⇒ 无可测对象」「core 尚无 search 链路 ⇒ 无可测对象」**在当日为真**。",
+      "superseded_because": "阶段 1 B 线第 1 步（core 最小可运行链路）已于 2026-11-17 落地 ⇒ core 已有 storage / search 链路 ⇒ 这两条理由**已不成立**。⚠️ **链路级 ≠ 应用级**：3.0 侧现只有**链路级**实测数（见 docs/design/stage1-core-minimal-chain.md），**应用级**基线（冷启动 / 常驻内存 / 空闲 CPU / 列表滚动帧时间 / 3.0 安装包体积）**仍然缺**。",
+      "authoritative_now": "docs/design/stage0-support-matrix.md §1（当前口径）＋ docs/design/stage0-perf-2x-baseline-plan.md §1.3（2.x 侧口径，待用户拍板）",
+      "generator_fixed": "Scripts/stage0-bench.py 的 not_measured 措辞已改为「**应用级**仍缺 / **链路级**已有」⇒ 今后新采的快照不再带这句陈旧理由。"
+    }
+  ]
 }

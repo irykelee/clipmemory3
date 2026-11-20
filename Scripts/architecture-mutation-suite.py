@@ -288,32 +288,45 @@ MUTATIONS: list[Mutation] = [
 #: 文档里必须出现的「条数声明」契约。
 #:
 #: ⚠️ **为什么要有这一层**（本仓铁律：手写数字当契约必然腐烂）：
-#:   「14 条变异」这个数字**真值在本脚本里** ⇒ 文档只是它的**可读副本**
-#:   ⇒ 副本会腐烂（有人加了第 15 条变异却忘了改文档）⇒
+#:   「条数」这个数字**真值在本脚本里** ⇒ 文档只是它的**可读副本**
+#:   ⇒ 副本会腐烂（有人加了新变异却忘了改文档）⇒
 #:   ⇒ 所以同一轮就写出机器同步检查：文档里出现这个键时，**条数必须与脚本一致**。
-DOC_CONTRACTS: list[str] = [
-    "README.md",
-    "AGENTS.md",
-    "docs/design/stage0-support-matrix.md",
+#:
+#: ⚠️ **逐文件逐字**（不是一个全局短语）—— 各处措辞不同
+#:   （CI 用「（N 条变异必须逐条符合预期）」、设计文档用「N/N 条变异全部符合预期」；
+#:     N 由清单长度算 ⇒ 这里**不手写**数字）
+#:   ⇒ 统一措辞会破坏各文件自己的可读性。
+#:
+#: ⚠️ **覆盖面是「治本」的关键**（2026-11-18 第十七轮核验 Low 1 实测）：
+#:   原先只校验三处 ⇒ **CI workflow 的步骤名**与**设计文档 §6** 两份副本
+#:   **不受保护**（实测把 CI 步骤名改成 13 条，守卫依然 `check_docs(): []` ⇒ 全绿）。
+#:   ⇒ 那两份正是第十六轮 M-2 报过的「直接腐烂成别的条数」的那两处
+#:   ⇒ 现在**五份副本全部**被守住。
+DOC_PHRASES: list[tuple[str, str]] = [
+    ("README.md", f"架构守卫变异套件：**{len(MUTATIONS)} 条变异**"),
+    ("AGENTS.md", f"架构守卫变异套件：**{len(MUTATIONS)} 条变异**"),
+    ("docs/design/stage0-support-matrix.md",
+     f"架构守卫变异套件：**{len(MUTATIONS)} 条变异**"),
+    (".github/workflows/stage0.yml",
+     f"架构守卫的变异验证（{len(MUTATIONS)} 条变异必须逐条符合预期）"),
+    ("docs/design/stage1-core-minimal-chain.md",
+     f"{len(MUTATIONS)}/{len(MUTATIONS)} 条变异全部符合预期"),
 ]
-
-#: 文档里必须逐字出现的条数声明。
-DOC_PHRASE = f"架构守卫变异套件：**{len(MUTATIONS)} 条变异**"
 
 
 def check_docs() -> list[str]:
     """校验「文档里写的条数」与「脚本自己的条数」一致 ⇒ 返回问题列表。"""
     problems: list[str] = []
-    for rel in DOC_CONTRACTS:
+    for rel, phrase in DOC_PHRASES:
         path = REPO / rel
         if not path.exists():
             problems.append(f"{rel}：不存在 ⇒ 无法校验条数契约")
             continue
         text = path.read_text(encoding="utf-8")
-        if DOC_PHRASE not in text:
+        if phrase not in text:
             problems.append(
                 f"{rel}：缺少（或条数不符于）机器可校验的声明\n"
-                f"      必须逐字包含：{DOC_PHRASE}"
+                f"      必须逐字包含：{phrase}"
             )
     return problems
 
@@ -409,7 +422,9 @@ def main() -> int:
                 print("   · " + p)
             print("   ⇒ 文档里的条数是**手写副本** ⇒ 必须与脚本一致（否则会腐烂）。")
             return 1
-        print(f"✅ 文档条数契约一致：{DOC_PHRASE}")
+        print(f"✅ 文档条数契约一致：{len(DOC_PHRASES)} 份副本，逐字如下：")
+        for rel, phrase in DOC_PHRASES:
+            print(f"   · {rel}：{phrase}")
         print()
 
         base_snap = snapshot(repo)
@@ -449,7 +464,7 @@ def main() -> int:
                 print(f"   · {f}")
             return 1
         print(f"✅ {total}/{total} 条变异全部符合预期（守卫有牙齿）")
-        print(f"   （文档必须逐字写：{DOC_PHRASE}）")
+        print(f"   （{len(DOC_PHRASES)} 份文档副本必须逐字写出同一个条数）")
         return 0
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

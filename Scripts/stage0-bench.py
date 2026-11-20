@@ -296,22 +296,38 @@ def build_report(args):
         {
             "metric": "10k_insert_seconds",
             "gate": "G2-4",
-            "reason": "core 尚无 storage 写入链路（阶段 1 授权范围外）⇒ 无可测对象",
+            "reason": (
+                "3.0 侧**应用级**基线仍缺 —— 还没有 3.0 应用可测。"
+                "（2026-11-17 更正：core 的**链路级**数已经有了，见 "
+                "docs/design/stage1-core-minimal-chain.md；"
+                "**链路级 ≠ 应用级**，不得填进 §11 的「3.0 目标」栏。"
+                "2.x 侧同一项仍需授权隔离副本。）"
+            ),
         },
         {
             "metric": "single_save_p95_ms",
             "gate": "G2-4",
-            "reason": "同上（需要 10K 在库 + 单条写入路径）",
+            "reason": (
+                "同上：3.0 侧缺**应用级**（链路级已有，见 stage1-core-minimal-chain.md）；"
+                "2.x 侧需授权隔离副本。"
+            ),
         },
         {
             "metric": "search_p95_ms",
             "gate": "G2-5",
-            "reason": "core 尚无 search 链路 ⇒ 无可测对象",
+            "reason": (
+                "同上：3.0 侧缺**应用级**（链路级已有，见 stage1-core-minimal-chain.md）；"
+                "2.x 侧需授权隔离副本。"
+            ),
         },
         {
             "metric": "cold_start_to_queryable_ms",
             "gate": "G2-5 / G1",
-            "reason": "「可查询」需要 core 的搜索链路；本轮只测到剪贴板层初始化耗时",
+            "reason": (
+                "「可查询」需要**应用级**的冷启动口径；core 的搜索链路已有"
+                "（见 stage1-core-minimal-chain.md），但**还没有应用**可测冷启动；"
+                "本轮只测到剪贴板层初始化耗时。"
+            ),
         },
         {
             "metric": "list_scroll_frame_ms",

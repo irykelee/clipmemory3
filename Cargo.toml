@@ -25,6 +25,11 @@ members = [
     #   存在的唯一理由：arboard 的实际后端**不可观测**，
     #   而「Wayland data-control 本身可用」是另一件事 ⇒ 必须能单独测它。
     "tools/stage0-wayland-probe",
+    # ⚠️ **加密实现住在 core 之外**（阶段 1 B 线第 1 步 · 子步 1.4）：
+    #   `core` 里只有 `trait Cipher`（接口先行）⇒ core 保持**零依赖**。
+    "core-crypto",
+    # 阶段 1 B 线第 1 步 · 子步 1.5：端到端最小链路 harness（**可执行程序**，不是单元测试）
+    "tools/stage1-core-harness",
 ]
 
 [workspace.package]
@@ -46,6 +51,14 @@ core = { path = "core" }
 # 这里把它**显式**列出来，是为了让 `tools/stage0-wayland-probe`
 # 能**直接**用它做独立探测（不经过 arboard）⇒ 依赖树里**只有一份**。
 wl-clipboard-rs = "0.9"
+# ⚠️ **AES-256-GCM**（阶段 1 B 线第 1 步 · 子步 1.4）——
+#   选型是**查证过的**，不是「拿最新的」：
+#   · aes-gcm 0.11.1 的 `rust-version` = **1.85** ⇒ 正好等于本仓 MSRV
+#     （`rust-toolchain.toml` 钉 1.100.0；CI 的 msrv job 用 1.85）；
+#   · 许可证 `Apache-2.0 OR MIT` ⇒ 与本仓 `license = "MIT"` 兼容；
+#   · 纯 Rust（RustCrypto/AEADs），AEAD ⇒ 篡改/截断**必然**解密失败。
+#   ⇒ 查证记录见 `docs/design/stage1-core-minimal-chain.md` §4.1。
+aes-gcm = "0.11"
 
 [profile.release]
 lto = true

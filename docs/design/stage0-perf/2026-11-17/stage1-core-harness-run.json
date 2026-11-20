@@ -1,0 +1,42 @@
+{
+  "schema": "clipmemory3.stage1-core-harness/2",
+  "deterministic": {
+    "corpus_sha256": "9a584c4b563b91c33c67a2a43c5e43cd9a384fd36f70af5e6e6e4b745924a313",
+    "corpus_files_verified": 1001,
+    "corpus_entries": 10000,
+    "entries_inserted": 10000,
+    "entries_read_back": 10000,
+    "representations": { "text": 9000, "html": 0, "image": 1000, "file_list": 0 },
+    "multi_representation_entries": 0,
+    "plaintext_bytes_total": 33656312,
+    "encrypted_store_bytes": 34306312,
+    "search_queries": 51,
+    "search_index_entries": 10000,
+    "search_hit_counts_substring": [2236, 2234, 2246, 2289, 2244, 2276, 2229, 2250, 2239, 2251, 2195, 2279, 2183, 2231, 2260, 2158, 2234, 2193, 2253, 2263, 2231, 2210, 2182, 2328, 2303, 2257, 2165, 2252, 2266, 2158, 2221, 2165, 2270, 2251, 2149, 2210, 2262, 2260, 2276, 2234, 2199, 2246, 2257, 2221, 2260, 2260, 2165, 2229, 2197, 2236, 0],
+    "search_hit_counts_prefix": [2236, 2234, 2246, 2289, 2244, 2276, 2229, 2250, 2239, 2251, 2195, 2279, 2183, 2231, 2260, 3707, 2234, 2193, 2253, 2263, 2231, 2210, 2182, 2328, 2303, 0],
+    "plaintext_scan_markers": 16,
+    "plaintext_scan_hits": 0,
+    "readback_text_equal": 9000,
+    "readback_image_equal": 1000
+  },
+  "timings": {
+    "runs": [
+      { "total_ms": 309.079, "insert_10k_ms": 107.784, "save_p50_ms": 0.004, "save_p95_ms": 0.031, "save_max_ms": 3.937, "search_substring_p50_ms": 0.316, "search_substring_p95_ms": 0.644, "search_substring_max_ms": 0.712, "search_prefix_p50_ms": 2.973, "search_prefix_p95_ms": 3.505, "search_prefix_max_ms": 4.178, "index_build_ms": 19.513, "readback_verify_ms": 76.594 },
+      { "total_ms": 313.621, "insert_10k_ms": 100.824, "save_p50_ms": 0.004, "save_p95_ms": 0.029, "save_max_ms": 4.671, "search_substring_p50_ms": 0.363, "search_substring_p95_ms": 0.667, "search_substring_max_ms": 1.336, "search_prefix_p50_ms": 3.115, "search_prefix_p95_ms": 4.571, "search_prefix_max_ms": 4.749, "index_build_ms": 20.943, "readback_verify_ms": 78.600 },
+      { "total_ms": 300.019, "insert_10k_ms": 103.132, "save_p50_ms": 0.004, "save_p95_ms": 0.029, "save_max_ms": 3.504, "search_substring_p50_ms": 0.332, "search_substring_p95_ms": 0.783, "search_substring_max_ms": 0.963, "search_prefix_p50_ms": 3.024, "search_prefix_p95_ms": 3.658, "search_prefix_max_ms": 4.176, "index_build_ms": 19.647, "readback_verify_ms": 69.724 }
+    ]
+  },
+  "search_p95_budget": {
+    "budget_ms": 50.000,
+    "budget_overridden": false,
+    "violations": []
+  },
+  "environment": {
+    "os": "macos",
+    "arch": "aarch64",
+    "profile": "release",
+    "repeat": 3,
+    "rss_kb_after_load": 222688,
+    "cipher": "AES-256-GCM (aes-gcm 0.11)"
+  }
+}

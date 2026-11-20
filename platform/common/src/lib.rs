@@ -576,11 +576,15 @@ fn restore_semantics_check<C: RestoreClipboard + ?Sized>(cb: &mut C) -> RestoreS
     //    ⚠️ 只比**文件名**（不比完整路径）：各平台对路径的规范化不同
     //    （macOS 的 `/tmp` → `/private/tmp`、Windows 的分隔符、Linux 的 `file://` URI）。
     let probe_dir = std::env::temp_dir().join("clipmemory3-restore-probe");
-    let _ = std::fs::create_dir_all(&probe_dir);
+    // ⚠️ **不用 `let _ =`**（本文件 :819 的规矩：失败必须响亮，不能静默吞）：
+    //   建目录 / 写样本失败 ⇒ 这一轮「文件列表写回」**必然失败**
+    //   ⇒ `wrote` 如实为 false ⇒ **报告里看得见**，而不是假装跑过了。
+    let probe_dir_ready = std::fs::create_dir_all(&probe_dir).is_ok();
     let sample = probe_dir.join("sample.txt");
-    let _ = std::fs::write(&sample, b"clipmemory3 restore probe");
-    let wrote =
-        restore_original(cb, &None, &None, &None, &Some(vec![sample.clone()]), false).is_ok();
+    let sample_ready =
+        probe_dir_ready && std::fs::write(&sample, b"clipmemory3 restore probe").is_ok();
+    let wrote = sample_ready
+        && restore_original(cb, &None, &None, &None, &Some(vec![sample.clone()]), false).is_ok();
     inputs.file_names_written = vec![file_name_of(&sample)];
     inputs.file_names_read_back = if wrote {
         cb.read_file_names()

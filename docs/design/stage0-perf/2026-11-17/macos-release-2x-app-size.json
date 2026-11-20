@@ -1,0 +1,352 @@
+{
+  "schema": "clipmemory3.stage0-perf-2x-app-size/1",
+  "collected_at": "2026-11-17T11:30:45+0800",
+  "collected_at_utc": "2026-11-17T03:30:45Z",
+  "collector_note": "由独立 worker 采集；采集范围严格限定为「只读硬件信息」+「只读文件系统体积测量」。未启动 2.x 应用，未触碰用户剪贴板、真实 UserDefaults、真实 Keychain、真实 Application Support。",
+  "purpose": "G0-6 零风险项：补齐「参考硬件信息」与「2.x 安装包体积」两半数据。口径见 docs/design/stage0-perf-2x-baseline-plan.md §3.3 与 §4 第 1 步。",
+  "repo": {
+    "clipmemory3": {
+      "path": "/Users/iryke/Projects/ClipMemory3",
+      "role": "本仓（3.0）；证据落地处",
+      "branch": "main",
+      "head_sha": "4a5ea83dce89e23f2e4cf3add733db3351056475",
+      "head_short": "4a5ea83",
+      "head_subject": "feat(stage0): G0-2 代码缺口闭合 + helper 入库 + Wayland 独立探针 + 九轮独立核验修复",
+      "remote": "https://ghfast.top/https://github.com/irykelee/clipmemory3.git",
+      "dirty_at_collect_time": false,
+      "dirty_paths": [],
+      "dirty_scope_note": "采集开始时 3.0 仓工作区**干净**（`git status --short` 为空）。本文件写入后该仓出现**且仅出现**这一条未跟踪新增：`docs/design/stage0-perf/2026-11-17/macos-release-2x-app-size.json` ⇒ 未触碰任何被跟踪文件。"
+    },
+    "clipmemory2x": {
+      "path": "/Users/iryke/Projects/ClipMemory",
+      "role": "**只读**的被测对象；本轮未改动其任何文件",
+      "branch": "main",
+      "head_sha": "65715ba2abe48b8b86661fc5393c8602723094e6",
+      "head_short": "65715ba",
+      "head_subject": "fix(adjudication): 记录 265/260/271 第 3 次换锚（追加 §51.27 ⑫ 又改了台账字节）",
+      "remote": "https://ghfast.top/https://github.com/irykelee/clipmemory.git",
+      "marketing_version": "2.10.0",
+      "marketing_version_source": "project.yml:23",
+      "dirty_at_collect_time": false,
+      "dirty_paths": [],
+      "read_only_guards": [
+        "未运行 `xcodegen generate` —— ClipMemory.xcodeproj/project.pbxproj 是 git 跟踪文件（`git ls-files` 命中），重新生成会改写被跟踪内容",
+        "未运行 Scripts/package.sh —— 该脚本会写入仓库内的 Casks/ 与 Homebrew/ 目录",
+        "构建的 -derivedDataPath 指向 /tmp/cm3-2x-app/DD，不落在仓库内",
+        "未启动 ClipMemory.app（ps 确认无进程）"
+      ]
+    }
+  },
+  "os": {
+    "product_name": "macOS",
+    "product_version": "27.2.1",
+    "build_version": "26B131",
+    "kernel_version": "Darwin 27.2.0",
+    "kernel_full": "Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:07 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8132",
+    "system_profiler_system_version": "macOS 27.2.1 (26B131)",
+    "uptime_at_collect_time": "1小时39分钟",
+    "system_volume": "/dev/disk3s3s1 (read-only system volume)",
+    "data_volume": "/dev/disk3s1 (/System/Volumes/Data)",
+    "computer_name": "iryke的Mac mini"
+  },
+  "hardware": {
+    "model_name": "Mac mini",
+    "model_identifier": "Mac16,10",
+    "model_number": "MCYT4CH/A",
+    "chip": "Apple M4",
+    "cpu_brand_string": "Apple M4",
+    "cpu_total_cores": 10,
+    "cpu_performance_cores": 4,
+    "cpu_efficiency_cores": 6,
+    "cpu_physical_cores": 10,
+    "cpu_logical_cores": 10,
+    "cpu_physical_equals_logical": true,
+    "cpu_core_note": "system_profiler 报「Total Number of Cores: 10 (4 Performance and 6 Efficiency)」；sysctl hw.physicalcpu=10、hw.logicalcpu=10 ⇒ 无超线程，物理核数 = 逻辑核数 = 10。",
+    "memory_bytes": 25769803776,
+    "memory_gib": 24,
+    "architecture": "arm64",
+    "architecture_uname": "arm64",
+    "host_triple": "aarch64-apple-darwin",
+    "is_apple_silicon": true,
+    "system_firmware_version": "20457.41.3",
+    "os_loader_version": "20457.41.3",
+    "disk_available_bytes_root_volume": 51709022784,
+    "disk_available_bytes_data_volume": 51709022784,
+    "disk_total_bytes": 494464795648,
+    "disk_note": "df -k / 与 df -k /System/Volumes/Data 的 Available 均为 50497116 KiB = 51,709,022,784 字节；同一 APFS 容器，/ 是只读系统卷，/System/Volumes/Data 是可写数据卷（已用 406,711,356 KiB = 89%）。"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "rustup_default_host": "aarch64-apple-darwin",
+    "rustup_active_toolchain": "stable-aarch64-apple-darwin",
+    "rustup_installed_toolchains": [
+      "stable-aarch64-apple-darwin",
+      "1.85-aarch64-apple-darwin",
+      "1.100.0-aarch64-apple-darwin"
+    ],
+    "xcodebuild": "Xcode 27.2\nBuild version 27B52",
+    "xcode_path": "/Applications/Xcode.app/Contents/Developer",
+    "swiftc": "swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+    "macos_sdk": "macOS 27.2 (-sdk macosx27.2)",
+    "python3": "Python 3.14.10 (arm64)"
+  },
+  "build": {
+    "target": "2.x (ClipMemory 2.10.0)",
+    "profile": "Release",
+    "command": "xcodebuild -project ClipMemory.xcodeproj -scheme ClipMemory -configuration Release -derivedDataPath /tmp/cm3-2x-app/DD build",
+    "cwd": "/Users/iryke/Projects/ClipMemory",
+    "project_used": "**已提交的** ClipMemory.xcodeproj（未运行 xcodegen）",
+    "xcodegen_run": false,
+    "spm_dependency": {
+      "package": "Sparkle",
+      "version": "2.10.0",
+      "revision": "eef1a539a373c1f1a320624b1130fc5de7b2e100",
+      "resolved_from": "ClipMemory.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved（git 跟踪文件）"
+    },
+    "attempts": [
+      {
+        "attempt": 1,
+        "exit_code": 74,
+        "elapsed_seconds": 74,
+        "outcome": "FAILED",
+        "reason": "SPM 解析阶段下载 Sparkle 二进制产物超时：failed downloading 'https://github.com/sparkle-project/Sparkle/releases/download/2.10.0/Sparkle-for-Swift-Package-Manager.zip' ... downloadError(\"The request timed out.\")",
+        "note": "失败发生在「解析依赖」阶段 ⇒ 未产生任何编译产物；未触及仓库文件。"
+      },
+      {
+        "attempt": 2,
+        "exit_code": 0,
+        "elapsed_seconds": 47,
+        "outcome": "SUCCEEDED",
+        "reason": "** BUILD SUCCEEDED **",
+        "note": "同一命令原样重跑（未改任何参数）；第 1 次失败被判定为网络瞬时故障 —— 事后用 curl 验证该产物 URL 当时返回 HTTP 200。"
+      }
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 47,
+    "elapsed_seconds_note": "47 秒 = 第 2 次（成功）那一次的墙钟耗时；第 1 次失败耗时 74 秒（未编译）。两次之和 121 秒。",
+    "build_log_path": "/tmp/cm3-2x-app/build.log",
+    "build_log_lines": 3417,
+    "warnings_emitted": true,
+    "warnings_note": "构建日志含 Swift 编译告警与 SwiftLint 告警（如 Sendable/actor 隔离、file_length）⇒ **退出码 0 只说明「编译+链接+签名成功」，不等于「无告警」**。",
+    "exit_code_semantics": "`exit 0` = xcodebuild 报告 ** BUILD SUCCEEDED **；它证明的是「本次 Release 构建成功产出了一个可签名的 .app」，**不**代表该产物是发布产物（见 signature_caveat），**不**代表运行时行为正确（应用全程未启动）。",
+    "app_launched": false,
+    "app_launch_verification": "ps -Ao pid,comm | grep ClipMemory.app → 无匹配进程；本轮全程未执行任何启动命令。"
+  },
+  "app_size": {
+    "bundle_path": "/tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app",
+    "bundle_identifier": "com.clipmemory.app",
+    "bundle_short_version": "2.10.0",
+    "deployment_target": "13.0",
+    "binary_architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "binary_arch_note": "**通用二进制（x86_64 + arm64）** ⇒ 单个 .app 同时含两套架构的机器码，这是体积的重要成因之一。",
+    "total_bytes": 25021219,
+    "total_disk_bytes": 25186304,
+    "file_count": 80,
+    "regular_file_count": 74,
+    "symlink_count": 6,
+    "directory_count": 67,
+    "apple_double_file_count": 0,
+    "measurement_method": {
+      "logical_bytes": "Python 遍历 bundle 内的**文件**条目（含 6 个符号链接的 apparent size，合计 134 字节；**不含目录本身**），对每个条目取 `os.lstat().st_size` 并求和（表观大小 / apparent size）",
+      "disk_bytes": "同一遍历取 `st_blocks * 512` 求和（APFS 实际分配大小）",
+      "sections": "按 bundle 内的顶层分组键归并：Contents/MacOS、Contents/Frameworks、Contents/Resources、Contents/_CodeSignature、Contents/Info.plist、Contents/PkgInfo（每个分项的 file_count 即该分组下的条目数）",
+      "script": "/tmp/cm3-2x-app/measure_app.py（一次性测量脚本，未入库）",
+      "cross_check_1": "`du -sk` 整个 bundle = 24596 KiB = 25186304 字节 ⇒ 与 total_disk_bytes 逐字节一致",
+      "cross_check_2": "`du -sk Contents/*` 逐项 = MacOS 19864 KiB / Frameworks 2784 KiB / Resources 1928 KiB / _CodeSignature 12 KiB / Info.plist 4 KiB / PkgInfo 4 KiB ⇒ 与各分项 disk_bytes 逐项一致",
+      "cross_check_3": "`find -type f | wc -l` = 74、`find -type l | wc -l` = 6 ⇒ 与 regular_file_count / symlink_count 一致",
+      "self_check": "脚本内置断言：各分项 logical_bytes 之和 == total_bytes、各分项 disk_bytes 之和 == total_disk_bytes（两次运行均通过）",
+      "logical_bytes_note": "⚠️ 2026-11-17 独立核验 L-1：原文写「全部条目」，但目录的 `st_size` **未计入** ⇒ 数字可完全复现（25 021 085 字节普通文件 + 134 字节符号链接 = 25 021 219），仅措辞偏松 ⇒ 已改为「文件条目」并写明不含目录。"
+    },
+    "breakdown": {
+      "Contents/MacOS/": {
+        "logical_bytes": 20338640,
+        "disk_bytes": 20340736,
+        "file_count": 1,
+        "note": "主可执行文件 Contents/MacOS/ClipMemory（通用二进制，20,338,640 字节）"
+      },
+      "Contents/Frameworks/": {
+        "logical_bytes": 2739389,
+        "disk_bytes": 2850816,
+        "file_count": 59,
+        "note": "Sparkle.framework（含其内嵌的 Autoupdate / Updater.app / Installer.xpc / Downloader.xpc）"
+      },
+      "Contents/Resources/": {
+        "logical_bytes": 1932505,
+        "disk_bytes": 1974272,
+        "file_count": 17,
+        "note": "Assets.car（1,496,664 字节）+ AppIcon.icns（115,977 字节）+ PrivacyInfo.xcprivacy + 7 个 .lproj（zh-Hans / zh-Hant / en / es / ja / ko / pt）"
+      },
+      "Contents/_CodeSignature/": {
+        "logical_bytes": 8604,
+        "disk_bytes": 12288,
+        "file_count": 1
+      },
+      "Contents/Info.plist": {
+        "logical_bytes": 2073,
+        "disk_bytes": 4096,
+        "file_count": 1
+      },
+      "Contents/PkgInfo": {
+        "logical_bytes": 8,
+        "disk_bytes": 4096,
+        "file_count": 1
+      }
+    },
+    "largest_files": [
+      {
+        "path": "Contents/MacOS/ClipMemory",
+        "bytes": 20338640
+      },
+      {
+        "path": "Contents/Resources/Assets.car",
+        "bytes": 1496664
+      },
+      {
+        "path": "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle",
+        "bytes": 976432
+      },
+      {
+        "path": "Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate",
+        "bytes": 708288
+      },
+      {
+        "path": "Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app/Contents/MacOS/Updater",
+        "bytes": 339728
+      },
+      {
+        "path": "Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer",
+        "bytes": 207072
+      },
+      {
+        "path": "Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader",
+        "bytes": 188704
+      },
+      {
+        "path": "Contents/Resources/AppIcon.icns",
+        "bytes": 115977
+      },
+      {
+        "path": "Contents/Resources/es.lproj/Localizable.strings",
+        "bytes": 55360
+      },
+      {
+        "path": "Contents/Resources/pt.lproj/Localizable.strings",
+        "bytes": 54178
+      },
+      {
+        "path": "Contents/Resources/en.lproj/Localizable.strings",
+        "bytes": 50516
+      },
+      {
+        "path": "Contents/Resources/ja.lproj/Localizable.strings",
+        "bytes": 39516
+      },
+      {
+        "path": "Contents/Resources/ko.lproj/Localizable.strings",
+        "bytes": 39496
+      },
+      {
+        "path": "Contents/Resources/zh-Hant.lproj/Localizable.strings",
+        "bytes": 35122
+      },
+      {
+        "path": "Contents/Resources/zh-Hans.lproj/Localizable.strings",
+        "bytes": 34906
+      }
+    ],
+    "compressed_tarball": {
+      "note": "**补充测量（非官方发布产物）**：2.x 的实际分发形态是 tar.gz（Homebrew Cask 指向 GitHub Release 的 ClipMemory.tar.gz）。此处的 tarball 是**用本轮构建产物在本地复刻 Scripts/package.sh 的打包步骤**得到的，只用于给出「下载体积」的量级。",
+      "method": "cp -r .app → /tmp 暂存目录 → `tar -czf ClipMemory.tar.gz ClipMemory.app`（与 Scripts/package.sh:167 同款 gzip tar；**未运行 package.sh 本体**，因其会写入 2.x 仓库的 Casks/ 与 Homebrew/ 目录）",
+      "bytes": 8871050,
+      "sha256": "0935943fef289df4bccdfd45fb735d37270191bda7cfc8884c53d1ca32e1cf44",
+      "sha256_caveat": "**该 sha256 不是任何官方发布物的 sha256** —— package.sh 注释已说明 gzip 头嵌 mtime ⇒ 每次打包 sha 都不同；且官方 Release 的 tarball 由 CI 在另一台机器上构建。",
+      "tar_entry_count": 348,
+      "bytes_caveat": "⚠️ 2026-11-17 独立核验 M-4：**字节数同样不可精确复现** —— gzip 头与 tar 条目都内嵌 mtime ⇒ 同样输入重打一次，字节数会有几十字节的浮动（独立核验员按 package.sh:167 原样复刻得 8 870 983 字节，与本处 8 871 050 差 67 字节，条目数 348 **逐个一致**）。⇒ `tar_entry_count`（348）可精确复现；`bytes` 只能当**量级**读（约 8.87 MB，±0.001%）；`sha256` 每次必不同（见 sha256_caveat）。"
+    }
+  },
+  "signature_caveat": {
+    "is_release_artifact": false,
+    "signing_identity": "Apple Development: 5611325@qq.com (YGMHZ9SA6Z)",
+    "team_identifier": "G59B692W3M",
+    "is_developer_id": false,
+    "is_notarized": false,
+    "hardened_runtime": true,
+    "code_directory_flags": "0x10000(runtime)",
+    "signed_time": "Nov 17, 2026 at 11:29:53",
+    "spctl_result": "accepted（override=security disabled；origin=Apple Development: 5611325@qq.com）",
+    "spctl_interpretation": "该 `accepted` 来自本机 Gatekeeper 评估被禁用（override=security disabled），**不能**读作「已通过 Apple 公证」。",
+    "statement": "⚠️ **这是本机本地 Release 构建、用「Apple Development」开发证书签名、未公证、非 Developer ID 的产物 ⇒ 不是发布产物体积。** 官方发布物（GitHub Release 的 ClipMemory.tar.gz）由 CI 在另一台机器构建并另行签名/公证（若有），体积与本数字**不可直接比较**。",
+    "why_not_comparable": [
+      "本机为开发证书（Apple Development）签名，官方分发走 Developer ID / 公证路径 ⇒ 签名体积不同",
+      "本机含 x86_64 + arm64 通用二进制；官方构建可能按发布流程产出同样的通用二进制，但构建机与工具链版本可能不同",
+      "官方 Release 的 tarball 由 CI 的打包步骤产出，其 gzip 参数、mtime、文件顺序均与本地复刻不同 ⇒ tarball sha256 与字节数都不同"
+    ]
+  },
+  "not_measured": [
+    {
+      "metric": "2.x 应用级运行时指标（冷启动 / 常驻内存 / 空闲 CPU / 列表滚动帧时间）",
+      "reason": "需真的启动 GUI，且必须先做隔离副本（bundle id + Keychain service + Application Support 根 + 单实例锁路径 四处重定向）⇒ 属 stage0-perf-2x-baseline-plan.md §4 第 2–5 步，**未获授权，本轮不做**。本轮全程未启动 2.x。"
+    },
+    {
+      "metric": "2.x 的 10K 保存 P95 / 搜索 P95 / 元数据插入耗时",
+      "reason": "需在 2.x 的 XCTest 宿主里加 benchmark target + 2.x↔3.0 语料确定性映射层 ⇒ 同属 §3.1 / §4 第 2–3 步，未授权。"
+    },
+    {
+      "metric": "官方发布物 ClipMemory.tar.gz 的真实字节数与 sha256",
+      "reason": "需要访问 GitHub Release 资产并核对其发布记录；本轮只测了**本地复刻**的 tarball。⇒ 官方值仍是「未测」。"
+    },
+    {
+      "metric": "官方发布物的签名 / 公证状态",
+      "reason": "本轮只核对了**本地构建产物**的签名（codesign -dv / spctl）。官方 Release 的公证状态（stapled notarization ticket）**未核验**。"
+    },
+    {
+      "metric": "Windows / Linux 的安装包体积",
+      "reason": "本轮只在本机 macOS 上构建 2.x；其余平台的安装包需各自平台的构建环境。"
+    },
+    {
+      "metric": "DMG / PKG 安装器体积",
+      "reason": "2.x 的分发形态是 tar.gz（Homebrew Cask + Sparkle），**不产出** DMG/PKG ⇒ 该形态在 2.x 不存在，不是「没测」。"
+    },
+    {
+      "metric": "3.0 自身的应用体积",
+      "reason": "3.0 **应用**尚不存在 ⇒ 无可测对象。（2026-11-17 更正：core 的**链路级**数已有，见 docs/design/stage1-core-minimal-chain.md；**链路级 ≠ 应用级**，不得填进总纲 §11 的「3.0 目标」栏。）"
+    }
+  ],
+  "raw_output": {
+    "sw_vers": "ProductName:\t\tmacOS\nProductVersion:\t\t27.2.1\nBuildVersion:\t\t26B131\n",
+    "uname_a": "Darwin irykedeMac-mini.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:07 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8132 arm64",
+    "arch": "arm64",
+    "sysctl_hw": "Mac16,10\narm64\n10\n10\n25769803776\n",
+    "sysctl_hw_command": "sysctl -n hw.model hw.machine hw.physicalcpu hw.logicalcpu hw.memsize",
+    "sysctl_machdep_cpu_brand_string": "Apple M4",
+    "system_profiler_SPHardwareDataType": "Hardware:\n\n    Hardware Overview:\n\n      Model Name: Mac mini\n      Model Identifier: Mac16,10\n      Model Number: MCYT4CH/A\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n      System Firmware Version: 20457.41.3\n      OS Loader Version: 20457.41.3\n      Serial Number (system): D9LTYFTFW5\n      Hardware UUID: 711E6DA3-5C25-527E-9AD8-F80D8D525CEA\n      Provisioning UDID: 00008132-0004588E3C83001C\n      Activation Lock Status: Enabled\n",
+    "system_profiler_SPSoftwareDataType_head": "Software:\n\n    System Software Overview:\n\n      System Version: macOS 27.2.1 (26B131)\n      Kernel Version: Darwin 27.2.0\n      Boot Volume: Macintosh HD\n      Boot Mode: Normal\n      Computer Name: iryke的Mac mini\n      User Name: iryke (iryke)\n      Secure Virtual Memory: Enabled\n      System Integrity Protection: Enabled\n      Time since boot: 1小时39分钟\n",
+    "df_h_root": "Filesystem      Size  Used Avail Capacity iused    ifree %iused  Mounted on\n/dev/disk3s3s1   460Gi   13Gi   49Gi    21%    487k   511M     0%   /",
+    "df_k_root": "Filesystem     1024-blocks      Used Available Capacity iused     ifree %iused  Mounted on\n/dev/disk3s3s1   482797652  13433848  50497116    22%  486811 504971160    0%   /",
+    "df_k_data_volume": "Filesystem     1024-blocks      Used Available Capacity iused     ifree %iused  Mounted on\n/dev/disk3s1   482797652 406711356  50497116    89% 3993777 504971160    1%   /System/Volumes/Data",
+    "rustc_version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo_version": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "xcodebuild_version": "Xcode 27.2\nBuild version 27B52",
+    "swiftc_version": "swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+    "xcode_select_p": "/Applications/Xcode.app/Contents/Developer",
+    "python3_version": "Python 3.14.10 (arm64)",
+    "git_status_clipmemory2x_before_build": "",
+    "git_status_clipmemory2x_after_build": "",
+    "git_status_clipmemory2x_final": "",
+    "git_status_note": "三次 `git -C /Users/iryke/Projects/ClipMemory status --porcelain` 均为**空输出**（构建前 / 构建后 / 最终复核）⇒ 2.x 仓全程零改动。",
+    "xcodebuild_build_log_head": "Command line invocation:\n    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project ClipMemory.xcodeproj -scheme ClipMemory -configuration Release -derivedDataPath /tmp/cm3-2x-app/DD build\n\nResolve Package Graph\n\n\nResolved source packages:\n  Sparkle: https://github.com/sparkle-project/Sparkle @ 2.10.0\n",
+    "xcodebuild_build_log_tail": "    builtin-lsregister --record-path /tmp/cm3-2x-app/DD/Build/Intermediates.noindex/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted /tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app\n\nPruneExplicitPrecompiledModules /tmp/cm3-2x-app/DD/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules\n\nPruneExplicitPrecompiledModules /tmp/cm3-2x-app/DD/Build/Intermediates.noindex/ExplicitPrecompiledModules\n\nnote: Run script build phase 'SwiftLint' will be run during every build because the option to run the script phase \"Based on dependency analysis\" is unchecked. (in target 'ClipMemory' from project 'ClipMemory')\n** BUILD SUCCEEDED **\n",
+    "codesign_dv_verbose4": "Executable=/private/tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app/Contents/MacOS/ClipMemory\nIdentifier=com.clipmemory.app\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20500 size=20126 flags=0x10000(runtime) hashes=618+7 location=embedded\nVersionPlatform=1\nVersionMin=851968\nVersionSDK=1769984\nHash type=sha256 size=32\nCandidateCDHash sha256=db6b90fe2119d52c2aaed117055c77619a5b52b1\nSigned Time=Nov 17, 2026 at 11:29:53\nInfo.plist entries=28\nTeamIdentifier=G59B692W3M\nAuthority=Apple Development: 5611325@qq.com (YGMHZ9SA6Z)\nAuthority=Apple Worldwide Developer Relations Certification Authority\nAuthority=Apple Root CA\n",
+    "spctl_a_vvv": "/tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app: accepted\noverride=security disabled\norigin=Apple Development: 5611325@qq.com (YGMHZ9SA6Z)\n",
+    "du_sk_bundle": "24596\t/tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app",
+    "du_sk_contents_children": "12\t.../Contents/_CodeSignature\n2784\t.../Contents/Frameworks\n4\t.../Contents/Info.plist\n19864\t.../Contents/MacOS\n4\t.../Contents/PkgInfo\n1928\t.../Contents/Resources\n",
+    "find_counts": "regular_files=74 symlinks=6 dirs=67 apple_double=0",
+    "lipo_info": "Architectures in the fat file: /tmp/cm3-2x-app/DD/Build/Products/Release/ClipMemory.app/Contents/MacOS/ClipMemory are: x86_64 arm64",
+    "otool_minos": "platform 1\n    minos 13.0",
+    "ps_app_launched": "(no ClipMemory.app process running)"
+  }
+}

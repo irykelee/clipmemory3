@@ -457,7 +457,7 @@ def stub_part() -> None:
     )
 
     # ⚠️ 上面两条**必须给出不同结果** ⇒ 「读最旧」与「读最前」才可区分
-    #   ⇒ ④⑤ 两条变异才能各自被不同的检查抓住（文档 §2.4 的独立性主张）。
+    #   ⇒ 变异 ④ 与 ⑤ 才能各自被不同的检查抓住（文档 §2.4 的独立性主张）。
     rc_a, out_a, _ = _run_osascript_stub("text of document (count of documents)", seed)
     rc_b, out_b, _ = _run_osascript_stub("text of document 1", seed)
     check(
