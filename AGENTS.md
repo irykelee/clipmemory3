@@ -56,6 +56,7 @@
 | G0-4 | ⛔ 未完成 |
 | G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测；⚠️ 探针的 `display_server` 是**环境变量推断** ≠ arboard 实际后端 ⇒ 报 "wayland" 不算证据） |
 | G0-6 | ◐ 部分完成（**10K 语料契约已落**（固定种子确定性生成、`corpus_sha256` 机器可校验）+ **一次性能基线已采** + **参考硬件信息 / 2.x 安装包体积已采**（2026-11-17，只读采集，证据 `docs/design/stage0-perf/2026-11-17/`）；仍缺**应用级**基线 —— 冷启动/常驻内存/空闲 CPU/列表滚动帧时间/3.0 安装包体积；**2026-11-17 更新**：core 最小可运行链路已落地 ⇒ **3.0 侧已有链路级实测数**（10K 插入 / 保存 P95 / 搜索 P95，见 `docs/design/stage1-core-minimal-chain.md`）⇒ 但**链路级 ≠ 应用级**，**不得**填进 §11 的 3.0 目标栏（那属 G2-4/G2-5）；**2.x 侧**那 5 项按用户 2026-11-20 拍板**降级为「参考基线」⇒ 不再采集**） |
+| G1-2 | ⚠️ **进行中**（第三十六轮）—— 六条硬门的**可复现证据**已采集，逐项判定与证据定位见 [`docs/design/stage1-ui-hard-gates.md`](docs/design/stage1-ui-hard-gates.md) ⇒ **两个候选都还有未测项**（三平台 / 真机 IME / 真实 AT / 7 语种）⇒ **不满足**「全项通过」⇒ **不出选型 ADR**；并排样稿只作「实现差异展示」，**不作**选型依据 |
 | G1-6 | ◐ 部分完成（深浅色重拍未做） |
 | **G1-7** | 🟢 **已定稿**（2026-11-16，令牌值已落盘） |
 | **G1-8** | 🟢 **已定稿**（主窗口形态：双形态 + 手动切换 + 零预留） |
@@ -420,6 +421,17 @@ python3 Scripts/check-count-contracts.py            # 条数契约（CI 的 doc-
 python3 Scripts/check-count-contracts-self-test.py        # 守卫自带自测（独立文件）
 python3 Scripts/check-count-contracts-mutation-runner.py  # 守卫的变异套件（独立文件，证明它有牙齿）
 
+# 阶段 1 G1-2：**硬门证据采集** ＋ **判定表 ↔ 证据同步守卫**
+#   ⚠️ 这两个守卫**尚未接线进 CI**（候选也仍无自己的 CI job）⇒ **全部只在本地跑过**
+~/.venv/bin/python Scripts/collect-ui-hard-gates.py \
+  --slint-bin <候选产物>/debug/clipmem-slint \
+  --tauri-bin <候选产物>/debug/clipmem-tauri \
+  --out docs/design/stage1-ui-hard-gates-evidence/<日期>-hard-gates.json
+python3 Scripts/check-ui-hard-gates-doc.py             # 判定表 ↔ 证据 JSON 同步契约（**外加散文口径 pin**：判据实测能力 ↔ 文档措辞双向对账）
+python3 Scripts/check-ui-hard-gates-doc.py --self-test # 守卫自带自测（改坏判定 / 塞实测数字 / 假 check id / 删口径句 / 过度声明 / **模拟判据回归** ⇒ 都必须被抓）
+python3 Scripts/collect-ui-hard-gates.py --self-test    # 采集器自带自测（源码级判据有没有牙齿 ⇒ 注释骗不过它）
+python3 Scripts/check-slint-motion-reachability.py   # 残余失明区可达性实测（真编译 Slint 编译器 ⇒ **重**，不进 CI）
+
 # 明文扫描的两条判据（**不同源**：harness 自带的是 Rust 实现，这条是 Python 独立实现）
 python3 Scripts/check-stage0-plaintext-scan.py --self-test   # 独立扫描器自测（CI 的 stage1-harness-budget job 跑）
 python3 Scripts/check-harness-scan-gate.py     # 扫描门守卫变异套件：**3 条变异**（CI 也跑）  # cm3-count:scan-gate-mutations=3
@@ -447,6 +459,12 @@ CARGO_TARGET_DIR=/tmp/cm3-main-target cargo run --features platform-common/wayla
 
 CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `stage1-harness-budget` / `wayland-feature-check` / `probe` 三平台）
 ＋ `.github/workflows/design-guard.yml`（job `main-window-layout` 版式守卫 ＋ job `token-contrast` 令牌守卫）。
+
+> ⚠️ **两个 UI 候选（`apps/ui-candidates/`）至今没有自己的 CI job**
+> ⇒ 候选的构建 / 同链路对比 / **硬门证据采集** / 本轮新增的两个守卫
+>   **从未在 CI 跑过** ⇒ 「CI 全绿」**不覆盖**候选层
+> ⇒ ⇒ 候选的**源码与二进制漂移**无人发现（比价脚本不校验二进制新鲜度）
+> ⇒ 关闭条件：加 `ui-candidates` job（需要高于 MSRV 的 Rust ＋ playwright / chromium）。
 
 > ⚠️ **性能语料是契约，不是临时产物**：入库的只有 `fixtures/perf-10k/manifest.json`
 > ＋ `files.sha256`；语料本体由固定种子重建（自带 SplitMix64 + 自写 stored-deflate PNG

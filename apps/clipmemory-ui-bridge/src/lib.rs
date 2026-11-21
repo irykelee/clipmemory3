@@ -24,7 +24,9 @@
 //! `token::TokenSet` 从 `design/tokens.css` **现解析**（不抄副本）
 //! ⇒ 两个候选不可能各自内联颜色 ⇒ 视觉差异只可能来自实现。
 
+pub mod bench;
 pub mod command;
+pub mod corpus;
 pub mod quickbar;
 pub mod session;
 pub mod snapshot;
@@ -33,9 +35,11 @@ pub mod token;
 pub mod trace;
 pub mod writer;
 
+pub use bench::BenchReport;
 pub use command::{BridgeError, Command, CommandOutcome, IngestItem, Query, QueryResult};
-pub use quickbar::{Effect, Focus, Key, QuickBarState, Selection, UiEvent};
-pub use session::{QuickBarSession, QuickBarView, RowView, escape};
+pub use corpus::{CORPUS_MARKERS, DEFAULT_CORPUS_SIZE, bench_terms, corpus_items, expected_hits};
+pub use quickbar::{Effect, Focus, Key, QuickBarState, Selection, StateEffect, UiEvent};
+pub use session::{DEFAULT_WINDOW_LIMIT, QuickBarSession, QuickBarView, RowView, escape};
 pub use snapshot::{ItemDetailSnapshot, ItemSnapshot, ListSnapshot};
 pub use store::{InMemoryStore, Store};
 pub use token::{TokenError, TokenSet, TokenTheme};

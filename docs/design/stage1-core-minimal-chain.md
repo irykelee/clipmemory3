@@ -606,7 +606,7 @@ macOS 27.2.1 / release profile / `--repeat 3`）。
 |---|---|---|
 | `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo fmt --all --check` | **0** | 无 diff |
 | `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo clippy --workspace --all-targets --locked -- -D warnings` | **0** | 无 warning |
-| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test --workspace --locked` | **0** | **155 passed / 0 failed / 1 ignored**（54+4+9+26+3+33+26；基线 43 全部保留；ignored = 手动重新钉死 fixture 的那条） |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test --workspace --locked` | **0** | **169 passed / 0 failed / 1 ignored**（54+4+9+26+3+33+40；基线 43 全部保留；ignored = 手动重新钉死 fixture 的那条） |
 | `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo +1.85 build --workspace --locked` | **0** | `Finished dev profile` |
 | `python3 Scripts/lint-core-dependencies.py` | **0** | `✅ core/Cargo.toml 无任何依赖声明` + `✅ platform/common、platform/macos、platform/windows、platform/linux 均在 [dependencies] 里声明了 core` |
 | `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test -p core --test architecture` | **0** | `4 passed; 0 failed` |

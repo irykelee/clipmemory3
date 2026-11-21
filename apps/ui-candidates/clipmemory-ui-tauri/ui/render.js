@@ -4,16 +4,27 @@
 //   ⇒ 规范化文本从**这棵树**里导出（不是从视图直接抄）⇒ 比对才有判别力。
 //
 // ⚠️ **零依赖、零 npm**：Tauri 2 的 webview 直接吃静态文件。
+//
+// ⚠️ **第三十六轮起：窗口化 + 可访问性语义**
+//   · 行只渲染**窗口内**的条目（视图里就只给了窗口内的行）
+//   · 每行带 `data-index`（**全量可见列表里的下标**）⇒ 窗口位置一眼可见
+//   · 列表容器 `role="listbox"` / 每行 `role="option"` + `aria-selected`
+//     ⇒ **屏幕阅读器的基础路径**（硬门 3）
 
 export function buildTree(view) {
+    const locked = view.locked === true;
     const rows = view.rows.map((row) => ({
         tag: "button",
         attrs: {
             class: "memory-tile",
             "data-role": "row",
+            "data-index": String(row.index),
             "data-id": row.id,
             "data-kind": row.kind,
             "data-selected": row.selected ? "1" : "0",
+            role: "option",
+            "aria-selected": row.selected ? "true" : "false",
+            "aria-label": row.kind + " " + row.title,
         },
         children: [
             {
@@ -40,6 +51,11 @@ export function buildTree(view) {
             class: "recall-panel",
             "data-role": "panel",
             "data-focus": view.focus,
+            "data-locked": locked ? "1" : "0",
+            // ⚠️ **锁定态没有总数**（应用锁契约 L-2 ⇒ 不显示任何派生计数）
+            "data-total-visible": locked ? "" : String(view.totalVisible),
+            "data-window-offset": String(view.windowOffset),
+            "data-window-len": String(view.windowLen),
         },
         children: [
             {
@@ -48,15 +64,26 @@ export function buildTree(view) {
                 children: [
                     { tag: "span", attrs: { class: "query-prompt" }, text: "›" },
                     {
-                        tag: "span",
-                        attrs: { class: "query-text", "data-role": "query" },
-                        text: view.query,
+                        // ⚠️ **真 input**（不是 span）⇒ 中文 / 日文 IME 的组合态才进得来
+                        tag: "input",
+                        attrs: {
+                            class: "query-input",
+                            "data-role": "query",
+                            type: "text",
+                            value: view.query,
+                            "aria-label": "搜索",
+                        },
                     },
                 ],
             },
             {
                 tag: "div",
-                attrs: { class: "memory-strip", "data-role": "strip" },
+                attrs: {
+                    class: "memory-strip",
+                    "data-role": "strip",
+                    role: "listbox",
+                    "aria-label": "召回结果",
+                },
                 children: rows,
             },
             {
@@ -125,6 +152,17 @@ function textOf(node) {
     return (node.children || []).map(textOf).join("");
 }
 
+// ⚠️ **查询词在 input 里**（value 属性）⇒ 与 Slint 候选的 TextInput.text 对齐
+function queryTextOf(node) {
+    if (!node) {
+        return "";
+    }
+    if (node.attrs && typeof node.attrs.value === "string") {
+        return node.attrs.value;
+    }
+    return textOf(node);
+}
+
 // ⚠️ 转义**本候选自己实现**（与 Slint 候选各写一份）
 //   ⇒ 转义若不一致，比对会当场报红（这是特性，不是缺陷）。
 export function escapeText(input) {
@@ -142,19 +180,28 @@ export function canonicalTextFromTree(tree) {
     const preview = findOne(tree, "preview");
     const status = findOne(tree, "status");
     const rows = findAll(tree, "row", []);
+    const locked = tree.attrs["data-locked"] === "1";
 
-    lines.push("query=" + escapeText(textOf(query)));
+    lines.push("query=" + escapeText(queryTextOf(query)));
     lines.push("actions=" + (actions && actions.attrs["data-open"] === "1" ? "open" : "closed"));
     lines.push("preview=" + (preview && preview.attrs["data-open"] === "1" ? "open" : "closed"));
     lines.push("focus=" + (tree.attrs["data-focus"] || "search"));
-    lines.push("count=" + rows.length);
-    rows.forEach((row, index) => {
+    // ⚠️ **count 是全量可见数**（不是窗口大小）；锁定态是 `-`（不泄露任何计数）
+    lines.push("count=" + (locked ? "-" : escapeText(tree.attrs["data-total-visible"])));
+    lines.push(
+        "window=" +
+            escapeText(tree.attrs["data-window-offset"]) +
+            ":" +
+            escapeText(tree.attrs["data-window-len"]),
+    );
+    lines.push("locked=" + (locked ? "1" : "0"));
+    rows.forEach((row) => {
         const content = (row.children || []).find(
             (child) => child.attrs && child.attrs.class === "tile-content",
         );
         lines.push(
             "row " +
-                index +
+                escapeText(row.attrs["data-index"]) +
                 " id=" +
                 escapeText(row.attrs["data-id"]) +
                 " kind=" +
@@ -188,6 +235,9 @@ export function treeToHtml(node) {
         typeof node.text === "string"
             ? escapeText(node.text)
             : (node.children || []).map(treeToHtml).join("");
+    if (node.tag === "input") {
+        return "<" + node.tag + attrText + " value=\"" + escapeAttr(String(attrs.value || "")) + "\">";
+    }
     return "<" + node.tag + attrText + ">" + inner + "</" + node.tag + ">";
 }
 

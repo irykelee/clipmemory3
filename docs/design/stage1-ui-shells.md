@@ -270,16 +270,17 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
 |---|---|
 | 两候选编译 | ✅ `RC=0`（Slint 1.12.1、Tauri 2.12.7 各一个二进制） |
 | 两候选 GUI 实测 | ✅ **真开窗并存活 5 秒未崩溃**（Slint 侧打印 `[slint] 回贴 1` ⇒ 契约里的 `Enter` 回贴真的触发了） |
-| 两候选 GUI **真的渲染出内容**（不只是窗口活着） | ✅ **截图实测**：Tauri 侧 3 个记忆瓦片 + 选中态橙框 + 状态「3 条」；Slint 侧 3 行 + ▸ 选中标记 + 状态「3 条」⇒ **IPC / JS 模块加载 / 令牌注入 / Slint 布局**全部真的跑通（两张 PNG 见 §10） |
+| 两候选 GUI **真的渲染出内容**（不只是窗口活着） | ✅ **截图实测**：Tauri 侧 3 个记忆瓦片 + 选中态橙框 + 状态「3 条」；Slint 侧 3 行 + ▸ 选中标记 + 状态「3 条」⇒ **IPC / JS 模块加载 / 令牌注入 / Slint 布局**全部真的跑通（两张 PNG 见 §10）<br>⚠️ **第三十六轮 UI 已改**（窗口化行 + 锁定态 + IME 接线）⇒ 这两张 PNG **不再代表当前渲染**；且本机**未授予「屏幕录制」权限** ⇒ **重拍这条路走不通** ⇒ 见 §8 |
 | 两候选 GUI **停在同一个状态** | ✅ 视图 JSON 逐字节一致 ⇒ 选中项同为 `sentinel-alpha`（修复前 Tauri 停在初始态，选中的是第 1 项）。⚠️ **该判据只覆盖 dump 路径**：GUI 的一致性由「三条路径共用 `terminal_session`」保证（§8 的「**GUI 路径的一致性没有自动化判据**」一条已登记） |
-| 状态层对比（新增） | ✅ 两候选 `--dump-json` 逐字节一致（**460 字节 / 458 字符** ⇒ 差 2 字节是一个非 ASCII 字符） |
+| 状态层对比（新增） | ✅ 两候选 `--dump-json` 逐字节一致（**553 字节 / 551 字符** ⇒ 差 2 字节是一个非 ASCII 字符） |
 | `gen/schemas` 可再生 | ✅ 实测：整个目录移走 → `cargo build` **RC=0** → 目录**原样再生**（字节数一致）⇒ 确认它是构建产物，不入库**不丢东西** |
 | 对比脚本的反向对照**有牙齿** | ✅ 实测：把 `compare_text` 改成「永远一致」⇒ 脚本 **rc=1** 并报「反向对照无效」（状态层 / 渲染层各一条） |
-| 规范化文本对比 | ✅ **11 行逐字节一致** |
+| 规范化文本对比 | ✅ **13 行逐字节一致** |
 | 反向对照 | ✅ 有效（改坏一边 ⇒ 立刻报不一致） |
 | 令牌一致性 | ✅ 两个候选 vs `tokens.css` **41 个角色逐项一致** |
-| bridge 契约测试 | ✅ **26 个全绿**（键盘契约 16 + 令牌/写者 10） |
+| bridge 契约测试 | ✅ **40 个全绿**（键盘契约 16 + 硬门前置 14 + 令牌/写者 10） |
 | 令牌唯一性守卫 | ✅ 候选源码 **0 个颜色字面量**；正向对照 8/8 |
+| 两候选 GUI 本轮**实跑**（第三十六轮） | ✅ 进程存活、交互链路跑通（两侧都打印「回贴 1」）⇒ **GUI 路径的键盘链路是通的**；⚠️ 窗口内的像素内容**无法观测**（见 §8） |
 | 「仓内无编译产物」判据 | ✅ 新增 `Scripts/check-repo-artifacts.py`（**文件系统口径**）⇒ rc=0。⚠️ **git 口径恒为真**（`target/` 已 gitignore ⇒ git 看不见）⇒ 已弃用 ⇒ 见 §8 第 20 条 |
 
 ---
@@ -289,12 +290,15 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
 1. **候选没有自己的 CI job** ⇒ 候选的构建/对比**目前只在本地跑过**
    ⇒ 待加 `.github/workflows/stage0.yml` 的 `ui-candidates` job。
 2. **候选的 MSRV 高于主仓**（1.90 vs 1.85）⇒ 候选**没有**在 1.85 上验证过（也**不该**验证）。
-3. **Slint 候选的骨架用「Rust 侧预渲染行文本」而不是 repeater 模型**
-   ⇒ 避开 Slint 1.12 的模型构造 API ⇒ **代价：repeater 模型的性能与 ergonomics 本轮未被评估**
-   ⇒ G1-2 真正评估候选时**必须**补 repeater 版本。
-4. **Tauri 候选的键位接线是「浏览器事件 → 平台无关事件名 → IPC → bridge」**，
-   Slint 候选**没有键位接线**（只有 dump / gui 两种形态）⇒
-   ⇒ **两候选的「交互层」还不对等** ⇒ G1-2 评估时必须补 Slint 侧的键位接线。
+3. ~~**Slint 候选的骨架用「Rust 侧预渲染行文本」而不是 repeater 模型**~~ ⇒ **第三十六轮已关闭**
+   ⇒ 现在用 `VecModel<SharedString>` + `for row[idx]` 的**窗口化 repeater**（模型里只装窗口内的行）
+   ⇒ 10K 语料下的物化行数与检索延迟已实测（见 `docs/design/stage1-ui-hard-gates.md`）
+   ⇒ ⚠️ **残余**：模型**只装窗口内的行** ⇒ 「repeater 装满 10K 再靠虚拟化裁剪」这条路线**未被评估**
+4. ~~**Slint 候选没有键位接线**~~ ⇒ **第三十六轮已关闭**
+   ⇒ Slint 侧现在有「`key-pressed` → 平台无关事件名 → bridge」的完整接线
+   ⇒ 且 `--auto-keys` 会**真的派发** `WindowEvent::KeyPressed`（实测方向键真的改变选中行）
+   ⇒ ⇒ **两候选的交互层现已对等**
+   ⇒ ⚠️ **残余**：Slint 侧的真机 IME 仍未测（无头 / 离屏路径**模拟不了输入法**）
 5. **两个候选都没有真实剪贴板回贴**（`Effect::CopyToClipboard` 只打印，不写系统剪贴板）
    ⇒ 回贴链路**未端到端验证**。
 6. **规范化文本只覆盖「可见结构」**（行 / 选中 / 预览 / 状态）⇒
@@ -306,9 +310,10 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
 9. **每行的内容预览（`RowView.preview`）两个候选都没展示**
    ⇒ bridge 提供了它，但两侧行渲染都只画 kind / source / title
    ⇒ 这是**已知的信息缺口**（刻意不只在一边补 ⇒ 见 §6.1）⇒ 待 G1-2 并排样稿决定。
-10. **GUI 的渲染结果没有自动化回归**
-    ⇒ 本轮的截图是**人工一次性取证**，**没有**任何 CI 判据能保证「明天改一行 CSS 不会把界面改坏」
-    ⇒ 待补：至少一条「渲染出的结构非空」的断言。
+10. ~~**GUI 的渲染结果没有自动化回归**~~ ⇒ **第三十六轮已关闭（渲染层）**
+    ⇒ 已有**视觉回归基线**：Slint 侧离屏渲染 → PNG，Tauri 侧 Chromium → PNG
+    ⇒ 判据是**逐像素相同**（阈值见证据 JSON 的 `budgets`）⇒ 更新基线必须是**显式**动作
+    ⇒ ⚠️ **残余**：基线覆盖的是**离屏 / 无头**路径，**不是**真实窗口 ⇒ 真实窗口**仍无**回归保护
 11. **候选的构建产物（`gen/schemas`）不入库**
     ⇒ 已实测可再生（§7）⇒ 新 clone 必须先 `cargo build` 才有它
     ⇒ CI 的候选 job 需覆盖这一点（该 job 本轮**尚未加**，见第 1 条）。
@@ -347,25 +352,25 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
 17. **Tauri 候选的 `--canonical` 运行期依赖 node**（第三十五轮独立核验 I-5 实测）
     ⇒ §3 的表已如实登记「依赖 node：是」⇒ 不算失真
     ⇒ 补充：因此「**零 npm 静态前端**」≠「**零外部运行时**」（比对路径仍需 node）。
-18. **§7 与 `parity.json` 里另有 7 个实测证据数字没有任何守卫**（第三十五轮收尾独立核验 Medium-1 实测）
-    ⇒ 这 7 个数是：视图 JSON 的 **460 字节 / 458 字符**、规范化文本的 **11 行**、
-      令牌的 **41 个角色**、bridge 契约测试的 **26 个（键盘 16 + 令牌/写者 10）**
-    ⇒ 实测（只把这些数改成 461 / 459 / 12 / 42 / 27 / 17，别处不动）：
+18. **§7 与 `parity.json` 里另有几个实测证据数字没有任何守卫**（第三十五轮收尾独立核验 Medium-1 实测）
+    ⇒ ⚠️ **本条只登记「哪些数还没有守卫」，不复述数值**
+      （数值是**实测**，只写在 §7 与 `parity.json` 里 ⇒ **同一事实只留一处**）
+    ⇒ 实测（把 §7 里的数改掉，别处不动）：
       `check-stage0-doc-contracts.py`、`check-count-contracts.py`、
       `check-ui-token-uniqueness.py` **三个守卫全部 rc=0** ⇒ **一个都没察觉**
-    ⇒ ⚠️ **今天的数字都是对的**（第二轮核验逐个实测过）⇒ **不存在失实声明**；
-      风险是**未来的静默腐烂**（这一族**已经腐烂过一次**：第一轮的 L-2 就是
-      `view_json_bytes` 的 458 / 460 口径错）
-    ⇒ **本轮没有修**，如实登记。**没修的原因与关闭条件**：
-      ① **候选侧**四个数（460 / 458 / 11 / 41）由 `check-ui-candidates-parity.py` 现算，
-        而那个脚本**要候选二进制** ⇒ 主仓的文档契约守卫**不该**依赖候选
-        （候选超 MSRV 1.85 ⇒ 主仓 CI 的 1.85 job 会红）
-        ⇒ **正确的归属是候选自己的 CI job**（§8 第 1 条，**尚未加**）
-      ② **bridge 侧**三个数（26 / 16 / 10）要按**测试二进制**拆分计数
-        （`cargo test` 输出要逐个对应到测试文件）⇒ 属**另一族契约**（`bridge_tests`），
-        本轮未做
-      ⇒ ⇒ **关闭条件**：候选 CI job 落地时，候选侧四个数在那边校验；
-        bridge 侧三个数随 `bridge_tests` 契约族补齐。
+    ⇒ 风险是**未来的静默腐烂**（这一族**已经腐烂过两次**：
+      第三十五轮第一轮的 L-2 是 `view_json_bytes` 的口径错；
+      **第三十六轮**又发生一次 —— bridge 侧测试数变更之后，本条仍写着旧数
+      ⇒ 被独立核验判为 Medium ⇒ 本轮已改成「不复述数值」）
+    ⇒ **第三十六轮的部分修法**：
+      ① **bridge 侧**的测试数（按测试二进制拆分）⇒ 现在写在
+        `docs/design/stage1-core-minimal-chain.md` 的分解里，
+        **由 `check-stage0-doc-contracts.py` 机器校验** ⇒ 这条**已闭合**
+      ② **候选侧**的数（视图 JSON 尺寸 / 规范化文本行数 / 令牌角色数）
+        ⇒ 由 `check-ui-candidates-parity.py` 现算，而那个脚本**要候选二进制**
+        ⇒ 主仓的文档契约守卫**不该**依赖候选（候选超 MSRV ⇒ 主仓 CI 的 MSRV job 会红）
+        ⇒ **正确的归属是候选自己的 CI job**（§8 第 1 条，**尚未加**）⇒ **仍开放**
+      ⇒ ⇒ **关闭条件**：候选 CI job 落地时，候选侧那几个数在那边校验
 19. **候选依赖树那四个数，在同一批文件里另有几处「复述」（表格单元格 / 注释）⇒ 那些复述不单独守卫**
     （第三十五轮收尾独立核验第四轮发现；**本轮实测确认**）
     ⇒ 例：`stage1-ui-shells.md` §1 的选型实测表、`apps/ui-candidates/Cargo.toml` 顶部的注释行
@@ -405,6 +410,26 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
     ⇒ 但「仓内零产物」这句话**当时是错的** ⇒ 已改口径（§9 现写「无编译产物」）
       ⇒ 并由 `check-repo-artifacts.py` 把这类目录**显式列为「允许但必须被 ignore」**。
 
+22. **真实窗口的像素内容无法观测**（第三十六轮实测）
+    ⇒ 本机**未授予「屏幕录制」权限** ⇒ `Scripts/stage0/window/winshot.swift` 连窗口清单都拿不到（返回空列表）
+    ⇒ ⇒ 真实窗口**只能**验「进程存活 + 交互链路跑通」，**验不了**「画面对不对」
+    ⇒ ⇒ 视觉回归只能走**离屏 / 无头**路径（两候选各有一条）
+23. **真实窗口的 AX 树没有列表 / 行 / 搜索框这类内容节点**（第三十六轮实测，**带对照**）
+    ⇒ 用 `Scripts/stage0/ax/axdump.swift` 转储两个候选的真实窗口 ⇒ **有**窗口容器 / 按钮 / 静态文本，**没有**列表 / 行 / 搜索框
+    ⇒ **阳性对照**：同一探针对 Finder / TextEdit 能走到深层节点 ⇒ **探针本身没问题**
+    ⇒ **反向对照**：一个**最小** Slint 程序（单个带 `accessible-role` 的 `Text`）**同样**没有任何 AX 子节点
+      ⇒ ⇒ 归因到**平台 / 后端**层面（`accesskit_macos` 已在依赖树里、节点仍不铺）
+      ⇒ ⇒ **不是**本仓结构或标记写法的问题
+    ⇒ ⇒ **后果**：**不能**把「AX 树非空」当硬门 ③ 的关闭条件 ⇒ 只能用**真实 AT**（VoiceOver）
+24. **本轮新增的两个守卫尚未接线进 CI**
+    ⇒ `Scripts/collect-ui-hard-gates.py` 与 `Scripts/check-ui-hard-gates-doc.py` **从未在 CI 跑过**
+    ⇒ ⇒ CI 绿灯**不覆盖**硬门证据
+    ⇒ 关闭条件：候选 CI job（见第 1 条）落地时把这两个守卫接进去
+25. **候选仍然没有自己的 CI job**（第 1 条的延续 ⇒ 本轮**更严重**了）
+    ⇒ 本轮新增了 10K 语料、窗口化视图、索引级状态机、视觉回归基线
+    ⇒ 这些**全部**只在本地跑过 ⇒ 源码与二进制的漂移**无人发现**（第 13 条）
+    ⇒ **这是本轮最该先补的一条**
+
 ---
 
 ## 9. 复现方式
@@ -412,7 +437,7 @@ G1-7 定稿「令牌是 3.0 唯一的令牌来源，两个 UI 候选与主窗口
 ```bash
 # 1) 建契约层（主 workspace；**产物指到仓库外**）
 cd /Users/iryke/Projects/ClipMemory3
-CARGO_TARGET_DIR=/tmp/cm3-bridge-target cargo test -p clipmemory-ui-bridge   # 26 个契约测试
+CARGO_TARGET_DIR=/tmp/cm3-bridge-target cargo test -p clipmemory-ui-bridge   # 40 个契约测试
 
 # 2) 建两个候选（独立 workspace；**产物指到仓库外**）
 cd apps/ui-candidates && CARGO_TARGET_DIR=/tmp/cm3-candidates-target cargo build   # 两个二进制
@@ -431,7 +456,19 @@ $B/clipmem-tauri  --dump       | head -3      # 规范化文本（渲染层）
 # 4) 令牌唯一性守卫（含正向对照）
 python3 Scripts/check-ui-token-uniqueness.py --self-test
 python3 Scripts/check-ui-token-uniqueness.py
+
+# 5) **硬门证据采集**（要 playwright + chromium + pillow）
+~/.venv/bin/python Scripts/collect-ui-hard-gates.py \
+  --slint-bin /tmp/cm3-candidates-target/debug/clipmem-slint \
+  --tauri-bin /tmp/cm3-candidates-target/debug/clipmem-tauri \
+  --out docs/design/stage1-ui-hard-gates-evidence/<日期>-hard-gates.json
+
+# 6) 判定表 ↔ 证据同步守卫（含自测）
+python3 Scripts/check-ui-hard-gates-doc.py
+python3 Scripts/check-ui-hard-gates-doc.py --self-test
 ```
+
+⚠️ **第 5 / 6 步目前只在本地跑过**（候选还没有自己的 CI job ⇒ 见 §8 第 1 / 24 条）。
 
 ⚠️ **本块与 `stage1-ui-shells-evidence/2026-11-20-parity.json` 的 `reproduce` 块口径一致**
 ⇒ **cargo 编译产物一律在仓库外**（`/tmp/cm3-*`）⇒ 复现**不会在仓内留下编译产物**。
@@ -460,6 +497,10 @@ python3 Scripts/check-ui-token-uniqueness.py
 | `docs/design/stage1-ui-shells-evidence/2026-11-20-gui-tauri.png` | Tauri 候选 GUI 的**实际渲染截图**（3 个瓦片 + 选中态 + 状态行） |
 | `docs/design/stage1-ui-shells-evidence/2026-11-20-gui-slint.png` | Slint 候选 GUI 的**实际渲染截图**（3 行 + ▸ 选中标记 + 状态行） |
 | `Scripts/check-ui-token-uniqueness.py` | 令牌唯一性守卫 |
+| `Scripts/collect-ui-hard-gates.py` | **硬门证据采集**（六条硬门的判据都在代码里） |
+| `Scripts/check-ui-hard-gates-doc.py` | 判定表 ↔ 证据 JSON 的同步守卫 |
+| `docs/design/stage1-ui-hard-gates.md` | **硬门逐项判定 + 证据定位表**（第三十六轮） |
+| `docs/design/stage1-ui-hard-gates-evidence/` | 硬门证据 JSON + 视觉回归基线 |
 | `Scripts/check-repo-artifacts.py` | 仓内**编译产物**守卫（**文件系统口径** ⇒ 不受 `.gitignore` 失明影响） |
 | [`stage1-entry-plan.md`](stage1-entry-plan.md) §3 第 3 步 | 本步的方案来源（**只写方案，不写实现**） |
 | [`stage0-support-matrix.md`](stage0-support-matrix.md) | 门状态（**G23**） |

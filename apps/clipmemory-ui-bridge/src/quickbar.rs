@@ -73,6 +73,25 @@ pub enum Effect {
     FocusSearch,
 }
 
+/// **状态机层**的副作用（**索引级**）。
+///
+/// ⚠️ **为什么状态机不直接产出 id**（第三十六轮改动的动机）：
+///   状态机只需要「可见列表有多长」与「选中第几项」
+///   ⇒ 它**不需要知道条目内容** ⇒ 也不需要 id。
+///   而旧签名要求调用方**每次事件都把全部可见 id 传进来**
+///   ⇒ 10K 规模下**每个按键都要克隆 10K 个 String** ⇒ 键盘选择直接变成 O(n) 分配。
+///   ⇒ 现在：状态机只吃 `visible_len`，回贴时产出**下标**
+///   ⇒ 由**会话层**把下标解析成 id（一次查找 ⇒ O(1)）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StateEffect {
+    /// 回贴：可见列表里的第 N 项（**由会话层解析成 id**）。
+    CopyAt(usize),
+    /// 关闭整个 QuickBar。
+    Dismiss,
+    /// 把焦点移到搜索框。
+    FocusSearch,
+}
+
 /// 一个 UI 事件（**回调线程只造这个，不做别的** —— 总纲 §4.2 规则 4）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiEvent {
@@ -168,13 +187,17 @@ impl QuickBarState {
 
     /// 处理一个事件，返回要宿主执行的副作用。
     ///
-    /// @param visible_ids 当前**可见列表**的 id（按显示顺序）—— 状态机只靠它做
-    ///   「选中第几项 → 哪个 id」的映射 ⇒ 状态机**不需要知道条目的内容**。
-    pub fn reduce(&mut self, event: &UiEvent, visible_ids: &[String]) -> Vec<Effect> {
+    /// @param visible_len 当前**可见列表的长度** —— 状态机只需要这个数字
+    ///   （选中第几项 → 由会话层解析成 id）⇒ 状态机**不需要知道条目的内容**。
+    ///
+    /// ⚠️ **第三十六轮改动**：旧签名收 `&[String]`（全部可见 id）
+    ///   ⇒ 10K 规模下每个按键都要克隆 10K 个 String ⇒ 键盘选择退化成 O(n) 分配。
+    ///   ⇒ 现在只收**长度** ⇒ 每个按键是 O(1)。
+    pub fn reduce(&mut self, event: &UiEvent, visible_len: usize) -> Vec<StateEffect> {
         match event {
             UiEvent::Key(Key::Escape) => self.on_escape(),
-            UiEvent::Key(Key::Enter) => match self.current_id(visible_ids) {
-                Some(id) => vec![Effect::CopyToClipboard { id }],
+            UiEvent::Key(Key::Enter) => match self.current_index(visible_len) {
+                Some(index) => vec![StateEffect::CopyAt(index)],
                 None => Vec::new(),
             },
             UiEvent::Key(Key::Space) => {
@@ -186,11 +209,11 @@ impl QuickBarState {
                 Vec::new()
             }
             UiEvent::Key(Key::Left) | UiEvent::Key(Key::Up) => {
-                self.move_selection(-1, visible_ids.len());
+                self.move_selection(-1, visible_len);
                 Vec::new()
             }
             UiEvent::Key(Key::Right) | UiEvent::Key(Key::Down) => {
-                self.move_selection(1, visible_ids.len());
+                self.move_selection(1, visible_len);
                 Vec::new()
             }
             UiEvent::Key(Key::Backspace) => {
@@ -234,7 +257,7 @@ impl QuickBarState {
             }
             UiEvent::FocusSearch => {
                 self.focus = Focus::Search;
-                vec![Effect::FocusSearch]
+                vec![StateEffect::FocusSearch]
             }
         }
     }
@@ -250,7 +273,7 @@ impl QuickBarState {
     /// ⚠️ **第 6 级（本轮新增）**：五级都关完 ⇒ 关闭面板。
     ///   契约只列了 5 级，但 QuickBar 总要有关闭路径 ⇒ 新增级别**显式标注**，
     ///   不伪装成契约原文（与契约第 5 步同样的标注方式）。
-    fn on_escape(&mut self) -> Vec<Effect> {
+    fn on_escape(&mut self) -> Vec<StateEffect> {
         if self.actions_open {
             self.actions_open = false;
             return Vec::new();
@@ -268,7 +291,7 @@ impl QuickBarState {
             self.selection = Selection::None;
             return Vec::new();
         }
-        vec![Effect::Dismiss]
+        vec![StateEffect::Dismiss]
     }
 
     /// 开关动作面板（`⌘K`）。
@@ -299,11 +322,25 @@ impl QuickBarState {
         self.selection = Selection::Index(next as usize);
     }
 
-    /// 当前选中项的 id。
-    fn current_id(&self, visible_ids: &[String]) -> Option<String> {
+    /// 当前选中项在**可见列表**里的下标（**不给 id** ⇒ 状态机不认识内容）。
+    fn current_index(&self, visible_len: usize) -> Option<usize> {
         match self.selection {
-            Selection::Index(i) => visible_ids.get(i).cloned(),
+            Selection::Index(i) if i < visible_len => Some(i),
+            Selection::Index(_) => None,
             Selection::None => None,
         }
+    }
+
+    /// **锁定态复位**（应用锁契约 §3.1 第 3、4 步）。
+    ///
+    /// ⚠️ 锁定 = 撤销搜索结果与当前选中项 + 关闭所有预览 / 检查器 / 动作面板
+    ///   ⇒ 这里把状态机**整个清空**（不是「遮住」）⇒ 解锁前不会残留任何内容。
+    pub fn reset_for_lock(&mut self) {
+        self.query.clear();
+        self.action_query.clear();
+        self.selection = Selection::None;
+        self.preview_open = false;
+        self.actions_open = false;
+        self.focus = Focus::Search;
     }
 }

@@ -40,10 +40,42 @@ body {
     color: var(--content-primary);
 }
 
+/* ⚠️ **查询框是真 input**（IME 组合态需要原生控件） */
+.query-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--content-primary);
+    font-family: inherit;
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
 .memory-strip {
     display: flex;
     gap: 8px;
     min-height: 0;
+    /* ⚠️ **横向滚动条 = 虚拟化的驱动**（滚动位置 → 窗口起点） */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+/* ⚠️ **动态字体**：所有字号走 §--cm3-font-scale§（Rust 侧注入） */
+.memory-tile,
+.query-input,
+.preview-title,
+.status {
+    font-size: calc(13px * var(--cm3-font-scale, 1));
+}
+
+/* ⚠️ **减少动态效果**：前端**不做任何过渡 / 动画** */
+html[data-reduce-motion="1"] *,
+html[data-reduce-motion="1"] *::before,
+html[data-reduce-motion="1"] *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
 }
 
 .memory-tile {
@@ -86,10 +118,20 @@ body {
     background: var(--surface-overlay);
     border: 1px solid var(--line-border);
     border-radius: var(--radius-s);
+    /* ⚠️ **这里有真实过渡** ⇒ 「减少动态效果」设置有真实的拦截对象 */
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms ease-out;
 }
 
-.preview[data-open="0"] {
-    display: none;
+.preview[data-open="1"] {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* ⚠️ **减少动态效果 ⇒ 过渡时长为 0**（可被浏览器实测读出） */
+html[data-reduce-motion="1"] .preview {
+    transition: none;
 }
 
 .preview-title {

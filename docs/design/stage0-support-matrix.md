@@ -61,7 +61,7 @@
 | 不污染用户剪贴板（文本） | ✅ 已验证 | 预置 34 字节原文 → 跑探针 → 原文一字不差 | 探针结束后恢复原状 |
 | 不污染用户剪贴板（图片） | ✅ 已验证 | 5196×2968 PNG（7533687 字节）→ 跑探针 → **sha256 字节级完全一致** | `restore_ok: true`；⚠️ 2026-11-15 曾因备份只覆盖文本而**销毁用户图片**，已修 |
 | MSRV 1.85 编译 | ✅ 通过 | `cargo +1.85 build --workspace --locked` → exit 0 | edition 2024 的最低版本。⚠️ **不记时长** —— 时长绑定机器与缓存状态（实测冷构建 ≈ 7 s / 热 ≈ 0.03 s）⇒ 换台机器就对不上 ⇒ 它**不是契约**，故不写进文档 |
-| MSRV 1.85 测试 | ✅ 通过 | `cargo +1.85 test --workspace --locked` → 155 passed / 0 failed / 1 ignored | |
+| MSRV 1.85 测试 | ✅ 通过 | `cargo +1.85 test --workspace --locked` → 169 passed / 0 failed / 1 ignored | |
 | 依赖链 MSRV | ✅ 全部合规 | 解析包共 **118** 个（含 **11** 个本仓 crate）⇒ 外部依赖 **107** 个；其中 **89** 个声明了 `rust-version`，**均 ≤ 1.85**；另 **18** 个未声明 ⇒ 由 MSRV job 实跑兜底 | 外部依赖 107 = 118 − 11。⚠️ 这组数字**由脚本从 `cargo metadata` 现算**（[`Scripts/check-stage0-doc-contracts.py`](../../Scripts/check-stage0-doc-contracts.py) 契约 `depchain#N`）⇒ **不是手写副本**；依赖一变即报红。⚠️ 「均 ≤ 1.85」也是机器断言（逐个比较声明值）⇒ 不靠人读 |
 | Wayland feature 可编译 | ✅ 解析正确 | Linux target 依赖树中 `wl-clipboard-rs` 计数 **2**（未启用时为 **0**） | ⚠️ 只证明**可编译**，不证明 Wayland 桌面上可用 |
 | 10K 性能语料（确定性生成） | ✅ 可重建 | `corpus_sha256 = 9a584c4b563b91c33c67a2a43c5e43cd9a384fd36f70af5e6e6e4b745924a313`；**10 000** 条（文本 **9 000** / 图片 **1 000**）；文本字节 **1 996 599**、图片字节 **30 975 380**；长文本条目 **20**、重复条目 **200** | 契约在 [`../../fixtures/perf-10k/`](../../fixtures/perf-10k/)；语料本体由固定种子重建，**不入库**。⚠️ 这两个统计项**从语料内容反算**，不是分支计数 |

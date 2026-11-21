@@ -1,0 +1,621 @@
+{
+  "generated_at": "2026-11-21T17:36:28",
+  "provenance": {
+    "git": {
+      "head": "8cfa1a8afad6052462f2c29e883919000b0d647d",
+      "dirty": true,
+      "dirty_files": 27,
+      "status_sha256": "a0f4494609d222cfcfc50f893d8be6d570f69667032df0c1b75b838794899f3d",
+      "status_porcelain": " M .gitignore\n M AGENTS.md\n M apps/clipmemory-ui-bridge/src/lib.rs\n M apps/clipmemory-ui-bridge/src/quickbar.rs\n M apps/clipmemory-ui-bridge/src/session.rs\n M apps/ui-candidates/clipmemory-ui-slint/src/main.rs\n M apps/ui-candidates/clipmemory-ui-slint/ui/app.slint\n M apps/ui-candidates/clipmemory-ui-tauri/src/main.rs\n M apps/ui-candidates/clipmemory-ui-tauri/tauri.conf.json\n M apps/ui-candidates/clipmemory-ui-tauri/ui/app.css\n M apps/ui-candidates/clipmemory-ui-tauri/ui/app.js\n M apps/ui-candidates/clipmemory-ui-tauri/ui/render.js\n M docs/design/stage0-support-matrix.md\n M docs/design/stage1-core-minimal-chain.md\n M docs/design/stage1-ui-shells.md\n?? Scripts/check-slint-motion-reachability.py\n?? Scripts/check-ui-hard-gates-doc.py\n?? Scripts/collect-ui-hard-gates.py\n?? apps/clipmemory-ui-bridge/src/bench.rs\n?? apps/clipmemory-ui-bridge/src/corpus.rs\n?? apps/clipmemory-ui-bridge/tests/hard_gate_contract.rs\n?? apps/ui-candidates/clipmemory-ui-tauri/ui/bench.mjs\n?? docs/design/stage1-ui-hard-gates-evidence/2026-11-21-hard-gates.json\n?? docs/design/stage1-ui-hard-gates-evidence/baseline/slint-offscreen.png\n?? docs/design/stage1-ui-hard-gates-evidence/baseline/tauri-chromium.png\n?? docs/design/stage1-ui-hard-gates-evidence/baseline/tauri-headless-shell.png\n?? docs/design/stage1-ui-hard-gates.md\n"
+    },
+    "sources": {
+      "slint": {
+        "note": "二进制 sha256 钉住的是**本次采集用的那个产物**（debug 构建不可逐字节复现）⇒ 跨重建对账请用这里的 aggregate_sha256（源码树）",
+        "files": [
+          {
+            "path": "apps/clipmemory-ui-bridge/Cargo.toml",
+            "sha256": "a71b260bb67eed6950aa04a525666bf2390d985d031c2579ac2b18dbd9778889"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/bench.rs",
+            "sha256": "f50d796f5f2d7910522b2dbeb63a8d9a5b8215ec9420362309c710104dd37bc3"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/command.rs",
+            "sha256": "d4e8ac1b2fab94a970d172b46f74713976b0312bb4701198d37a0f1e16b21995"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/corpus.rs",
+            "sha256": "85be94e0ace3c1df0b8213ba4a23fbad0a10087f8d580fb12573f5bccf8434b4"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/lib.rs",
+            "sha256": "8dcafdda83a0447b70aba90273266efde3f2b42d3fcb0c85506702264e78002f"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/quickbar.rs",
+            "sha256": "336b40a1c40afdf3ff10a9a75ab2af34aa222c9665ba51245ec2a74a2a90583a"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/session.rs",
+            "sha256": "8201ef6524d10b4c00a6ce76b2b8c08d56ffe84798019ec0d0fbc3711dafb3bb"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/snapshot.rs",
+            "sha256": "04612845b00e374ff58d69d1ef9c4abe21e206c662e238fcae2e7213faad18ca"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/store.rs",
+            "sha256": "a4afa04f480a1f4dab0d2a8dc0c0e930ba6587cb0d0f7ebd99ecadbfdadc91ad"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/token.rs",
+            "sha256": "4c20a9f93007cced8134c85f74275630b3e6a73f092bba29b8813e4063a2239c"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/trace.rs",
+            "sha256": "aa31b7385ce9c946d502e67c841869616b97ee169b3f9e769e7d2bc05c338f9a"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/writer.rs",
+            "sha256": "0acd7f3e423fa133dd1aba3c5677fb70ccbd4ef2f62211f6e1e6f9b66d489a66"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/bridge_contract.rs",
+            "sha256": "d5df82f868511e1cc9511e7e11c0fc393e789cea7255441b104e04fbf18cecfa"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/hard_gate_contract.rs",
+            "sha256": "f195c33573a0d9ec1514a3ba81008e6d81525805975d7d424a6d38ee1a0e798d"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/interaction_contract.rs",
+            "sha256": "cf679554fc23eced4f6e47e4510f95078327c4749cb9fdcf48c258d38ab0fc4d"
+          },
+          {
+            "path": "apps/ui-candidates/Cargo.lock",
+            "sha256": "a5f8f88506ac75e74091bb43d32a72f1068d6bbae0b4a85e603eb78359c169ac"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-slint/Cargo.toml",
+            "sha256": "0248b3c834bd6011afeb2795a14bd37c36e893b3c4713729a7f8d6e435dcc272"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-slint/build.rs",
+            "sha256": "88997be493e5e561045e60a0dcbeca12f777e2368f8d59698a32b6a08bb2ac73"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-slint/src/main.rs",
+            "sha256": "4e6e07904fcb759b564248f9e192d1e6976f88a6b8b857d893184f8e50202032"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-slint/ui/app.slint",
+            "sha256": "09f3e11e177fcb95042634280807c601a9339345f79a97ff17e9258c8678b291"
+          }
+        ],
+        "aggregate_sha256": "bf1664c1fe65c749849c07bbd399877de01a3ee86b2cf2c29b7f747a4f93565b"
+      },
+      "tauri": {
+        "note": "二进制 sha256 钉住的是**本次采集用的那个产物**（debug 构建不可逐字节复现）⇒ 跨重建对账请用这里的 aggregate_sha256（源码树）",
+        "files": [
+          {
+            "path": "apps/clipmemory-ui-bridge/Cargo.toml",
+            "sha256": "a71b260bb67eed6950aa04a525666bf2390d985d031c2579ac2b18dbd9778889"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/bench.rs",
+            "sha256": "f50d796f5f2d7910522b2dbeb63a8d9a5b8215ec9420362309c710104dd37bc3"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/command.rs",
+            "sha256": "d4e8ac1b2fab94a970d172b46f74713976b0312bb4701198d37a0f1e16b21995"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/corpus.rs",
+            "sha256": "85be94e0ace3c1df0b8213ba4a23fbad0a10087f8d580fb12573f5bccf8434b4"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/lib.rs",
+            "sha256": "8dcafdda83a0447b70aba90273266efde3f2b42d3fcb0c85506702264e78002f"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/quickbar.rs",
+            "sha256": "336b40a1c40afdf3ff10a9a75ab2af34aa222c9665ba51245ec2a74a2a90583a"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/session.rs",
+            "sha256": "8201ef6524d10b4c00a6ce76b2b8c08d56ffe84798019ec0d0fbc3711dafb3bb"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/snapshot.rs",
+            "sha256": "04612845b00e374ff58d69d1ef9c4abe21e206c662e238fcae2e7213faad18ca"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/store.rs",
+            "sha256": "a4afa04f480a1f4dab0d2a8dc0c0e930ba6587cb0d0f7ebd99ecadbfdadc91ad"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/token.rs",
+            "sha256": "4c20a9f93007cced8134c85f74275630b3e6a73f092bba29b8813e4063a2239c"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/trace.rs",
+            "sha256": "aa31b7385ce9c946d502e67c841869616b97ee169b3f9e769e7d2bc05c338f9a"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/src/writer.rs",
+            "sha256": "0acd7f3e423fa133dd1aba3c5677fb70ccbd4ef2f62211f6e1e6f9b66d489a66"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/bridge_contract.rs",
+            "sha256": "d5df82f868511e1cc9511e7e11c0fc393e789cea7255441b104e04fbf18cecfa"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/hard_gate_contract.rs",
+            "sha256": "f195c33573a0d9ec1514a3ba81008e6d81525805975d7d424a6d38ee1a0e798d"
+          },
+          {
+            "path": "apps/clipmemory-ui-bridge/tests/interaction_contract.rs",
+            "sha256": "cf679554fc23eced4f6e47e4510f95078327c4749cb9fdcf48c258d38ab0fc4d"
+          },
+          {
+            "path": "apps/ui-candidates/Cargo.lock",
+            "sha256": "a5f8f88506ac75e74091bb43d32a72f1068d6bbae0b4a85e603eb78359c169ac"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/Cargo.toml",
+            "sha256": "2a92f813198e385e05123168855899a45980fb7a89706099b36a40a253326a82"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/build.rs",
+            "sha256": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/icons/icon.png",
+            "sha256": "e1050ae0d3b4450443b6549028d4269f5804b85f384232ed35291a03b0cf8904"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/src/main.rs",
+            "sha256": "b4541d8aec92118acd22ae602556a256b84c649198bd5feb3153c51b0c394b60"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/tauri.conf.json",
+            "sha256": "19ba2ac7be1d4e6434c3fa64b8f8f98eceee27c034235175e3ed53b68da872ab"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/app.css",
+            "sha256": "057addf55137d09f17ad43aeb6ad8be625848155f3f11fa43c3e5caa057dad35"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/app.js",
+            "sha256": "c48f7292a08b4e850c7ab143b1b68f5fd395a725a0e748d5fdaa4453014b3f4f"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/bench.mjs",
+            "sha256": "2b384056f87bf2ecdc38f0345024f9826a76a1cf17b6109a38e0285545745280"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/canonical.mjs",
+            "sha256": "8a4d72a7883462ae67f17e33c51190a8a4bb9f12d75cd63c0f0b3a4339869e17"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/index.html",
+            "sha256": "af2bfcd8f99865c19f0751ed63c9460fea52dc1e1d9be8e2526a702ee7f82c38"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/package.json",
+            "sha256": "6c28eb97e8d81c45e4be9d15aaa984dded8b2a21e6815749ead1d7a257a6bba0"
+          },
+          {
+            "path": "apps/ui-candidates/clipmemory-ui-tauri/ui/render.js",
+            "sha256": "8eb15e3d0e63a10e8537fd69fcdb5d75096e686634cfaa3a17ddde26b576c355"
+          }
+        ],
+        "aggregate_sha256": "358e3c7fd3efc0ab5f80e20a6c7c1102a8825cad4e11ca4289c2aec4109aece4"
+      }
+    },
+    "host": {
+      "os_name": "macOS",
+      "os_version": "27.3",
+      "kernel": "27.3.0",
+      "arch": "arm64",
+      "desktop_session": "Aqua",
+      "window_server": "Quartz",
+      "cpu": "",
+      "memory_bytes": null
+    },
+    "toolchain": {
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+      "python": "3.14.10",
+      "node": "v26.13.1",
+      "playwright": "1.65.2",
+      "pillow": "13.0.0",
+      "chromium_kind": "headless-shell",
+      "chromium_path": "/Users/iryke/.workbuddy/browsers/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+      "chromium_version": "Google Chrome for Testing 156.0.8078.4",
+      "chromium_args": [
+        "--no-sandbox",
+        "--disable-gpu",
+        "--single-process",
+        "--no-zygote"
+      ]
+    },
+    "binaries": {
+      "slint": {
+        "path": "/Users/iryke/.minimax/cm3-work/t36-gate-cand/debug/clipmem-slint",
+        "sha256": "11f9d7beb0e54b3919b1e2df27dc4454ddc79841d33ff1b93b1a086a28c37c57",
+        "bytes": 31707888,
+        "built_at": "2026-11-21T11:15:28",
+        "profile": "debug"
+      },
+      "tauri": {
+        "path": "/Users/iryke/.minimax/cm3-work/t36-gate-cand/debug/clipmem-tauri",
+        "sha256": "5e09365cad1d772d793e2258491ccf28417dc9c594c11937df0acbbf6226d9f7",
+        "bytes": 29847808,
+        "built_at": "2026-11-21T12:09:55",
+        "profile": "debug"
+      }
+    },
+    "corpus": {
+      "size": 10000,
+      "image_payload_bytes_total": 0,
+      "image_payload_note": "本轮语料的 image 类条目**不带图片载荷** ⇒ 图片总量为 0",
+      "canonical_sha256_slint": "2283132f4b47a596b25715cb79d409d697e315769826a3a201fde7a52ad0607b",
+      "canonical_bytes_slint": 1086522,
+      "canonical_sha256_tauri": "2283132f4b47a596b25715cb79d409d697e315769826a3a201fde7a52ad0607b",
+      "canonical_bytes_tauri": 1086522,
+      "canonical_sha256_match": true
+    },
+    "raw": {
+      "slint_canonical": "query=\nactions=closed\npreview=closed\nfocus=search\ncount=3\nwindow=0:3\nlocked=0\nrow 0 id=3 kind=text selected=0 title=sentinel-charlie\nrow 1 id=2 kind=text selected=0 title=sentinel-bravo\nrow 2 id=1 kind=text selected=1 title=sentinel-alpha\npreview_id=-\npreview_title=-\nstatus=3 条\n",
+      "slint_canonical_locked": "query=\nactions=closed\npreview=closed\nfocus=search\ncount=-\nwindow=0:0\nlocked=1\npreview_id=-\npreview_title=-\nstatus=\n",
+      "tauri_canonical": "query=\nactions=closed\npreview=closed\nfocus=search\ncount=3\nwindow=0:3\nlocked=0\nrow 0 id=3 kind=text selected=0 title=sentinel-charlie\nrow 1 id=2 kind=text selected=0 title=sentinel-bravo\nrow 2 id=1 kind=text selected=1 title=sentinel-alpha\npreview_id=-\npreview_title=-\nstatus=3 条\n",
+      "tauri_canonical_locked": "query=\nactions=closed\npreview=closed\nfocus=search\ncount=-\nwindow=0:0\nlocked=1\npreview_id=-\npreview_title=-\nstatus=\n"
+    },
+    "derived_fields": [
+      "host.window_server（由 os_name 推导：macOS ⇒ Quartz）",
+      "corpus.image_payload_bytes_total（本轮语料的 image 类条目不带图片载荷 ⇒ 恒为 0）",
+      "sources.*.aggregate_sha256（由逐文件 sha256 按「路径:哈希」行序聚合而来）",
+      "toolchain.chromium_version（对**实际用的那个**浏览器执行 --version 得到的输出）",
+      "host.cpu / host.memory_bytes（**取不到时留空** ⇒ 空值表示「没量到」，不是「没有」）"
+    ]
+  },
+  "budgets": {
+    "search_p95_ms": 50.0,
+    "selection_p95_ms": 50.0,
+    "visual_diff_ratio": 0.0
+  },
+  "candidates": {
+    "slint": {
+      "bench": {
+        "candidate": "slint",
+        "corpus_size": 10000,
+        "window_limit": 32,
+        "iterations": 200,
+        "search_p95_ms": 2.52,
+        "selection_p95_ms": 0.003,
+        "view_build_p95_ms": 0.0068,
+        "render_build_p95_ms": 0.0673,
+        "materialized_rows": 32,
+        "total_visible": 10000
+      },
+      "font_scale_ink_rows": {
+        "1.0": 70,
+        "1.6": 91
+      },
+      "visual": {
+        "status": "pass",
+        "changed_pixels": 0,
+        "total_pixels": 230400,
+        "changed_ratio": 0.0,
+        "threshold": 0.0,
+        "bbox": null,
+        "why": "差异像素 0 个（占比 0.0000%）≤ 阈值 0.0000%"
+      }
+    },
+    "tauri": {
+      "bench": {
+        "candidate": "tauri",
+        "corpus_size": 10000,
+        "window_limit": 32,
+        "iterations": 200,
+        "search_p95_ms": 2.4848,
+        "selection_p95_ms": 0.0031,
+        "view_build_p95_ms": 0.004,
+        "render_build_p95_ms": 0.014708,
+        "materialized_rows": 32,
+        "total_visible": 10000
+      },
+      "browser": {
+        "browser": {
+          "kind": "headless-shell",
+          "executable_path": "/Users/iryke/.workbuddy/browsers/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+          "args": [
+            "--no-sandbox",
+            "--disable-gpu",
+            "--single-process",
+            "--no-zygote"
+          ]
+        },
+        "aria": {
+          "strip_role": "listbox",
+          "strip_label": "召回结果",
+          "row_role": "option",
+          "row_selected": "true",
+          "row_label": "text 语料 00000 · marker-00 · alpha · 中文样本",
+          "input_tag": "INPUT",
+          "input_label": "搜索",
+          "row_count": 32
+        },
+        "ime_query": "日本",
+        "key_events": [
+          "Right"
+        ],
+        "motion": {
+          "before": "0.12s",
+          "after": "0s"
+        }
+      },
+      "visual": {
+        "status": "pass",
+        "changed_pixels": 0,
+        "total_pixels": 230400,
+        "changed_ratio": 0.0,
+        "threshold": 0.0,
+        "bbox": null,
+        "why": "差异像素 0 个（占比 0.0000%）≤ 阈值 0.0000%"
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "G2-SLINT-VIRTUAL",
+      "gate": "G2",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "10K 语料只物化 32 行（窗口大小）",
+      "materialized_rows": 32,
+      "total_visible": 10000
+    },
+    {
+      "id": "G2-SLINT-SEARCH",
+      "gate": "G2",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "检索 P95 2.520 ms ≤ 预算 50.0 ms",
+      "p95_ms": 2.52
+    },
+    {
+      "id": "G2-SLINT-SELECT",
+      "gate": "G2",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "键盘选中 P95 0.003 ms ≤ 预算 50.0 ms",
+      "p95_ms": 0.003
+    },
+    {
+      "id": "G5-SLINT-LOCK",
+      "gate": "G5",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "锁定态：无条目、无计数、无明文"
+    },
+    {
+      "id": "G6-SLINT-THEME",
+      "gate": "G6",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "深浅两套令牌在 24 个角色上取值不同",
+      "differing_roles": 24
+    },
+    {
+      "id": "G6-SLINT-FONTSCALE",
+      "gate": "G6",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "字号 1.0→1.6：有墨迹的行数 70→91（字确实变大了）"
+    },
+    {
+      "id": "G4-SLINT-VISUAL",
+      "gate": "G4",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "差异像素 0 个（占比 0.0000%）≤ 阈值 0.0000%",
+      "changed_pixels": 0,
+      "total_pixels": 230400,
+      "changed_ratio": 0.0,
+      "threshold": 0.0,
+      "bbox": null
+    },
+    {
+      "id": "G6-SLINT-MOTION",
+      "gate": "G6",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "预览面板分静态/动画两个分支：减少动态效果时**不画带动画的那个**（**源码级判据**：先**去注释**、再**抹字符串字面量**、再**按元素块**定位；动画必须写在 in { } 里 —— Slint 的动画时长无法确定性计时，故不按帧差判定；**全文**（**任意被动画属性**）的每一处动画都必须落在动画分支里（分支之外的动画它照播 ⇒ 判不通过）；候选 crate 内的**其它全部** .slint（**含子目录**）里也**不许有动画**（判据只直接解析主文件 ⇒ 别的 .slint 里的动画它不会自己去找 ⇒ 保守拒）；**残余失明区**：判据层仍有形态能骗过（详见判定表文档 §3.1），它们在 Slint 1.12.1 的编译器下**编不过** ⇒ 不可达；但判据是**文本级代理** ⇒ 完备性**不可由枚举证明** ⇒ 收口靠**流程**（每次改动都跑判据 + 候选能编译 ⇒ 候选必须进 CI））"
+    },
+    {
+      "id": "G4-SLINT-AUTO",
+      "gate": "G4",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "真事件派发的方向键改变了选中行（.slint 接线 → bridge → 状态机）",
+      "selected_row": "row 1 id=2 kind=text selected=1 title=sentinel-bravo"
+    },
+    {
+      "id": "G4-SLINT-CJK-BASELINE",
+      "gate": "G4",
+      "candidate": "slint",
+      "status": "not_measured",
+      "why": "Slint 1.12.1 的离屏渲染器默认只有内嵌位图字体（系统字体是可选特性）⇒ 离屏基线**不含中日韩字形** ⇒ CJK 回归抓不到（关闭条件：接上系统字体，或改用真窗口截图做基线）"
+    },
+    {
+      "id": "G3-SLINT-KEYS",
+      "gate": "G3",
+      "candidate": "slint",
+      "status": "pass",
+      "why": "标准键盘序列的终态符合契约（选中第 1 项）"
+    },
+    {
+      "id": "G2-TAURI-VIRTUAL",
+      "gate": "G2",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "10K 语料只物化 32 行（窗口大小）",
+      "materialized_rows": 32,
+      "total_visible": 10000
+    },
+    {
+      "id": "G2-TAURI-SEARCH",
+      "gate": "G2",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "检索 P95 2.485 ms ≤ 预算 50.0 ms",
+      "p95_ms": 2.4848
+    },
+    {
+      "id": "G2-TAURI-SELECT",
+      "gate": "G2",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "键盘选中 P95 0.003 ms ≤ 预算 50.0 ms",
+      "p95_ms": 0.0031
+    },
+    {
+      "id": "G5-TAURI-LOCK",
+      "gate": "G5",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "锁定态：无条目、无计数、无明文"
+    },
+    {
+      "id": "G6-TAURI-THEME",
+      "gate": "G6",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "深浅两套令牌在 24 个角色上取值不同",
+      "differing_roles": 24
+    },
+    {
+      "id": "G3-TAURI-KEYS",
+      "gate": "G3",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "标准键盘序列的终态符合契约（选中第 1 项）"
+    },
+    {
+      "id": "G4-TAURI-AUTO",
+      "gate": "G4",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "真浏览器里跑通了候选的前端（可访问性 / IME / 键盘 / 截图）"
+    },
+    {
+      "id": "G3-TAURI-ARIA",
+      "gate": "G3",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "渲染树里有 listbox/option 语义（行数 32）",
+      "aria": {
+        "strip_role": "listbox",
+        "strip_label": "召回结果",
+        "row_role": "option",
+        "row_selected": "true",
+        "row_label": "text 语料 00000 · marker-00 · alpha · 中文样本",
+        "input_tag": "INPUT",
+        "input_label": "搜索",
+        "row_count": 32
+      }
+    },
+    {
+      "id": "G3-TAURI-IME",
+      "gate": "G3",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "真浏览器里组合结束（compositionend）把「日本」送进了搜索"
+    },
+    {
+      "id": "G3-TAURI-KEYAUTO",
+      "gate": "G3",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "真浏览器里的方向键走到了 bridge（apply_event Right）"
+    },
+    {
+      "id": "G6-TAURI-MOTION",
+      "gate": "G6",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "预览面板的过渡时长 0.12s → 0s（减少动态效果时为 0）",
+      "before": "0.12s",
+      "after": "0s"
+    },
+    {
+      "id": "G4-TAURI-VISUAL",
+      "gate": "G4",
+      "candidate": "tauri",
+      "status": "pass",
+      "why": "差异像素 0 个（占比 0.0000%）≤ 阈值 0.0000%",
+      "changed_pixels": 0,
+      "total_pixels": 230400,
+      "changed_ratio": 0.0,
+      "threshold": 0.0,
+      "bbox": null
+    },
+    {
+      "id": "G1-THREE-PLATFORM",
+      "gate": "G1",
+      "candidate": "slint",
+      "status": "not_measured",
+      "why": "需要 Windows / Linux 实机（本机只有 macOS）"
+    },
+    {
+      "id": "G1-THREE-PLATFORM",
+      "gate": "G1",
+      "candidate": "tauri",
+      "status": "not_measured",
+      "why": "需要 Windows / Linux 实机（本机只有 macOS）"
+    },
+    {
+      "id": "G6-SEVEN-LANGS",
+      "gate": "G6",
+      "candidate": "slint",
+      "status": "not_measured",
+      "why": "7 语种属阶段 1 第 4 步（本地化机制候选），本轮只到令牌层"
+    },
+    {
+      "id": "G6-SEVEN-LANGS",
+      "gate": "G6",
+      "candidate": "tauri",
+      "status": "not_measured",
+      "why": "7 语种属阶段 1 第 4 步（本地化机制候选），本轮只到令牌层"
+    },
+    {
+      "id": "G3-SCREENREADER-RUN",
+      "gate": "G3",
+      "candidate": "slint",
+      "status": "not_measured",
+      "why": "真实屏幕阅读器朗读未验证（需人工 + 真实 AT）"
+    },
+    {
+      "id": "G3-SCREENREADER-RUN",
+      "gate": "G3",
+      "candidate": "tauri",
+      "status": "not_measured",
+      "why": "真实屏幕阅读器朗读未验证（需人工 + 真实 AT）"
+    },
+    {
+      "id": "G3-IME-SLINT-RUN",
+      "gate": "G3",
+      "candidate": "slint",
+      "status": "not_measured",
+      "why": "真机 IME 组合态未验证（离屏/无头路径无法模拟输入法）"
+    }
+  ],
+  "summary": {
+    "pass": 22,
+    "fail": 0,
+    "not_measured": 8
+  }
+}

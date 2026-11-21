@@ -1,4 +1,4 @@
-//! Slint 候选 —— QuickBar 骨架（阶段 1 B 线第 3 步）。
+//! Slint 候选 —— QuickBar（阶段 1 B 线第 3 步的空壳 + 第 4 步的 G1-2 硬门前置）。
 //!
 //! ## 它证明什么
 //!
@@ -8,20 +8,31 @@
 //!    ⇒ 本文件**不含任何十六进制颜色**。
 //! 3. **同一份键盘契约**：事件序列与状态机都在 bridge 里（候选只负责「把事件送进去」）。
 //!
-//! ## 两种运行模式
+//! ## 第三十六轮新增（G1-2 硬门前置）
 //!
-//! · `--dump`：跑一遍标准序列，把**本候选自己的渲染结构**导出成规范化文本
-//!   （**不需要显示器** ⇒ CI 可跑）。
-//! · 无参：起真实窗口。
+//! · **窗口化**：模型里只装**窗口内的行** ⇒ 10K 语料下只创建窗口大小个 item。
+//! · **键位接线**：`FocusScope` / `TextInput` 的 `key-pressed` → 平台无关事件名 → bridge。
+//! · **IME**：查询框用 `TextInput`（`preedit-text` 由平台处理组合态）⇒ 提交走 `edited`。
+//! · **深浅色 / 动态字体 / 减少动态效果**：`--theme` / `--font-scale` / `--reduce-motion`。
+//! · **锁定态**：`--locked` ⇒ 不渲染条目、不显示计数（应用锁契约 L-1 / L-2）。
+//! · **离屏渲染**：`--render-frame` ⇒ 视觉回归基线的**像素来源**（不依赖图形会话）。
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use clipmemory_ui_bridge::{
-    escape, sentinel_ingest_items, standard_trace, Command, Effect, Focus, InMemoryStore, Query,
-    QueryResult, QuickBarSession, QuickBarView, SerialWriter, TokenSet, TokenTheme,
+    bench, corpus_items, escape, sentinel_ingest_items, standard_trace, Command, Effect, Focus,
+    InMemoryStore, Key, Query, QueryResult, QuickBarSession, QuickBarView, SerialWriter, TokenSet,
+    TokenTheme, UiEvent, DEFAULT_WINDOW_LIMIT,
 };
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
+
+/// 行高（**像素**）—— 窗口化算 offset 要用。
+const ROW_HEIGHT_PX: f32 = 24.0;
+/// 默认字号（**令牌无关**：字号缩放作用在它上面）。
+const BASE_FONT_PX: f32 = 13.0;
 
 // ── 令牌 ───────────────────────────────────────────────────────────────────
 
@@ -43,8 +54,7 @@ fn parse_color(value: &str) -> slint::Color {
     slint::Color::from_rgb_u8(byte(&hex[0..2]), byte(&hex[2..4]), byte(&hex[4..6]))
 }
 
-fn apply_tokens(ui: &QuickBarWindow, tokens: &TokenSet) {
-    let theme = TokenTheme::Light;
+fn apply_tokens(ui: &QuickBarWindow, tokens: &TokenSet, theme: TokenTheme) {
     let pick =
         |name: &str| -> slint::Color { parse_color(tokens.get(theme, name).unwrap_or_default()) };
     ui.set_surface_base(pick("--surface-base"));
@@ -61,14 +71,13 @@ fn apply_tokens(ui: &QuickBarWindow, tokens: &TokenSet) {
 //
 // ⚠️ **刻意不直接用 bridge 的 QuickBarView**：
 //   这一层是「**本候选怎么把视图映射成自己的东西**」⇒ 它的差异**正是要对比的东西**。
-
+//
 // ⚠️ **刻意不复制 `RowView.preview`**（每行的内容预览）：
-//   · bridge 提供了它，但**两个候选的行渲染都没展示它**
-//     （Tauri 侧的 `render.js` 同样只画 kind / source / title）
-//   ⇒ 只在**一侧**加这个展示点会造成「候选信息不对称」⇒ 本轮**两边都不加**
-//   ⇒ 登记为待办：行预览该不该展示，交给 G1-2 的并排样稿决定。
+//   两个候选的行渲染都没展示它 ⇒ 只在**一侧**加会造成「候选信息不对称」
+//   ⇒ 两边都不加 ⇒ 登记为待办：行预览该不该展示，交给 G1-2 的并排样稿决定。
 #[derive(Debug, Clone)]
 struct SlintRow {
+    index: usize,
     id: String,
     kind: String,
     title: String,
@@ -85,6 +94,10 @@ struct SlintView {
     rows: Vec<SlintRow>,
     preview: Option<(String, String)>,
     status: String,
+    total_visible: Option<usize>,
+    window_offset: usize,
+    window_len: usize,
+    locked: bool,
 }
 
 impl SlintView {
@@ -98,6 +111,7 @@ impl SlintView {
                 .rows
                 .iter()
                 .map(|row| SlintRow {
+                    index: row.index,
                     id: row.id.clone(),
                     kind: row.kind.clone(),
                     title: row.title.clone(),
@@ -110,6 +124,10 @@ impl SlintView {
                 .as_ref()
                 .map(|p| (p.id.clone(), p.title.clone())),
             status: view.status.clone(),
+            total_visible: view.total_visible,
+            window_offset: view.window_offset,
+            window_len: view.window_len,
+            locked: view.locked,
         }
     }
 
@@ -132,11 +150,22 @@ impl SlintView {
         out.push_str(self.focus.as_str());
         out.push('\n');
         out.push_str("count=");
-        out.push_str(&self.rows.len().to_string());
+        match self.total_visible {
+            Some(total) => out.push_str(&total.to_string()),
+            None => out.push('-'),
+        }
+        out.push('\n');
+        out.push_str("window=");
+        out.push_str(&self.window_offset.to_string());
+        out.push(':');
+        out.push_str(&self.window_len.to_string());
+        out.push('\n');
+        out.push_str("locked=");
+        out.push_str(if self.locked { "1" } else { "0" });
         out.push('\n');
         for (index, row) in self.rows.iter().enumerate() {
             out.push_str("row ");
-            out.push_str(&index.to_string());
+            out.push_str(&row.index.to_string());
             out.push_str(" id=");
             out.push_str(&escape(&row.id));
             out.push_str(" kind=");
@@ -146,6 +175,7 @@ impl SlintView {
             out.push_str(" title=");
             out.push_str(&escape(&row.title));
             out.push('\n');
+            let _ = index;
         }
         match &self.preview {
             Some((id, title)) => {
@@ -167,30 +197,15 @@ impl SlintView {
         out
     }
 
-    /// 行文本（**预渲染** ⇒ 避开 Slint 1.12 的模型构造 API ⇒ 已登记的取舍）。
-    fn rows_text(&self) -> String {
-        self.rows
-            .iter()
-            .map(|row| {
-                format!(
-                    "{}{} · {} · {}",
-                    if row.selected { "▸ " } else { "  " },
-                    row.kind,
-                    row.title,
-                    row.source
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// 当前选中项的标题（空串 = 没选中）。
-    fn selected_title(&self) -> String {
-        self.rows
-            .iter()
-            .find(|row| row.selected)
-            .map(|row| row.title.clone())
-            .unwrap_or_default()
+    /// 行文本（**本候选自己的行渲染**：选中标记 + 类型 + 标题 + 来源）。
+    fn row_text(&self, row: &SlintRow) -> String {
+        format!(
+            "{}{} · {} · {}",
+            if row.selected { "▸ " } else { "  " },
+            row.kind,
+            row.title,
+            row.source
+        )
     }
 }
 
@@ -216,6 +231,14 @@ fn build_chain(tokens: TokenSet) -> QuickBarSession {
     QuickBarSession::new(snapshot.items)
 }
 
+/// **10K 语料的会话**（硬门 2 的输入）。
+///
+/// ⚠️ 语料**直接注入会话边界**（与 bridge 的 bench 同口径）
+///   ⇒ 测的是「检索与渲染」，不是存储的插入算法。
+fn build_corpus_session(count: usize) -> QuickBarSession {
+    QuickBarSession::new(corpus_items(count))
+}
+
 fn run_trace(session: &mut QuickBarSession) {
     for event in standard_trace() {
         for effect in session.handle(&event) {
@@ -232,81 +255,446 @@ fn run_trace(session: &mut QuickBarSession) {
 ///   修复前本候选的 GUI 跑整条 trace（停在终态），而 Tauri 候选的 GUI **没跑**
 ///   ⇒ 两个窗口**状态不同**（选中项落在不同行）⇒ G1-2 的并排样稿会拿两个状态比
 ///   ⇒ 而规范化文本比对**抓不到**（它比的是 dump 路径，不是 GUI 路径）
-///   ⇒ 现在两边都用「**一个函数**」产生状态 ⇒ GUI 与 dump **不可能再分家**。
+///   ⇒ 现在：两边都用「**一个函数**」产生状态 ⇒ GUI 与 dump **不可能再分家**。
 fn terminal_session(tokens: TokenSet) -> QuickBarSession {
     let mut session = build_chain(tokens);
     run_trace(&mut session);
     session
 }
 
+// ── 平台无关事件名 → bridge 事件 ─────────────────────────────────────────
+//
+// ⚠️ **两个候选用**同一套**名字**（Tauri 侧的 `keyName` 同名）
+//   ⇒ 键位映射表只在 bridge 汇合一次 ⇒ 候选之间不可能跑出不同的按键语义。
+fn event_from_name(name: &str) -> Option<UiEvent> {
+    match name {
+        "Left" => Some(UiEvent::Key(Key::Left)),
+        "Right" => Some(UiEvent::Key(Key::Right)),
+        "Up" => Some(UiEvent::Key(Key::Up)),
+        "Down" => Some(UiEvent::Key(Key::Down)),
+        "Enter" => Some(UiEvent::Key(Key::Enter)),
+        "Space" => Some(UiEvent::Key(Key::Space)),
+        "Escape" => Some(UiEvent::Key(Key::Escape)),
+        "Backspace" => Some(UiEvent::Key(Key::Backspace)),
+        "Meta:k" | "Meta:K" => Some(UiEvent::Key(Key::CmdK)),
+        other => {
+            // 其它带 ⌘ 的组合键**不认**（契约里没定义的组合不得自己发明）。
+            let _ = other;
+            None
+        }
+    }
+}
+
+/// 把窗口刷新到界面上（**只物化窗口内的行** ⇒ 虚拟化）。
+fn refresh(ui: &QuickBarWindow, session: &mut QuickBarSession, window_limit: usize) {
+    let view = session.view_windowed(session.window_offset(), window_limit);
+    let model_view = SlintView::from_view(&view);
+
+    // ⚠️ **只把窗口内的行进模型**（10K 语料下物化量 = 窗口大小）
+    let items: Vec<SharedString> = model_view
+        .rows
+        .iter()
+        .map(|row| SharedString::from(model_view.row_text(row)))
+        .collect();
+    let model: VecModel<SharedString> = VecModel::from(items);
+    ui.set_rows(ModelRc::from(Rc::new(model)));
+
+    ui.set_query(view.query.clone().into());
+    ui.set_preview_open(view.preview_open);
+    ui.set_preview_title(
+        view.preview
+            .as_ref()
+            .map(|p| p.title.clone())
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_status(view.status.clone().into());
+    ui.set_locked(view.locked);
+    ui.set_content_height((view.total_visible.unwrap_or(0) as f32) * ROW_HEIGHT_PX);
+    ui.set_rows_offset((view.window_offset as f32) * ROW_HEIGHT_PX);
+}
+
+/// **接线三个 UI 回调**（GUI 模式与 `--auto-keys` 模式**共用** ⇒ 测的是同一条路径）。
+fn wire_callbacks(
+    ui: &QuickBarWindow,
+    session: Rc<std::cell::RefCell<QuickBarSession>>,
+    window_limit: usize,
+) {
+    // ⚠️ **键位接线**：.slint 侧只给「平台无关的名字」⇒ 映射表在 bridge 汇合
+    //   ⇒ 三个回调共享同一份会话 ⇒ 用 Rc<RefCell<>>（**UI 线程内，无并发**）。
+    {
+        let ui_weak = ui.as_weak();
+        let session = session.clone();
+        ui.on_key_event(move |name| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let Some(event) = event_from_name(&name) else {
+                return;
+            };
+            let mut session = session.borrow_mut();
+            for effect in session.handle(&event) {
+                if let Effect::CopyToClipboard { id } = effect {
+                    eprintln!("[slint] 回贴 {id}");
+                }
+            }
+            session.scroll_to_selection(window_limit);
+            refresh(&ui, &mut session, window_limit);
+            ui.set_scroll_y((session.window_offset() as f32) * ROW_HEIGHT_PX);
+        });
+    }
+
+    // —— IME / 文本编辑 → QueryChanged ——
+    {
+        let ui_weak = ui.as_weak();
+        let session = session.clone();
+        ui.on_query_changed(move |text| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let mut session = session.borrow_mut();
+            session.handle(&UiEvent::QueryChanged(text.to_string()));
+            refresh(&ui, &mut session, window_limit);
+        });
+    }
+
+    // —— 滚动 → 改窗口起点（**虚拟化的驱动**）——
+    {
+        let ui_weak = ui.as_weak();
+        let session = session.clone();
+        ui.on_scroll_changed(move |offset| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let mut session = session.borrow_mut();
+            let start = (offset / ROW_HEIGHT_PX).floor() as usize;
+            if start == session.window_offset() {
+                return;
+            }
+            session.set_window_offset(start);
+            refresh(&ui, &mut session, window_limit);
+        });
+    }
+}
+
+/// **离屏渲染平台**（视觉回归基线的像素来源，**不依赖图形会话**）。
+struct OffscreenPlatform {
+    window: Rc<slint::platform::software_renderer::MinimalSoftwareWindow>,
+}
+
+impl slint::platform::Platform for OffscreenPlatform {
+    fn create_window_adapter(
+        &self,
+    ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::platform::PlatformError> {
+        Ok(self.window.clone())
+    }
+    fn run_event_loop(&self) -> Result<(), slint::platform::PlatformError> {
+        Ok(())
+    }
+}
+
+/// 写一张 **PPM**（P6）⇒ Python 侧转 PNG（⇒ 基线与像素差分在 Python 里做）。
+fn write_ppm(path: &str, width: u32, height: u32, pixels: &[u8]) -> std::io::Result<()> {
+    let mut out = Vec::with_capacity(pixels.len() + 32);
+    out.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
+    out.extend_from_slice(pixels);
+    std::fs::write(path, out)
+}
+
+// ── 主程序 ─────────────────────────────────────────────────────────────────
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
     // ⚠️ **未知参数必须响亮地失败**（不能落进 GUI 模式挂死）
-    //   ⇒ 第一版没加这个，导致对比脚本传了本候选不认识的参数时**进程挂住**
-    //   ⇒ 现在：未知参数 ⇒ usage + 退出码 2。
-    const KNOWN: [&str; 6] = [
+    const KNOWN: [&str; 16] = [
         "--dump",
         "--canonical",
         "--dump-json",
         "--tokens",
         "--gui",
+        "--bench",
+        "--auto-keys",
         "--help",
+        "--theme",
+        "--font-scale",
+        "--reduce-motion",
+        "--locked",
+        "--corpus",
+        "--window-limit",
+        "--window-offset",
+        "--render-frame",
     ];
-    for arg in &args {
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = &args[index];
         if !KNOWN.contains(&arg.as_str()) {
-            eprintln!(
-                "未知参数 {arg}；用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --gui]"
-            );
+            eprintln!("未知参数 {arg}；用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --bench | --gui]");
             std::process::exit(2);
         }
+        // 带值的参数跳过它的值
+        if matches!(
+            arg.as_str(),
+            "--theme"
+                | "--font-scale"
+                | "--corpus"
+                | "--window-limit"
+                | "--window-offset"
+                | "--render-frame"
+        ) {
+            index += 1;
+            if index >= args.len() {
+                eprintln!("参数 {arg} 缺值");
+                std::process::exit(2);
+            }
+        }
+        index += 1;
     }
     if args.iter().any(|a| a == "--help") {
-        println!("用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --gui]");
+        println!("用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --bench | --gui] [--theme light|dark] [--font-scale N] [--reduce-motion] [--locked] [--corpus N] [--window-limit N] [--window-offset N] [--render-frame PATH]");
         return;
     }
 
+    // —— 选项 ——
+    let theme = if let Some(pos) = args.iter().position(|a| a == "--theme") {
+        match args.get(pos + 1).map(String::as_str) {
+            Some("dark") => TokenTheme::Dark,
+            Some("light") => TokenTheme::Light,
+            other => {
+                eprintln!("--theme 只接受 light|dark，实际：{other:?}");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        TokenTheme::Light
+    };
+    let font_scale: f32 = args
+        .iter()
+        .position(|a| a == "--font-scale")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|v| v.parse::<f32>().ok())
+        .unwrap_or(1.0);
+    let reduce_motion = args.iter().any(|a| a == "--reduce-motion");
+    let locked = args.iter().any(|a| a == "--locked");
+    let corpus: Option<usize> = args
+        .iter()
+        .position(|a| a == "--corpus")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|v| v.parse::<usize>().ok());
+    let window_limit: usize = args
+        .iter()
+        .position(|a| a == "--window-limit")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(DEFAULT_WINDOW_LIMIT);
+    let window_offset: usize = args
+        .iter()
+        .position(|a| a == "--window-offset")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let frame_out: Option<String> = args
+        .iter()
+        .position(|a| a == "--render-frame")
+        .and_then(|pos| args.get(pos + 1))
+        .cloned();
+
     let tokens = load_tokens();
 
+    // —— 令牌清单 ——
     if args.iter().any(|a| a == "--tokens") {
-        // 令牌清单（name=value 每行）⇒ 守卫脚本拿它与 tokens.css 现解析的值比对
         for name in tokens.names() {
-            let value = tokens.get(TokenTheme::Light, name).unwrap_or_default();
+            let value = tokens.get(theme, name).unwrap_or_default();
             println!("{name}={value}");
         }
         return;
     }
 
+    // —— 基准（硬门 2 的候选侧数字）——
+    if args.iter().any(|a| a == "--bench") {
+        let size = corpus.unwrap_or(10_000);
+        let session = build_corpus_session(size);
+        let report = bench::run(size, 200, window_limit);
+
+        // 候选自己的「渲染结构构建耗时」：只把窗口内的行进模型
+        let mut render_samples: Vec<f64> = Vec::with_capacity(200);
+        for _ in 0..200 {
+            let view = session.view_windowed(session.window_offset(), window_limit);
+            let model_view = SlintView::from_view(&view);
+            let start = std::time::Instant::now();
+            let items: Vec<SharedString> = model_view
+                .rows
+                .iter()
+                .map(|row| SharedString::from(model_view.row_text(row)))
+                .collect();
+            let model: VecModel<SharedString> = VecModel::from(items);
+            let _ = ModelRc::from(Rc::new(model));
+            render_samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        let mut sorted = render_samples.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let render_p95 =
+            sorted[((0.95 * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len()) - 1];
+
+        let view = session.view_windowed(session.window_offset(), window_limit);
+        println!(
+            "{{\"candidate\":\"slint\",\"corpus_size\":{},\"window_limit\":{},\"iterations\":{},\"search_p95_ms\":{:.4},\"selection_p95_ms\":{:.4},\"view_build_p95_ms\":{:.4},\"render_build_p95_ms\":{:.4},\"materialized_rows\":{},\"total_visible\":{}}}",
+            report.corpus_size,
+            report.window_limit,
+            report.iterations,
+            report.search_p95_ms,
+            report.selection_p95_ms,
+            report.view_build_p95_ms,
+            render_p95,
+            view.rows.len(),
+            view.total_visible.unwrap_or(0)
+        );
+        return;
+    }
+
+    // —— 视图 JSON / 规范化文本 ——
+    if args.iter().any(|a| a == "--dump-json") {
+        let mut session = match corpus {
+            Some(size) => build_corpus_session(size),
+            None => terminal_session(tokens.clone()),
+        };
+        if locked {
+            session.set_locked(true);
+        }
+        println!(
+            "{}",
+            session.view_windowed(window_offset, window_limit).to_json()
+        );
+        return;
+    }
+
     if args.iter().any(|a| a == "--dump" || a == "--canonical") {
-        // ⚠️ `--dump` 与 `--canonical` **同义**（两个候选认**同一组**模式名 ⇒ 形状一致）
-        let session = terminal_session(tokens);
-        let model = SlintView::from_view(&session.view());
+        let mut session = match corpus {
+            Some(size) => build_corpus_session(size),
+            None => terminal_session(tokens.clone()),
+        };
+        if locked {
+            session.set_locked(true);
+        }
+        let model = SlintView::from_view(&session.view_windowed(window_offset, window_limit));
         print!("{}", model.canonical_text());
         return;
     }
 
-    if args.iter().any(|a| a == "--dump-json") {
-        // 视图 JSON（bridge 的 `to_json`）⇒ 对比脚本用它比**状态层**（规范化文本比的是**渲染层**）
-        let session = terminal_session(tokens);
-        println!("{}", session.view().to_json());
+    // —— 离屏渲染一帧（视觉回归基线）——
+    if let Some(path) = frame_out {
+        // ⚠️ **离屏模式要先装平台再建窗口** ⇒ 这里重新建一份会话与窗口
+        let mut session = match corpus {
+            Some(size) => build_corpus_session(size),
+            None => terminal_session(tokens.clone()),
+        };
+        if locked {
+            session.set_locked(true);
+        }
+        let view = session.view_windowed(window_offset, window_limit);
+        let model_view = SlintView::from_view(&view);
+        let items: Vec<SharedString> = model_view
+            .rows
+            .iter()
+            .map(|row| SharedString::from(model_view.row_text(row)))
+            .collect();
+        let model: VecModel<SharedString> = VecModel::from(items);
+
+        let backend: Rc<slint::platform::software_renderer::MinimalSoftwareWindow> =
+            slint::platform::software_renderer::MinimalSoftwareWindow::new(
+                slint::platform::software_renderer::RepaintBufferType::NewBuffer,
+            );
+        slint::platform::set_platform(Box::new(OffscreenPlatform {
+            window: backend.clone(),
+        }))
+        .expect("装离屏平台失败");
+
+        let ui = QuickBarWindow::new().expect("创建 Slint 窗口失败");
+        apply_tokens(&ui, &tokens, theme);
+        ui.set_font_size(BASE_FONT_PX * font_scale);
+        ui.set_reduce_motion(reduce_motion);
+        ui.set_rows(ModelRc::from(Rc::new(model)));
+        ui.set_query(view.query.clone().into());
+        ui.set_status(view.status.clone().into());
+        ui.set_locked(view.locked);
+        backend.set_size(slint::LogicalSize::new(720.0, 320.0));
+        let _ = ui.show();
+        ui.window().request_redraw();
+
+        let (w, h) = (720usize, 320usize);
+        let mut buffer = vec![slint::platform::software_renderer::Rgb565Pixel(0u16); w * h];
+        backend.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, w);
+        });
+        let mut rgb = Vec::with_capacity(w * h * 3);
+        for pixel in &buffer {
+            let v = pixel.0;
+            // ⚠️ **必须用 u32 算**（u8 * 255 会溢出 ⇒ 第一版真的 panic 了）
+            rgb.push((((v >> 11) & 0x1f) as u32 * 255 / 31).min(255) as u8);
+            rgb.push((((v >> 5) & 0x3f) as u32 * 255 / 63).min(255) as u8);
+            rgb.push(((v & 0x1f) as u32 * 255 / 31).min(255) as u8);
+        }
+        write_ppm(&path, w as u32, h as u32, &rgb).expect("写 PPM 失败");
+        eprintln!("[slint] 已离屏渲染 → {path}");
+        return;
+    }
+
+    // —— **键盘自动化**（**真事件派发** ⇒ 测的是 .slint 的接线本身）——
+    if args.iter().any(|a| a == "--auto-keys") {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::WindowEvent;
+
+        let backend: Rc<MinimalSoftwareWindow> =
+            MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(OffscreenPlatform {
+            window: backend.clone(),
+        }))
+        .expect("装离屏平台失败");
+
+        let ui = QuickBarWindow::new().expect("创建 Slint 窗口失败");
+        apply_tokens(&ui, &tokens, theme);
+        let session = Rc::new(std::cell::RefCell::new(terminal_session(tokens.clone())));
+        refresh(&ui, &mut session.borrow_mut(), window_limit);
+        wire_callbacks(&ui, session.clone(), window_limit);
+        backend.set_size(slint::LogicalSize::new(720.0, 320.0));
+        let _ = ui.show();
+
+        // ⚠️ **派发真事件**（不是直接调 Rust 处理函数）
+        //   ⇒ 走 .slint 的 key-pressed ⇒ 走 bridge ⇒ 走状态机
+        for _ in 0..2 {
+            ui.window().dispatch_event(WindowEvent::KeyPressed {
+                text: slint::platform::Key::RightArrow.into(),
+            });
+        }
+        let view = session.borrow().view_windowed(window_offset, window_limit);
+        let model = SlintView::from_view(&view);
+        print!("{}", model.canonical_text());
         return;
     }
 
     if !args.iter().any(|a| a == "--gui") {
-        eprintln!("未指定模式：加 --gui 起窗口 / --dump 输出规范化文本 / --tokens 输出令牌");
+        eprintln!("未指定模式：加 --gui 起窗口 / --dump 输出规范化文本 / --tokens 输出令牌 / --bench 输出基准");
         std::process::exit(2);
     }
 
+    // —— GUI ——
+    let mut session = match corpus {
+        Some(size) => build_corpus_session(size),
+        None => terminal_session(tokens.clone()),
+    };
+    if locked {
+        session.set_locked(true);
+    }
+    session.set_window_offset(window_offset);
+
     let ui = QuickBarWindow::new().expect("创建 Slint 窗口失败");
-    apply_tokens(&ui, &tokens);
-    // ⚠️ **必须走 `terminal_session`**（与 `--dump` / `--canonical` / `--dump-json` 同一条路径）
-    //   ⇒ 窗口停在**轨迹终态**，与 Tauri 候选的 GUI **同一个状态**
-    //   ⇒ 否则并排样稿会拿两个状态比（第三十五轮**截图比对**抓到的真 bug）
-    let session = terminal_session(tokens);
-    let model = SlintView::from_view(&session.view());
-    ui.set_rows_text(model.rows_text().into());
-    ui.set_selected_title(model.selected_title().into());
-    ui.set_query(model.query.clone().into());
-    ui.set_preview_open(model.preview_open);
-    ui.set_status(model.status.clone().into());
+    apply_tokens(&ui, &tokens, theme);
+    ui.set_font_size(BASE_FONT_PX * font_scale);
+    ui.set_reduce_motion(reduce_motion);
+    refresh(&ui, &mut session, window_limit);
+
+    let session = Rc::new(std::cell::RefCell::new(session));
+    wire_callbacks(&ui, session, window_limit);
+
     ui.run().expect("Slint 事件循环失败");
 }

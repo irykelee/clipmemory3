@@ -28,6 +28,9 @@ fixtures/perf-10k/out/
 # Python 字节码（守卫脚本 Scripts/lint-main-window-layout.py 的导入缓存）
 __pycache__/
 *.pyc
+# ⚠️ Python 3.14 原子写留下的临时名（`*.pyc.<随机>`）**不匹配**上面的 `*.pyc`
+#    ⇒ 单靠目录规则兜底不够 ⇒ 这里显式忽略（第九轮独立核验 Info 实测）。
+*.pyc.*
 
 # Tauri 构建期生成的 capability JSON schema
 #
@@ -38,3 +41,6 @@ __pycache__/
 #     ⇒ 也没有「编辑期自动补全」的价值
 #   · 仓库根的 target/ 规则**盖不住它**（它不在 target/ 下）⇒ 必须显式忽略
 apps/ui-candidates/**/gen/schemas/
+
+# 临时探针（本地诊断用；会话结束后由人工清理）
+.zz-*.txt

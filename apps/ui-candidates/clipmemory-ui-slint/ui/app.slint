@@ -1,16 +1,15 @@
-// QuickBar 骨架 —— Slint 候选。
+// QuickBar —— Slint 候选（阶段 1 B 线第 4 步：G1-2 硬门评估）。
 //
 // ⚠️ **令牌一律来自 design/tokens.css**（由 Rust 侧注入）⇒
 //   本文件**不写任何十六进制颜色**（守卫脚本会扫）。
 //   默认值只给 transparent（不是主题色）⇒ 未注入时不会「假装」有主题色。
 //
-// ⚠️ 布局原语用 **Slint 1.x 的 VerticalLayout / HorizontalLayout**
-//   （VerticalBox / HorizontalBox 是 0.21 的旧语法，1.x 已移除 ⇒ 第一版就踩了这个坑）。
+// ⚠️ **本文件第三十六轮起不再预渲染行文本**，改成**窗口化模型**：
+//   · 行内容是 `<[string]>` 模型（**只装窗口内的行** ⇒ 物化量 = 窗口大小）
+//   · 行用 `for row[idx] in root.rows` + **绝对 y 定位**（已实测可行）
+//   ⇒ 10K 语料下 Slint 侧**只创建窗口大小个 item**（这才是「虚拟化」）
 //
-// ⚠️ **本轮刻意不用 repeater 模型**（**已登记的取舍**）：
-//   行内容由 Rust 侧预渲染成一段文本（rows-text）⇒ 避开 Slint 1.12 的模型构造 API
-//   ⇒ 代价：**repeater 模型的性能与 ergonomics 本轮未被评估**
-//   ⇒ G1-2 真正评估候选时**必须**补 repeater 版本。
+// ⚠️ **本文件不含任何十六进制颜色**（守卫脚本会扫）。
 
 export component QuickBarWindow inherits Window {
     title: "ClipMemory 3.0 · QuickBar（Slint 候选）";
@@ -27,12 +26,26 @@ export component QuickBarWindow inherits Window {
     in property <color> accent-primary: transparent;
     in property <string> font-sans: "";
 
-    // —— 视图模型（由 Rust 侧从 QuickBarView 映射而来）——
-    in property <string> rows-text: "";
-    in property <string> selected-title: "";
+    // —— 硬门 6：动态字体 / 减少动态效果 ——
+    in property <length> font-size: 13px;
+    in property <bool> reduce-motion: false;
+
+    // —— 视图模型（**只有窗口内的行进模型**）——
+    in property <[string]> rows: [];
     in property <string> query: "";
     in property <bool> preview-open: false;
+    in property <string> preview-title: "";
     in property <string> status: "";
+    in property <bool> locked: false;
+    in property <length> row-height: 24px;
+    in property <length> viewport-height: 160px;
+    in property <length> content-height: 0px;
+    in property <length> rows-offset: 0px;
+    in-out property <length> scroll-y: 0px;
+
+    callback key-event(name: string);
+    callback query-changed(text: string);
+    callback scroll-changed(offset: length);
 
     background: root.surface-base;
 
@@ -40,75 +53,162 @@ export component QuickBarWindow inherits Window {
         padding: 12px;
         spacing: 8px;
 
-        // 查询行
-        HorizontalLayout {
-            spacing: 8px;
+        // 查询行（**TextInput ⇒ IME 可用**）
+        Rectangle {
+            height: 30px;
+            background: root.surface-overlay;
+            border-color: root.line-border;
+            border-width: 1px;
 
-            Text {
-                text: "›";
-                color: root.content-secondary;
-                font-family: root.font-sans;
-            }
-            Text {
+            TextInput {
+                x: 6px;
+                width: parent.width - 12px;
+                // ⚠️ **必须自己拿焦点**（否则按键事件没有接收者 ⇒ 键盘自动化测不到）
+                init => {
+                    self.focus();
+                }
                 text: root.query;
                 color: root.content-primary;
                 font-family: root.font-sans;
+                font-size: root.font-size;
+
+                edited => {
+                    root.query-changed(self.text);
+                }
+
+                // ⚠️ **方向键不归文本框**（契约 `2.1：方向键等效于「移动选中项」）
+                //   ⇒ 在文本框这一层就截走 ⇒ 不会变成光标移动。
+                key-pressed(event) => {
+                    if (event.text == Key.LeftArrow) {
+                        root.key-event("Left");
+                        accept
+                    } else if (event.text == Key.RightArrow) {
+                        root.key-event("Right");
+                        accept
+                    } else if (event.text == Key.UpArrow) {
+                        root.key-event("Up");
+                        accept
+                    } else if (event.text == Key.DownArrow) {
+                        root.key-event("Down");
+                        accept
+                    } else if (event.text == Key.Return) {
+                        root.key-event("Enter");
+                        accept
+                    } else if (event.text == Key.Escape) {
+                        root.key-event("Escape");
+                        accept
+                    } else if (event.text == Key.Space) {
+                        root.key-event("Space");
+                        accept
+                    } else if (event.text == Key.Backspace) {
+                        root.key-event("Backspace");
+                        accept
+                    } else if (event.modifiers.meta || event.modifiers.control) {
+                        root.key-event("Meta:" + event.text);
+                        accept
+                    } else {
+                        reject
+                    }
+                }
             }
         }
 
-        // 召回条（行文本由 Rust 侧预渲染）
+        // 召回条（**窗口化**：模型里只有窗口内的行）
         Rectangle {
             background: root.surface-raised;
             border-color: root.line-border;
             border-width: 1px;
+            clip: true;
 
-            Text {
-                text: root.rows-text;
-                color: root.content-primary;
-                font-family: root.font-sans;
-                font-size: 13px;
-            }
-        }
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                viewport-height: root.viewport-height;
+                viewport-y <=> root.scroll-y;
 
-        // 当前选中（描边用 accent ⇒ 选中态**看得见**）
-        Rectangle {
-            background: root.surface-overlay;
-            border-color: root.accent-primary;
-            border-width: 2px;
+                changed viewport-y => {
+                    root.scroll-changed(self.viewport-y);
+                }
 
-            Text {
-                text: root.selected-title;
-                color: root.content-primary;
-                font-family: root.font-sans;
-                font-size: 13px;
+                Rectangle {
+                    height: root.content-height;
+                    width: parent.width;
+                    // ⚠️ **容器级可访问性语义**（列表角色 + 标签）
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: "召回结果";
+
+                    // ⚠️ **绝对 y 定位**（已实测：repeater 在无布局容器里可以这样摆）
+                    for row[idx] in root.rows : Text {
+                        x: 8px;
+                        y: root.rows-offset + idx * root.row-height;
+                        color: root.content-primary;
+                        font-family: root.font-sans;
+                        font-size: root.font-size;
+                        text: row;
+                        // ⚠️ **可访问性语义**（Slint 1.12.1：role 必须是编译期常量）
+                        accessible-role: text;
+                        accessible-label: row;
+                    }
+                }
             }
         }
 
         // 预览（visible 而不是 height=0 ⇒ 布局不留空位）
+        //
+        // ⚠️ **两个分支是「减少动态效果」的真实拦截对象**：
+        //   · reduce-motion 开着 ⇒ 只画**静态分支**（**没有 animate 块** ⇒ 不可能播动画）
+        //   · 开着动效 ⇒ 画**带动画分支**（`animate opacity`）
+        // ⇒ 「设置项有没有真的起作用」由**分支互斥**保证，不靠「播完就不播」。
         Rectangle {
-            visible: root.preview-open;
+            visible: root.preview-open && root.reduce-motion;
+            height: 28px;
             background: root.surface-overlay;
             border-color: root.line-border;
             border-width: 1px;
+            opacity: 1;
 
             Text {
-                text: "就地预览";
+                x: 8px;
+                text: root.preview-title;
                 color: root.content-primary;
                 font-family: root.font-sans;
-                font-size: 12px;
+                font-size: root.font-size;
             }
         }
 
-        // 状态条
-        HorizontalLayout {
-            spacing: 8px;
+        Rectangle {
+            visible: root.preview-open && !root.reduce-motion;
+            height: 28px;
+            background: root.surface-overlay;
+            border-color: root.line-border;
+            border-width: 1px;
+            opacity: 0;
+
+            states [
+                shown when root.preview-open : {
+                    opacity: 1;
+                    // ⚠️ **animate 必须放在状态的 §in { }§ 里**（Slint 1.12 的语法）
+                    in {
+                        animate opacity { duration: 120ms; }
+                    }
+                }
+            ]
 
             Text {
-                text: root.status;
-                color: root.content-secondary;
+                x: 8px;
+                text: root.preview-title;
+                color: root.content-primary;
                 font-family: root.font-sans;
-                font-size: 11px;
+                font-size: root.font-size;
             }
+        }
+
+        // 状态条（**锁定态为空** ⇒ 不泄露计数）
+        Text {
+            text: root.status;
+            color: root.content-secondary;
+            font-family: root.font-sans;
+            font-size: root.font-size;
         }
     }
 }
