@@ -119,9 +119,11 @@ cargo run --bin stage0-probe
 cargo run --bin stage0-probe -- --write-back
 
 # 本地门禁（与 CI 的 lint job 同口径）
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+# ⚠️ **产物指到仓库外** ⇒ 门禁跑完仓内不留 target/（本仓约定；target/ 已 gitignore
+#   ⇒ git status 看不见它 ⇒ 别拿 git 判「仓内干净」）
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo fmt --all --check
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo clippy --workspace --all-targets -- -D warnings
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test --workspace --locked
 
 # 性能语料契约校验（确定性重建 + 与入库 hash 逐文件比对；CI job `corpus-verify`）
 python3 Scripts/stage0-corpus.py verify \

@@ -1,0 +1,13 @@
+[package]
+name = "clipmemory-ui-bridge"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# ⚠️ **依赖只有 core** —— 刻意不引任何 UI 框架。
+#   理由：这一层是**两个 UI 候选共用的契约**（总纲 §4.2 规则 2/3）
+#   ⇒ 它必须与「谁来画」完全无关，否则契约会被某个候选的实现细节污染。
+[dependencies]
+core = { workspace = true }

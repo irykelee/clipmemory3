@@ -1,0 +1,20 @@
+[package]
+name = "clipmemory-ui-slint"
+version = "0.1.0"
+edition = "2021"
+# ⚠️ 本候选的 MSRV 由**依赖树**决定（实测 1.90 ⇒ 候选自身不能低于它）
+rust-version = "1.90"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "clipmem-slint"
+path = "src/main.rs"
+
+[dependencies]
+# ⚠️ **共用同一份契约**（主 workspace 的 crate）⇒ 「同一条链路」是真的
+clipmemory-ui-bridge = { path = "../../clipmemory-ui-bridge" }
+slint = "=1.12.1"
+
+[build-dependencies]
+slint-build = "=1.12.1"

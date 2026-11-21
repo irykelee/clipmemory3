@@ -34,6 +34,9 @@ members = [
     #   接**真实系统剪贴板** ⇒ 捕获 → 加密落盘 → 检索 → 取回。
     #   依赖 platform-common（arboard 封装）⇒ 不在 app 层直接依赖 arboard。
     "apps/clipmemory-cli",
+    # ⚠️ **阶段 1 B 线第 3 步 · UI 契约层**（两个 UI 候选共用的那份「同链路」）。
+    #   只依赖 core ⇒ 不引任何 UI 框架 ⇒ 契约不会被某个候选的实现细节污染。
+    "apps/clipmemory-ui-bridge",
 ]
 
 [workspace.package]

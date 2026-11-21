@@ -1,0 +1,114 @@
+// QuickBar 骨架 —— Slint 候选。
+//
+// ⚠️ **令牌一律来自 design/tokens.css**（由 Rust 侧注入）⇒
+//   本文件**不写任何十六进制颜色**（守卫脚本会扫）。
+//   默认值只给 transparent（不是主题色）⇒ 未注入时不会「假装」有主题色。
+//
+// ⚠️ 布局原语用 **Slint 1.x 的 VerticalLayout / HorizontalLayout**
+//   （VerticalBox / HorizontalBox 是 0.21 的旧语法，1.x 已移除 ⇒ 第一版就踩了这个坑）。
+//
+// ⚠️ **本轮刻意不用 repeater 模型**（**已登记的取舍**）：
+//   行内容由 Rust 侧预渲染成一段文本（rows-text）⇒ 避开 Slint 1.12 的模型构造 API
+//   ⇒ 代价：**repeater 模型的性能与 ergonomics 本轮未被评估**
+//   ⇒ G1-2 真正评估候选时**必须**补 repeater 版本。
+
+export component QuickBarWindow inherits Window {
+    title: "ClipMemory 3.0 · QuickBar（Slint 候选）";
+    width: 720px;
+    height: 320px;
+
+    // —— 令牌（由 Rust 侧从 design/tokens.css 注入）——
+    in property <color> surface-base: transparent;
+    in property <color> surface-raised: transparent;
+    in property <color> surface-overlay: transparent;
+    in property <color> content-primary: transparent;
+    in property <color> content-secondary: transparent;
+    in property <color> line-border: transparent;
+    in property <color> accent-primary: transparent;
+    in property <string> font-sans: "";
+
+    // —— 视图模型（由 Rust 侧从 QuickBarView 映射而来）——
+    in property <string> rows-text: "";
+    in property <string> selected-title: "";
+    in property <string> query: "";
+    in property <bool> preview-open: false;
+    in property <string> status: "";
+
+    background: root.surface-base;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        // 查询行
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "›";
+                color: root.content-secondary;
+                font-family: root.font-sans;
+            }
+            Text {
+                text: root.query;
+                color: root.content-primary;
+                font-family: root.font-sans;
+            }
+        }
+
+        // 召回条（行文本由 Rust 侧预渲染）
+        Rectangle {
+            background: root.surface-raised;
+            border-color: root.line-border;
+            border-width: 1px;
+
+            Text {
+                text: root.rows-text;
+                color: root.content-primary;
+                font-family: root.font-sans;
+                font-size: 13px;
+            }
+        }
+
+        // 当前选中（描边用 accent ⇒ 选中态**看得见**）
+        Rectangle {
+            background: root.surface-overlay;
+            border-color: root.accent-primary;
+            border-width: 2px;
+
+            Text {
+                text: root.selected-title;
+                color: root.content-primary;
+                font-family: root.font-sans;
+                font-size: 13px;
+            }
+        }
+
+        // 预览（visible 而不是 height=0 ⇒ 布局不留空位）
+        Rectangle {
+            visible: root.preview-open;
+            background: root.surface-overlay;
+            border-color: root.line-border;
+            border-width: 1px;
+
+            Text {
+                text: "就地预览";
+                color: root.content-primary;
+                font-family: root.font-sans;
+                font-size: 12px;
+            }
+        }
+
+        // 状态条
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: root.status;
+                color: root.content-secondary;
+                font-family: root.font-sans;
+                font-size: 11px;
+            }
+        }
+    }
+}

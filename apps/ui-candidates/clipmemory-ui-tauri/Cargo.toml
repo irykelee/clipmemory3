@@ -1,0 +1,20 @@
+[package]
+name = "clipmemory-ui-tauri"
+version = "0.1.0"
+edition = "2021"
+# ⚠️ 本候选的 MSRV 由**依赖树**决定（实测 1.90 ⇒ 候选自身不能低于它）
+rust-version = "1.90"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "clipmem-tauri"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6" }
+
+[dependencies]
+# ⚠️ **共用同一份契约**（主 workspace 的 crate）⇒ 「同一条链路」是真的
+clipmemory-ui-bridge = { path = "../../clipmemory-ui-bridge" }
+tauri = { version = "=2.12.7" }

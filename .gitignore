@@ -28,3 +28,13 @@ fixtures/perf-10k/out/
 # Python 字节码（守卫脚本 Scripts/lint-main-window-layout.py 的导入缓存）
 __pycache__/
 *.pyc
+
+# Tauri 构建期生成的 capability JSON schema
+#
+# ⚠️ **实测依据**（不是偏好）：
+#   · tauri-build 2.7.6 源码 lib.rs:17 明写「writes the capability JSON schemas to gen/schemas」
+#     ⇒ 它是**构建产物**，不是源码 ⇒ 每次换 Tauri 版本都会整份变 ⇒ 不入库
+#   · 本候选**没有 capability**（生成出来的 capabilities.json = {}）
+#     ⇒ 也没有「编辑期自动补全」的价值
+#   · 仓库根的 target/ 规则**盖不住它**（它不在 target/ 下）⇒ 必须显式忽略
+apps/ui-candidates/**/gen/schemas/

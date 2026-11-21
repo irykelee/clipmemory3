@@ -1,0 +1,6 @@
+{
+  "type": "module",
+  "private": true,
+  "name": "clipmemory-ui-tauri-frontend",
+  "description": "只声明 ESM 语义（node 读 ui/render.js 时需要）—— 不装任何依赖，不跑 npm install。"
+}

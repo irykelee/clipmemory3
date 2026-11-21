@@ -37,6 +37,7 @@ import platform
 import resource
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -53,7 +54,25 @@ def load_corpus_module():
     return mod
 
 
-def run_cmd(argv, cwd=None):
+def cargo_env():
+    """给 cargo 用的环境：**产物一律出仓库**（本仓约定）。
+
+    ⚠️ **为什么**（第三十五轮第八轮独立核验实测）：
+      原版直接 `cargo run` ⇒ 产物写进**仓库自己的 target/** ⇒
+      跑完 `stage0-bench.py measure` 仓内多出一个 `target/`
+      ⇒ 与「门禁跑完仓内不留 target/」的约定**直接矛盾**
+      （仓内产物守卫当场报红 ⇒ 门禁清单自相矛盾）。
+    ⇒ 钉到仓库外；调用方若已设 CARGO_TARGET_DIR 则**尊重它**（CI 可自选）。
+    """
+    env = dict(os.environ)
+    env.setdefault(
+        "CARGO_TARGET_DIR",
+        str(Path(tempfile.gettempdir()) / "cm3-bench-target"),
+    )
+    return env
+
+
+def run_cmd(argv, cwd=None, env=None):
     """跑一条命令，返回 (returncode, stdout, stderr)；stdout 逐字保留。"""
     try:
         proc = subprocess.run(
@@ -62,6 +81,7 @@ def run_cmd(argv, cwd=None):
             capture_output=True,
             text=True,
             timeout=120,
+            env=env,
         )
         return proc.returncode, proc.stdout, proc.stderr
     except Exception as exc:  # noqa: BLE001 —— 采集器不得因一条命令失败而整体崩掉
@@ -243,7 +263,7 @@ def measure_idle_cpu(seconds: float):
 def run_probe(profile: str):
     """跑一次探针的**只读**模式，取它的 init/capture 计时（不改剪贴板）。"""
     argv = ["cargo", "run", "--%s" % profile, "--bin", "stage0-probe"]
-    rc, stdout, stderr = run_cmd(argv, cwd=REPO_ROOT)
+    rc, stdout, stderr = run_cmd(argv, cwd=REPO_ROOT, env=cargo_env())
     raw = {
         "probe_command": " ".join(argv),
         "probe_stderr_tail": stderr.strip()[-2000:],

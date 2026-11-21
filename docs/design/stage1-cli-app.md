@@ -47,7 +47,7 @@ app 层不自己碰 arboard。
 ## 3. 用法
 
 ```bash
-cargo build -p clipmemory-cli
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo build -p clipmemory-cli
 ./target/debug/clipmem watch --interval-ms 1000   # 监听 → 加密入库
 ./target/debug/clipmem list --limit 20                    # 列出最近条目
 ./target/debug/clipmem search <关键词>                    # 检索

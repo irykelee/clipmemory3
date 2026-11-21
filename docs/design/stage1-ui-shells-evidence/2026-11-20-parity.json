@@ -1,0 +1,170 @@
+{
+  "note": "阶段 1 B 线第 3 步（两个 UI 候选的「同链路外壳」）的实测证据。",
+  "captured_at": "2026-11-20",
+  "host": {
+    "os": "macOS 27.3 (darwin 27.3.0)",
+    "arch": "aarch64",
+    "rustc": "1.100.0",
+    "node": "v26.13.1"
+  },
+  "candidates": {
+    "tauri": {
+      "crate": "tauri",
+      "version": "2.12.7",
+      "tauri_build": "2.7.6",
+      "declared_msrv": "1.90",
+      "compile_exit_code": 0
+    },
+    "slint": {
+      "crate": "slint",
+      "version": "1.12.1",
+      "slint_build": "1.12.1",
+      "declared_msrv": "1.82",
+      "compile_exit_code": 0
+    },
+    "candidate_dependency_tree": {
+      "note": "第三十五轮独立核验 M-1 实测：原写的两个包数（声称 834 / 588）**复算不出来**（834 约等于整候选 workspace 的 833 ⇒ 两棵合并树被当成一棵）⇒ 已按实测口径改正。⚠️ 收尾时**再次订正**：独立核验给出的 MSRV 计数（37 / 34）**本身也是错的** —— 它的版本比较**不补零** ⇒ 声明 rust-version = 1.85.0（恰好等于 1.85）的包被误计为「超 MSRV」（Tauri 多算 7 个 / Slint 多算 10 个）⇒ **真值见上面的 contract_line**（本文件里**只有那一处**是契约值）⇒ 该口径已由变异 M11 钉死。",
+      "contract_line": "候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个",
+      "method": "cd apps/ui-candidates && cargo metadata --format-version 1 --locked ⇒ 从候选根沿依赖图遍历 ⇒ 统计 source 非空（外部 crates.io 包）的唯一包 id 数；及其 rust_version > 1.85 的个数",
+      "machine_verified_by": "Scripts/check-stage0-doc-contracts.py 的 cand_deps 契约族（同一句话在 5 份副本里逐份重算校验）",
+      "why_no_numeric_fields": "依赖树的四个数在本文件里**只有一处是契约值**（就是上面那句 contract_line ⇒ 由 cand_deps 契约族重算校验）⇒ 不再另存一份手抄的数值字段（如 external_packages）⇒ 避免「同一事实两份副本」静默腐烂。⚠️ 本文件的说明文字里另出现过旧的 37 / 34，那是**历史对照**（错口径的记录），**不是**契约值。"
+    },
+    "rejected": [
+      {
+        "crate": "tauri",
+        "version": "3.0.0-alpha.6",
+        "reason": "alpha 版，不进候选"
+      },
+      {
+        "crate": "tauri",
+        "version": "2.11.6",
+        "reason": "编译失败：tauri-macros 2.7.6 需要 muda::error::Error::UnexpectedMenuKind，而 tauri 2.11.6 钉 muda 0.17（19 个编译错误）"
+      },
+      {
+        "crate": "slint",
+        "version": "1.19.0",
+        "reason": "声明 MSRV 1.95 > 本仓 1.85"
+      },
+      {
+        "crate": "slint",
+        "version": "1.14.1",
+        "reason": "声明 MSRV 1.88 > 本仓 1.85"
+      }
+    ],
+    "cli_modes": {
+      "note": "两个候选举**同一组**名字（第三十五轮实测前并不一致 ⇒ 文档「形状一致」是过度声明，已修）",
+      "shared": [
+        "--dump",
+        "--canonical",
+        "--dump-json",
+        "--tokens",
+        "--gui"
+      ],
+      "--dump": "输出本候选自己渲染结构导出的规范化文本（--dump 与 --canonical 同义）",
+      "--dump-json": "输出视图 JSON（bridge 的 to_json，字段序固定）",
+      "--tokens": "输出令牌清单（name=value 每行）",
+      "--gui": "起真实窗口",
+      "unknown_argument_exit_code": 2
+    }
+  },
+  "bridge": {
+    "crate": "clipmemory-ui-bridge",
+    "workspace": "主 workspace（apps/clipmemory-ui-bridge）",
+    "external_dependencies": 0,
+    "contract_tests": {
+      "keyboard_contract": 16,
+      "token_and_writer": 10,
+      "total": 26,
+      "all_passed": true
+    }
+  },
+  "parity": {
+    "script": "Scripts/check-ui-candidates-parity.py",
+    "layers": [
+      "state_layer(view_json)",
+      "render_layer(canonical_text)"
+    ],
+    "canonical_text_lines": 11,
+    "canonical_text_identical": true,
+    "view_json_bytes": 460,
+    "view_json_chars": 458,
+    "view_json_bytes_note": "字节（UTF-8）= 460；字符数 = 458 ⇒ 差 2 字节是一个非 ASCII 字符（『条』占 3 字节）。⚠️ 第三十五轮独立核验 L-2：原写 458 却把字段名叫 bytes ⇒ 口径标错，已订正。",
+    "view_json_identical": true,
+    "negative_control": {
+      "note": "第三十五轮修法：原版是**自证**（只确认字符串变了，比对逻辑从未被执行）",
+      "executes_the_comparison_logic": true,
+      "detected_difference": true,
+      "verified_by_mutation": "把 compare_text 改成永远返回一致 ⇒ 脚本 rc=1 并报「反向对照无效」（状态层 / 渲染层各一条）"
+    },
+    "token_roles_compared": 41,
+    "tokens_identical_to_tokens_css": true
+  },
+  "token_guard": {
+    "script": "Scripts/check-ui-token-uniqueness.py",
+    "color_literals_in_candidate_sources": 0,
+    "self_test_samples": 8,
+    "self_test_all_passed": true
+  },
+  "gui_smoke": {
+    "slint": "开窗并存活 5 秒未崩溃；stderr 打印 [slint] 回贴 1",
+    "tauri": "开窗并存活 5 秒未崩溃；stderr 打印 [tauri] 回贴 1",
+    "rendered_content_verified_by_screenshot": true,
+    "screenshot_note": "「窗口活着」不等于「渲染成功」⇒ 截图逐项核对：3 个瓦片 / 选中态标记 / 状态行",
+    "screenshots": [
+      "docs/design/stage1-ui-shells-evidence/2026-11-20-gui-tauri.png",
+      "docs/design/stage1-ui-shells-evidence/2026-11-20-gui-slint.png"
+    ],
+    "both_candidates_at_same_state": true,
+    "selected_item_in_both": "sentinel-alpha",
+    "bug_found_by_screenshot": "修复前 Tauri 的 --gui 没跑 standard_trace() ⇒ 窗口停在初始态（选中第 1 项）⇒ 与 Slint 不一致；修法是三条路径共用 terminal_session"
+  },
+  "generated_artifacts": {
+    "tauri_gen_schemas": {
+      "path": "apps/ui-candidates/clipmemory-ui-tauri/gen/schemas/",
+      "bytes_total": 301248,
+      "decision": "不入库（进 .gitignore）",
+      "reason": "tauri-build 2.7.6 源码 lib.rs:17 明写它写这个目录 ⇒ 构建产物；本候选无 capability（capabilities.json = {}）⇒ 无编辑期自动补全价值",
+      "regeneration_verified": true,
+      "regeneration_evidence": "把整个目录移走 → cargo build RC=0 → 目录原样再生（各文件字节数与移除前一致）"
+    }
+  },
+  "non_reproducible": [
+    "bridge.contract_tests"
+  ],
+  "non_reproducible_note": "第三十五轮独立核验 M-1 后订正：候选依赖树的四个数原先列在这里（手抄副本，且复算不出来）⇒ 现由 check-stage0-doc-contracts.py 的 cand_deps 契约族重算校验（见 candidate_dependency_tree）⇒ 不再属于「不可复现」。⚠️ 收尾独立核验 Info-2 指出：本字段的语义是「**没有守卫在核对它**」，与「能不能用下面的命令复算出来」**是两件事** ⇒ 读的时候别把两者混为一谈。",
+  "unguarded_evidence_numbers": {
+    "note": "第三十五轮收尾独立核验 Medium-1 实测：下列数字**没有任何守卫**（实测：把它们改掉后，三个守卫全部 rc=0）⇒ 今天的数字都对，但会静默腐烂。已登记在 stage1-ui-shells.md §8 第 18 条（含关闭条件）。",
+    "fields": [
+      "view_json_bytes",
+      "view_json_chars",
+      "canonical_text_lines",
+      "token_roles_compared",
+      "contract_tests.keyboard_contract",
+      "contract_tests.token_and_writer",
+      "contract_tests.total"
+    ],
+    "closing_condition": "候选侧四个数随候选的 CI job 落地时校验；bridge 侧三个数随 bridge_tests 契约族补齐。"
+  },
+
+  "reproduce": {
+    "note": "本块命令**逐字**从本文件取出执行（**在同一个 shell 里逐条执行**）。⚠️ 收尾独立核验 Info-1：steps 是 8 条、expected 是 6 条 ⇒ 差的两条是 `cd`（**只是切换目录，不是检查**）⇒ 不是失配，但读的时候要知道这一点。⚠️ 收尾独立核验 Medium F1 实测并已修：原第 3 步把候选编进 `$(mktemp -d)` 的临时目录、第 5 步却指向**不存在的** `apps/ui-candidates/target/debug/` ⇒ **逐字执行必失败**（且同块 `expected` 还写着 PASS）⇒ 现在第 3 步把候选编进**仓库外**的 `/tmp/cm3-candidates-target`（**不在仓内留下编译产物**）、第 5 步用 `CM3_*_BIN` 指向那两个二进制 ⇒ **每一步自包含**（不依赖跨步的 shell 变量）⇒ 复现**不在仓内留下编译产物**（⚠️ 但**不是「零产物」**：第七轮独立核验实测：`tauri-build` 按 **crate 相对路径**写 `gen/schemas/`，与 `CARGO_TARGET_DIR` **无关** ⇒ 它**确实**落在仓内 ⇒ 它是**构建期生成**、已 gitignore、可再生 ⇒ 这**不是**编译产物，但「零产物」的说法**字面不成立** ⇒ 口径已统一改成「无编译产物」）。⚠️ 第六轮独立核验 F-3：第 2 步原先用 $(mktemp -d)（macOS 下落在 $TMPDIR，**不是** /tmp/cm3-*）⇒ 与设计文档 §9 的**字面**不一致 ⇒ 已统一为 /tmp/cm3-bridge-target ⇒ 两块命令**逐字相同**。",
+    "steps": [
+      "cd /Users/iryke/Projects/ClipMemory3",
+      "CARGO_TARGET_DIR=/tmp/cm3-bridge-target cargo test -p clipmemory-ui-bridge",
+      "cd apps/ui-candidates && CARGO_TARGET_DIR=/tmp/cm3-candidates-target cargo build",
+      "cd /Users/iryke/Projects/ClipMemory3",
+      "CM3_SLINT_BIN=/tmp/cm3-candidates-target/debug/clipmem-slint CM3_TAURI_BIN=/tmp/cm3-candidates-target/debug/clipmem-tauri python3 Scripts/check-ui-candidates-parity.py",
+      "python3 Scripts/check-ui-token-uniqueness.py --self-test",
+      "python3 Scripts/check-ui-token-uniqueness.py",
+      "python3 Scripts/check-stage0-doc-contracts.py"
+    ],
+    "expected": [
+      "cargo test -p clipmemory-ui-bridge ⇒ 26 passed / 0 failed",
+      "cargo build ⇒ exit 0",
+      "check-ui-candidates-parity.py ⇒ PASS（状态层一致 + 渲染层一致 + 两条反向对照有效 + 令牌 41 角色一致）",
+      "check-ui-token-uniqueness.py --self-test ⇒ 8 个样本全对",
+      "check-ui-token-uniqueness.py ⇒ OK（0 个颜色字面量）",
+      "check-stage0-doc-contracts.py ⇒ rc=0（含 cand_deps 契约族 ⇒ 候选依赖树的四个数被机器重算校验）"
+    ]
+  }
+}

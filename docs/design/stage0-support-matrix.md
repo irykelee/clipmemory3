@@ -61,8 +61,8 @@
 | 不污染用户剪贴板（文本） | ✅ 已验证 | 预置 34 字节原文 → 跑探针 → 原文一字不差 | 探针结束后恢复原状 |
 | 不污染用户剪贴板（图片） | ✅ 已验证 | 5196×2968 PNG（7533687 字节）→ 跑探针 → **sha256 字节级完全一致** | `restore_ok: true`；⚠️ 2026-11-15 曾因备份只覆盖文本而**销毁用户图片**，已修 |
 | MSRV 1.85 编译 | ✅ 通过 | `cargo +1.85 build --workspace --locked` → exit 0 | edition 2024 的最低版本。⚠️ **不记时长** —— 时长绑定机器与缓存状态（实测冷构建 ≈ 7 s / 热 ≈ 0.03 s）⇒ 换台机器就对不上 ⇒ 它**不是契约**，故不写进文档 |
-| MSRV 1.85 测试 | ✅ 通过 | `cargo +1.85 test --workspace --locked` → 129 passed / 0 failed / 1 ignored | |
-| 依赖链 MSRV | ✅ 全部合规 | 解析包共 **117** 个（含 **10** 个本仓 crate）⇒ 外部依赖 **107** 个；其中 **89** 个声明了 `rust-version`，**均 ≤ 1.85**；另 **18** 个未声明 ⇒ 由 MSRV job 实跑兜底 | 外部依赖 107 = 117 − 10。⚠️ 这组数字**由脚本从 `cargo metadata` 现算**（[`Scripts/check-stage0-doc-contracts.py`](../../Scripts/check-stage0-doc-contracts.py) 契约 `depchain#N`）⇒ **不是手写副本**；依赖一变即报红。⚠️ 「均 ≤ 1.85」也是机器断言（逐个比较声明值）⇒ 不靠人读 |
+| MSRV 1.85 测试 | ✅ 通过 | `cargo +1.85 test --workspace --locked` → 155 passed / 0 failed / 1 ignored | |
+| 依赖链 MSRV | ✅ 全部合规 | 解析包共 **118** 个（含 **11** 个本仓 crate）⇒ 外部依赖 **107** 个；其中 **89** 个声明了 `rust-version`，**均 ≤ 1.85**；另 **18** 个未声明 ⇒ 由 MSRV job 实跑兜底 | 外部依赖 107 = 118 − 11。⚠️ 这组数字**由脚本从 `cargo metadata` 现算**（[`Scripts/check-stage0-doc-contracts.py`](../../Scripts/check-stage0-doc-contracts.py) 契约 `depchain#N`）⇒ **不是手写副本**；依赖一变即报红。⚠️ 「均 ≤ 1.85」也是机器断言（逐个比较声明值）⇒ 不靠人读 |
 | Wayland feature 可编译 | ✅ 解析正确 | Linux target 依赖树中 `wl-clipboard-rs` 计数 **2**（未启用时为 **0**） | ⚠️ 只证明**可编译**，不证明 Wayland 桌面上可用 |
 | 10K 性能语料（确定性生成） | ✅ 可重建 | `corpus_sha256 = 9a584c4b563b91c33c67a2a43c5e43cd9a384fd36f70af5e6e6e4b745924a313`；**10 000** 条（文本 **9 000** / 图片 **1 000**）；文本字节 **1 996 599**、图片字节 **30 975 380**；长文本条目 **20**、重复条目 **200** | 契约在 [`../../fixtures/perf-10k/`](../../fixtures/perf-10k/)；语料本体由固定种子重建，**不入库**。⚠️ 这两个统计项**从语料内容反算**，不是分支计数 |
 | 语料 hash 可机器校验 | ✅ 校验通过 | `python3 Scripts/stage0-corpus.py verify` → **PASS**（1 001 个文件逐个比对 ＋ 内容口径交叉校验） | 已做**多项变异验证**：改内容 hash / 改统计项 / 改 `corpus_sha256` / 删文件条目 / **谎报内容统计项** ⇒ **全部报红** |
@@ -1426,6 +1426,23 @@ cargo run --bin stage0-probe -- --write-back
 #   见 .github/workflows/stage0.yml
 #   探针 JSON 作为 artifact 上传（stage0-probe-<label>）
 ```
+
+### G23 **第三十五轮（2026-11-20）：阶段 1 B 线第 3 步 —— 两个 UI 候选的「同链路外壳」**
+
+| 项 | 结论 |
+|---|---|
+| **做了什么** | 两个 UI 候选（Tauri 2.12.7 / Slint 1.12.1）各起一个**空壳**，共用**同一份 core、同一套令牌、同一份键盘契约** ⇒ 使 G1-2 / G1-3 的对比**有可比性** |
+| **契约层** | 新 crate `apps/clipmemory-ui-bridge`（**进主 workspace**）：令牌现解析 / 不可变快照 / command-query 契约 / **单写者串行流** / QuickBar 状态机 / **共享输入序列** |
+| **键盘契约** | `design/interaction.md` §3.1 的「散文」⇒ **16 个代码断言**（`tests/interaction_contract.rs`）⇒ §3.4 的「两候选跑同一份按键行为测试」**已落地** |
+| **同链路对比** | `Scripts/check-ui-candidates-parity.py` ⇒ 两壳规范化文本**逐字节一致**（11 行）+ **反向对照有效** + 令牌**41 个角色逐项一致** |
+| **令牌唯一性** | `Scripts/check-ui-token-uniqueness.py` ⇒ 候选源码**零颜色字面量**（8 个正向对照样本全对） |
+| **候选依赖树（机器校验）** | 候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个（口径与取值见 `stage1-ui-shells.md` §1；由 `check-stage0-doc-contracts.py` 的 `cand_deps` 契约族重算校验） |
+| **⚠️ 候选不进主 workspace** | **实测理由**：两候选依赖树都**有声明 MSRV > 1.85 的包**（个数见上一行的机器校验）⇒ 进主 workspace 会打爆 CI 的 msrv job；且候选**可被淘汰** ⇒ 依赖树不该绑在核心仓 |
+| **⚠️ 代价** | 候选**不在主仓 `cargo test --workspace` 覆盖范围内** ⇒ 需自己的 CI job（**本轮未加**，已登记为待办） |
+| **仓内产物守卫（口径修正）** | `Scripts/check-repo-artifacts.py`（**文件系统口径**）⇒ 「仓内零产物」不再用 git 判定（`target/` 已 gitignore ⇒ git 口径**恒为真**）；`gen/schemas/` 与 `__pycache__/` 列为「允许但**必须确实被 gitignore**」 |
+| **⚠️ 不做选型** | 本步**不给「哪个更好」的结论**（总纲 §5.3：硬门通过后才出 ADR）⇒ 避免变成「没有硬门数据的偏好投票」 |
+
+⇒ 细节见 [`stage1-ui-shells.md`](stage1-ui-shells.md)（含**本轮实测抓到的 9 个真 bug** 与**残余失明区**）。
 
 ### G22 **第三十四轮（2026-11-20）：CLI 版剪贴板管理器落地 + G0-6 口径拍板**
 

@@ -1,0 +1,110 @@
+/* Tauri 候选的样式。
+ *
+ * ⚠️ **本文件不含任何十六进制颜色**（守卫脚本会扫）：
+ *   所有颜色都来自 design/tokens.css（由 Rust 侧解析后注入到 :root）。
+ * ⇒ 两个候选的视觉差异只可能来自「实现」，不可能来自「各写一份颜色」。
+ */
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: var(--surface-base);
+    color: var(--content-primary);
+    font-family: var(--font-sans);
+}
+
+.recall-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    background: var(--surface-raised);
+}
+
+.query-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--surface-overlay);
+    border: 1px solid var(--line-border);
+    border-radius: var(--radius-s);
+}
+
+.query-prompt {
+    color: var(--content-secondary);
+}
+
+.query-text {
+    color: var(--content-primary);
+}
+
+.memory-strip {
+    display: flex;
+    gap: 8px;
+    min-height: 0;
+}
+
+.memory-tile {
+    flex: 0 0 200px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    text-align: left;
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: var(--radius-s);
+    color: var(--content-primary);
+    font-family: inherit;
+}
+
+.memory-tile[data-selected="1"] {
+    background: var(--surface-overlay);
+    border-color: var(--accent-primary);
+}
+
+.tile-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--content-secondary);
+}
+
+.tile-content {
+    color: var(--content-primary);
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.preview {
+    padding: 8px;
+    background: var(--surface-overlay);
+    border: 1px solid var(--line-border);
+    border-radius: var(--radius-s);
+}
+
+.preview[data-open="0"] {
+    display: none;
+}
+
+.preview-title {
+    color: var(--content-primary);
+    font-size: 12px;
+}
+
+.recall-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.status {
+    color: var(--content-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+}

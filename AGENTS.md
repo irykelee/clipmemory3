@@ -319,6 +319,37 @@
       （沿用 R-10）；且**锚点只钉「代码没变过」**，**不**证明「代码测的东西是对的」
       ⇒ 「导入期反制」以外的**语义造假**仍属**代码审查**事项。
 
+  ⇒ ⚠️ **第三十五轮（2026-11-20）：阶段 1 B 线第 3 步 —— 两个 UI 候选的「同链路外壳」**
+    ⇒ 用户拍板「做 UI 外壳」⇒ **Tauri 2.12.7 / Slint 1.12.1** 两个候选各起一个空壳
+      ⇒ 共用**同一份 core、同一套令牌、同一份键盘契约** ⇒ 让 G1-2 / G1-3 的对比**有可比性**
+    ⇒ 新 crate `apps/clipmemory-ui-bridge`（**契约层**，进主 workspace，**只依赖 core**）：
+      令牌现解析（`design/tokens.css` **不抄副本**）/ 不可变快照 / command-query 契约 /
+      **单写者串行命令流**（`SerialWriter`：存储**只被写者线程持有**⇒ 写操作天然串行）/
+      QuickBar 状态机（**纯函数**）/ **共享输入序列**（`trace.rs`）
+    ⇒ ⚠️ **键盘契约从散文变成代码**：`tests/interaction_contract.rs` **16 个断言**
+      （`design/interaction.md` §3.1 的「可测的绑定」+ §3.4 的「两候选跑同一份按键行为测试」）
+    ⇒ ⚠️ **两个候选在独立 workspace**（`apps/ui-candidates/`，**不进主 workspace**）：
+      **实测**两候选依赖树都**有声明 MSRV > 1.85 的包**（个数见下一行的机器校验）⇒ 进主 workspace 会打爆 msrv job
+      ⇒ 候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个（**机器校验**：`check-stage0-doc-contracts.py` 的 `cand_deps` 契约族）
+      ⇒ 代价：候选**不在主仓 `cargo test --workspace` 覆盖范围内**（待加自己的 CI job）
+    ⇒ 对比守卫：`Scripts/check-ui-candidates-parity.py`（**状态层**（视图 JSON）+ **渲染层**（规范化文本）
+      两层逐字节比对 + **反向对照**（**真的再跑一遍比对逻辑**）+ 令牌 41 角色逐项比对）、
+      `Scripts/check-ui-token-uniqueness.py`（候选源码零颜色字面量）
+    ⇒ ⚠️ **本步不做选型**（总纲 §5.3：硬门通过后才出 ADR）⇒ 不给「哪个更好」的结论
+    ⇒ ⚠️ **截图抓到两个真 bug（靠「跑出来 / 看出来」，不是靠文档）**：
+      ① **Tauri 的 `--gui` 没跑 `standard_trace()`** ⇒ 两个候选的窗口**状态不同**
+        （选中项落在不同行）⇒ 而规范化文本比对**抓不到**（它比的是 dump 路径，不是 GUI 路径）
+        ⇒ 修法是**改机制**：三条路径共用一个 `terminal_session` ⇒ GUI 与 dump **不可能再分家**；
+      ② **对比脚本的「反向对照」是自证**（只确认「字符串变了」，**比对逻辑从未被执行**）
+        ⇒ 改成**真的再跑一遍比对逻辑**（实测：弄坏比对逻辑 ⇒ 脚本 rc=1）
+    ⇒ ⚠️ **两候选的参数名现已完全一致**
+      （`--dump` / `--canonical` / `--dump-json` / `--tokens` / `--gui`）
+      ⇒ 原文档写「三个模式、形状一致」而实现里名字不同 ⇒ **文档 ≠ 实现**，已修
+    ⇒ ⚠️ **`gen/schemas` 不入库**（Tauri 构建产物）⇒ 实测「移走 ⇒ 构建 RC=0 ⇒ 原样再生」
+    ⇒ 设计文档：[`docs/design/stage1-ui-shells.md`](docs/design/stage1-ui-shells.md)
+      （含**本轮实测抓到的 9 个真 bug**、门禁抓到的**四处不合格**、**残余失明区**，
+        以及两张**实际渲染截图** `docs/design/stage1-ui-shells-evidence/2026-11-20-gui-{tauri,slint}.png`）
+
   ⇒ ⚠️ **第三十四轮（2026-11-20）：阶段 1 B 线第 2 步 —— CLI 版剪贴板管理器**
     ⇒ 用户拍板「**接真实剪贴板，做成能用的 CLI 版**」⇒ 新 crate `apps/clipmemory-cli`
       （bin 名 `clipmem`）⇒ 真实剪贴板 → 加密落盘 → 检索 → 取回写回，**端到端实测通过**
@@ -336,10 +367,33 @@
 ## 4. 构建与检查
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
-cargo +1.85 build --workspace --locked          # MSRV（edition 2024 的最低要求）
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo fmt --all --check
+# ⚠️ **cargo 产物一律出仓库**（本仓约定）⇒ CARGO_TARGET_DIR 指到仓库外
+#   ⇒ 否则仓内会留下 target/，而它**已被 .gitignore** ⇒ **git status 看不见它**
+#   ⇒ 「仓内干净」用 git 判定**恒为真**（第三十五轮第六轮独立核验 F-2 实测）
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo clippy --workspace --all-targets -- -D warnings
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test --workspace --locked
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo +1.85 build --workspace --locked   # MSRV（edition 2024 的最低要求）
+
+# ⚠️ **本节（§4）跑完仓内不留 target/** ⇒ **两条路径**都要管住：
+#   ① **直接的** cargo 命令 ⇒ 全部**显式钉了** CARGO_TARGET_DIR；
+#   ② **间接调 cargo 的** Python 守卫（文档契约 / 扫描门 / 架构变异 / 性能采集）
+#      ⇒ **各自在脚本内**把产物钉到仓库外
+#      ⇒ ⚠️ 四家对「调用方**已设** CARGO_TARGET_DIR」的处理**不一样**（第八轮核验实测）：
+#        · 文档契约 / 性能采集（stage0-bench）⇒ **尊重**调用方已设值（setdefault）
+#        · 扫描门 / 架构变异 ⇒ **强制覆盖**成各自的仓库外临时目录（更保守 ⇒ 绝不落仓内）
+#        ⇒ **实质结论一致**（产物都在仓库外）⇒ **差别已登记**，不是遗漏
+#   ⚠️ **例外是刻意的、且只限「交互式探针」**（不是门禁 ⇒ 产物落在用户的 checkout
+#     是普通 Rust 行为，不是仓库污染）：
+#     · `README.md` 的两条 `cargo run --bin stage0-probe`
+#     · `tools/stage0-wayland-probe/README.md` 的两条 wayland 探针
+#     · `docs/design/stage0-support-matrix.md` 的两条 `cargo run --bin stage0-probe`
+#   ⇒ **门禁 / 验收 / 复现**类命令一律钉（AGENTS §4、README 的本地门禁、
+#     `stage1-core-minimal-chain.md` §6 验收表）⇒ 判据：**会不会被无人值守地反复跑**。
+
+# 仓内**编译产物**守卫（**文件系统口径** ⇒ 不受 .gitignore 失明影响）
+python3 Scripts/check-repo-artifacts.py            # 仓内无 target/；允许项必须**确实**被 gitignore
+python3 Scripts/check-repo-artifacts.py --self-test # 该守卫的自测（分类 / 扫描 / ignore 判定有牙齿）
 
 # 设计侧守卫
 python3 Scripts/lint-main-window-layout.py                 # 版式守卫（G1-8，**已冻结**）
@@ -359,7 +413,7 @@ python3 Scripts/check-stage0-perf-evidence.py --mutation-suite # 性能证据守
 # 文档里的**可重算数字** ↔ 实测值（依赖链包数 / 测试条数 / 明文标记数）
 python3 Scripts/check-stage0-doc-contracts.py            # 同步契约（CI 的 doc-contracts job 跑）
 python3 Scripts/check-stage0-doc-contracts.py --self-test     # 守卫自带自测
-python3 Scripts/check-stage0-doc-contracts.py --mutation-suite # 文档契约守卫变异套件：**9 条变异**（CI 也跑）  # cm3-count:doc-contracts-mutations=9
+python3 Scripts/check-stage0-doc-contracts.py --mutation-suite # 文档契约守卫变异套件：**12 条变异**（CI 也跑）  # cm3-count:doc-contracts-mutations=12
 
 # 文档里的**条数** ↔ 代码真值（**发现式**：全仓扫标记 ⇒ 新增副本不再失明）
 python3 Scripts/check-count-contracts.py            # 条数契约（CI 的 doc-contracts job 跑）
@@ -388,7 +442,7 @@ bash Scripts/stage0/build.sh            # → ${TMPDIR:-/tmp}/clipmemory3-helper
 
 # Wayland **独立**探针（独立于 arboard；只报「data-control 可用」，
 # ⚠️ 永远不能证明「arboard 走了 Wayland」）
-cargo run --features platform-common/wayland-data-control --bin stage0-wayland-probe
+CARGO_TARGET_DIR=/tmp/cm3-main-target cargo run --features platform-common/wayland-data-control --bin stage0-wayland-probe
 ```
 
 CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `stage1-harness-budget` / `wayland-feature-check` / `probe` 三平台）

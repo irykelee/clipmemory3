@@ -1,0 +1,24 @@
+# ⚠️ **独立的 workspace**（不进主 workspace）—— 实测理由，不是偏好：
+#
+#   · Tauri 2.12.7 的依赖树里有 **30 个包声明 rust-version > 1.85**
+#     （tauri-runtime 2.12.4 → 1.90、uuid → 1.89、darling/time/sha2/icu_* → 1.88、wasip2 → 1.87 …）
+#   · Slint 1.12.1 的依赖树里有 **24 个包声明 rust-version > 1.85**
+#   ⇒ 主 workspace 的 MSRV 1.85 门禁（CI 的 msrv job）**会被候选直接打爆**
+#   ⇒ 候选必须是独立 workspace。
+#
+# 候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个
+#   ⇒ 口径见 docs/design/stage1-ui-shells.md §1（**机器校验**：check-stage0-doc-contracts.py 的 cand_deps 契约族）。
+#
+#   另有一条**语义**理由：候选是**可被淘汰的**（G1-2 要硬门评分，可能两个都淘汰）
+#   ⇒ 候选的依赖树**不该**绑在核心仓的 MSRV / 依赖链契约上。
+#
+#   ⇒ 代价（如实登记）：候选**不在主仓的 workspace 级测试覆盖范围内**
+#   ⇒ 候选**应当**走**自己的 CI job**（.github/workflows/stage0.yml 的 ui-candidates job）
+#   ⇒ ⚠️ **本轮尚未加那个 job**（待办，见 docs/design/stage1-ui-shells.md §8 第 1 条）
+#   ⇒ ⇒ 当前候选的构建 / 对比 / 令牌守卫**一次都没在 CI 里跑过**。
+[workspace]
+resolver = "2"
+members = [
+    "clipmemory-ui-slint",
+    "clipmemory-ui-tauri",
+]

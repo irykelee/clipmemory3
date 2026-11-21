@@ -604,25 +604,27 @@ macOS 27.2.1 / release profile / `--repeat 3`）。
 
 | 命令 | 退出码 | 关键输出 |
 |---|---|---|
-| `cargo fmt --all --check` | **0** | 无 diff |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings` | **0** | 无 warning |
-| `cargo test --workspace --locked` | **0** | **129 passed / 0 failed / 1 ignored**（54+4+9+26+3+33；基线 43 全部保留；ignored = 手动重新钉死 fixture 的那条） |
-| `cargo +1.85 build --workspace --locked` | **0** | `Finished dev profile` |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo fmt --all --check` | **0** | 无 diff |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo clippy --workspace --all-targets --locked -- -D warnings` | **0** | 无 warning |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test --workspace --locked` | **0** | **155 passed / 0 failed / 1 ignored**（54+4+9+26+3+33+26；基线 43 全部保留；ignored = 手动重新钉死 fixture 的那条） |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo +1.85 build --workspace --locked` | **0** | `Finished dev profile` |
 | `python3 Scripts/lint-core-dependencies.py` | **0** | `✅ core/Cargo.toml 无任何依赖声明` + `✅ platform/common、platform/macos、platform/windows、platform/linux 均在 [dependencies] 里声明了 core` |
-| `cargo test -p core --test architecture` | **0** | `4 passed; 0 failed` |
-| `cargo tree -p core --locked` | **0** | 只有 `core v0.1.0` ⇒ **依赖数 0** |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo test -p core --test architecture` | **0** | `4 passed; 0 failed` |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo tree -p core --locked` | **0** | 只有 `core v0.1.0` ⇒ **依赖数 0** |
 | **harness 预算判据自检**：`--max-search-p95-ms 0`（额外） | **1**（**必须非 0**） | `❌ 搜索 P95 超出预算（预算 0.000 ms）` + 逐条「超出多少」 |
 | `python3 Scripts/architecture-mutation-suite.py`（额外） | **0** | `✅ 14/14 条变异全部符合预期`<!--cm3-count:arch-mutations=14--> |
 | `python3 Scripts/check-harness-scan-gate.py`（额外） | **0** | `✅ 3/3 条变异全部符合预期`（M-A 判定分支被删 ⇒ 自检变红 / M-B 生产引用 `Result` 变体 ⇒ 编译不过 / M-C 不失败的 sink ⇒ 编译不过）<!--cm3-count:scan-gate-mutations=3--> |
-| `cargo run --release -p stage1-core-harness -- --self-check-plaintext-gate`（额外） | **1**（**必须非 0**） | `❌ 明文扫描判据失败：存储文件里搜到了 1 处明文` ⇒ 门函数**确实终止进程** |
+| `CARGO_TARGET_DIR=/tmp/cm3-main-target cargo run --release -p stage1-core-harness -- --self-check-plaintext-gate`（额外） | **1**（**必须非 0**） | `❌ 明文扫描判据失败：存储文件里搜到了 1 处明文` ⇒ 门函数**确实终止进程** |
 | `python3 Scripts/check-stage0-plaintext-scan.py --self-test`（额外） | **0** | `✅ 独立扫描器自测通过（3 个用例全部按预期）`<!--cm3-count:plaintext-scan-self-tests=3--> |
 | `python3 Scripts/stage0-corpus.py verify --manifest fixtures/perf-10k/manifest.json --files fixtures/perf-10k/files.sha256`（额外） | **0** | `语料校验 PASS：1001 个文件，10000 条条目，corpus_sha256=9a584c…a313` |
 | `python3 Scripts/check-stage0-doc-contracts.py`（额外） | **0** | `✅ 全部契约一致`（**逐条数字以脚本实测输出为准** ⇒ 这里刻意不复述，避免再造一份手写副本） |
-| `python3 Scripts/check-stage0-doc-contracts.py --mutation-suite`（额外） | **0** | `✅ 9/9 条变异全部符合预期（守卫有牙齿）`（M1–M5/M7–M9 改**文档侧** / M6 改**实测侧**语料 ⇒ 标记数变 ⇒ 报红）<!--cm3-count:doc-contracts-mutations=9--> |
-| `python3 Scripts/check-stage0-doc-contracts.py --self-test`（额外） | **0** | `✅ 自测通过（11 项：1 应绿 + 10 应红且命中预期契约编号）`<!--cm3-count:doc-contracts-self-tests=11--> |
+| `python3 Scripts/check-stage0-doc-contracts.py --mutation-suite`（额外） | **0** | `✅ 12/12 条变异全部符合预期（守卫有牙齿）`（M1–M5/M7–M10 改**文档侧** / M6 改**实测侧**语料 ⇒ 标记数变 ⇒ 报红 / M11 改**实测侧**的 MSRV 比较口径 ⇒ 计数变 ⇒ 报红 / M12 把基线测量的族删掉 ⇒ 变异函数须**干净地 fail-closed**、不得抛裸 traceback）<!--cm3-count:doc-contracts-mutations=12--> |
+| `python3 Scripts/check-stage0-doc-contracts.py --self-test`（额外） | **0** | `✅ 自测通过（12 项：1 应绿 + 11 应红且命中预期契约编号）`<!--cm3-count:doc-contracts-self-tests=12--> |
 | `python3 Scripts/check-count-contracts.py`（额外） | **0** | `✅ 全部条数契约一致`（**逐条数字以脚本实测输出为准** ⇒ 这里刻意不复述） |
 | `python3 Scripts/check-count-contracts-self-test.py`（额外） | **0** | `✅ 本守卫自测通过（45 组断言全部按预期）`<!--cm3-count:count-contracts-self-tests=45--> |
 | `python3 Scripts/check-count-contracts-mutation-runner.py`（额外） | **0** | `✅ 37/37 条变异全部符合预期（守卫有牙齿）`<!--cm3-count:count-contracts-mutations=37--> |
+| `python3 Scripts/check-repo-artifacts.py`（额外） | **0** | `✅ 仓内无编译产物（target/）；允许的构建期产物均已被 gitignore` |
+| `python3 Scripts/check-repo-artifacts.py --self-test`（额外） | **0** | `✅ 自测通过（分类 / 扫描 / 未忽略须报红 / 已忽略不得报红）` |
 
 ⚠️ **「退出码 0」不等于通过** —— 各条判据**限定到哪条路径**：
 

@@ -14,6 +14,14 @@
 | `tests#N` | 测试条数（passed / failed / ignored） | 加一条测试 ⇒ 数字变，文档没变 | `cargo test --workspace --locked` |
 | `markers#N` | 明文标记数（扫描器 / harness） | 语料或派生规则变 ⇒ 数字变，文档没变 | 独立扫描器的 `load_markers()` / harness 的 `MIN_PLAINTEXT_MARKERS` 常量 |
 | `self_counts#N` | **本守卫自己**的条数 | 加一条变异 ⇒ 文档里的「N 条变异」腐烂 | 从**清单长度**算 |
+| `cand_deps#N` | **候选依赖树**统计（外部包数 / 声明 MSRV > 1.85 的个数） | 候选升级依赖 ⇒ 数字变，文档没变 | 候选仓自己的 `cargo metadata --locked` |
+
+⚠️ **`cand_deps` 族的口径有一个 Python 级的坑**（第三十五轮收尾实测）：
+  版本号比较**必须补零到 3 段** ⇒ 否则 `(1, 85, 0) > (1, 85)` 为 **True**
+  ⇒ 声明 `rust-version = "1.85.0"`（**恰好等于** 1.85，**并不超**）的包
+  会被**误计**成「声明 MSRV > 1.85」（实测 Tauri 多算 **7** 个、Slint 多算 **10** 个）
+  ⇒ 第三十五轮独立核验给出的数字正是这样算出来的 ⇒ **数字本身也是错的**
+  ⇒ 该口径已由**变异 M11 钉死**（把比较改成不补零 ⇒ 必须报红）。
 
 ⚠️ **第十六轮独立核验实测**：支持矩阵里「解析包共 66 个 / 外部 60 / 声明 44 / 未声明 16」
 这一行，在**本轮同一个提交里**就已经腐烂（新增 `core-crypto` + `aes-gcm` 等依赖后
@@ -83,6 +91,9 @@ DOC_MATRIX = "docs/design/stage0-support-matrix.md"
 DOC_CHAIN = "docs/design/stage1-core-minimal-chain.md"
 DOC_WORKFLOW = ".github/workflows/stage0.yml"
 DOC_AGENTS = "AGENTS.md"
+DOC_SHELLS = "docs/design/stage1-ui-shells.md"
+DOC_CAND_TOML = "apps/ui-candidates/Cargo.toml"
+DOC_CAND_EVIDENCE = "docs/design/stage1-ui-shells-evidence/2026-11-20-parity.json"
 
 # ── 契约正则 ────────────────────────────────────────────────────────────────
 # ⚠️ 正则锚在**文档自己的措辞**（标签）上，而**不是**锚在数字上
@@ -124,9 +135,36 @@ RE_SELF_TESTS = (
 #: AGENTS.md 里的同一句声明（措辞不同 ⇒ 逐文件短语）
 RE_SELF_MUTATIONS_AGENTS = r"文档契约守卫变异套件：\*\*(\d+) 条变异\*\*"
 
+#: **候选依赖树**统计（4 个捕获组：Tauri 外部包 / Tauri 声明 MSRV>1.85 /
+#: Slint 外部包 / Slint 声明 MSRV>1.85）
+#: ⚠️ **第三十五轮独立核验 M-1**：原文档里的两个包数**复算不出来**
+#:   （声称 834 / 588，实测 466 / 592）⇒ 根因是「整棵合并树」与「单棵候选树」被混为一谈
+#:   ⇒ 现在**口径写死**（见 `measure_candidate_deps`）⇒ 四个数全部可重算。
+RE_CAND_DEPS = (
+    r"候选依赖树：Tauri 外部包 \*\*(\d+)\*\* 个、声明 MSRV > 1\.85 的 \*\*(\d+)\*\* 个；"
+    r"Slint 外部包 \*\*(\d+)\*\* 个、声明 MSRV > 1\.85 的 \*\*(\d+)\*\* 个"
+)
+
 
 class GuardError(Exception):
     """守卫自身出了结构性问题 ⇒ 不得给出「通过」结论。"""
+
+
+def ver_semver(text: str) -> tuple[int, ...]:
+    """版本号 → **补零到 3 段**的可比较元组。
+
+    ⚠️ **必须补零**（第三十五轮收尾实测踩到的坑）：
+      Python 的元组比较是**逐项**比 ⇒ `(1, 85, 0) > (1, 85)` 为 **True**
+      ⇒ **不补零**就会把声明 `rust-version = "1.85.0"`（**恰好等于** 1.85，**不超**）
+      的包**误计**成「声明 MSRV > 1.85」。
+      ⇒ 实测影响：Tauri 多算 **7** 个、Slint 多算 **10** 个
+      ⇒ 这个坑**已经用变异 M11 钉死**（把比较改成不补零 ⇒ 必须报红）。
+    """
+    parts = [int(x) for x in text.split(".")[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
 
 
 # ── 实测（独立路径） ────────────────────────────────────────────────────────
@@ -178,12 +216,7 @@ def measure_depchain() -> dict:
     declared = [p for p in external if p.get("rust_version")]
     undeclared = [p for p in external if not p.get("rust_version")]
 
-    def ver(text: str) -> tuple[int, ...]:
-        parts = [int(x) for x in text.split(".")[:3]]
-        while len(parts) < 3:
-            parts.append(0)
-        return tuple(parts)
-
+    ver = ver_semver
     msrv = ver("1.85")
     offenders = [
         (p["name"], p["version"], p["rust_version"])
@@ -202,6 +235,64 @@ def measure_depchain() -> dict:
         "declared": len(declared),
         "undeclared": len(undeclared),
     }
+
+
+def measure_candidate_deps(ver=ver_semver) -> dict:
+    """从**候选仓自己的** `cargo metadata` 现算候选依赖树统计项。
+
+    ⚠️ **口径必须写死**（第三十五轮独立核验 M-1 实测）：
+      原文档里的两个包数**复算不出来**（声称 834 / 588，实测 466 / 592）
+      ⇒ 根因是「整棵合并树」与「单棵候选树」被混为一谈
+      ⇒ 现在口径固定为：**从候选根沿依赖图遍历**，统计
+        ① `source` 非空（= 外部 crates.io 包）的**唯一包 id** 数；
+        ② 其中 `rust_version > 1.85` 的个数。
+
+    ⚠️ **不复用**文档里的数字 ⇒ 文档是「被测对象」，数字由工具算。
+    ⚠️ 这里**不会**因为「有包超 MSRV」而报错 —— 候选超 MSRV 是**预期的**
+      （正因如此候选才住在独立 workspace）⇒ 只**报数**，不判定。
+    """
+    cand = REPO / "apps" / "ui-candidates"
+    if not (cand / "Cargo.lock").exists():
+        raise GuardError("候选仓没有 Cargo.lock ⇒ 无法测量候选依赖树统计项")
+    proc = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--locked"],
+        cwd=cand, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        raise GuardError(
+            "候选仓 cargo metadata 失败（退出码 %d）⇒ 无法测量候选依赖树统计项：\n%s"
+            % (proc.returncode, proc.stderr.strip()[:800])
+        )
+    meta = json.loads(proc.stdout)
+    packages = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    members = set(meta["workspace_members"])
+    by_name = {p["name"]: p["id"] for p in meta["packages"] if p["id"] in members}
+
+    def reachable(root: str) -> list[str]:
+        seen: set[str] = set()
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            for dep in nodes[current]["deps"]:
+                stack.append(dep["pkg"])
+        return list(seen)
+
+    msrv = ver("1.85")
+    out: dict[str, int] = {}
+    for label, crate in (("tauri", "clipmemory-ui-tauri"), ("slint", "clipmemory-ui-slint")):
+        root = by_name.get(crate)
+        if root is None:
+            raise GuardError("候选仓里找不到 %s ⇒ 无法测量" % crate)
+        external = [packages[i] for i in reachable(root) if packages[i].get("source")]
+        out[label + "_external"] = len(external)
+        out[label + "_msrv_over_1_85"] = sum(
+            1 for p in external if p.get("rust_version") and ver(p["rust_version"]) > msrv
+        )
+    return out
 
 
 def measure_scanner_markers(root: Path | None = None, corpus: Path | None = None) -> dict:
@@ -248,9 +339,19 @@ def measure_tests() -> dict:
     就有一半无法校验。
     ⚠️ 求和覆盖**每一个**二进制（含 doc-test ⇒ 它们各计 0）。
     """
+    # ⚠️ **产物一律指到仓库外**（收尾核验 Low F5 实测）：
+    #   原版不钉 CARGO_TARGET_DIR ⇒ `cargo test` 把产物写进**被审仓库自己的 target/**
+    #   （实测在副本里生成 392 MB）⇒ 违反「产物出仓库」的口径，也让「仓内是否干净」
+    #   这类检查**永远为假**。⇒ 现在：**默认**指到仓库外；
+    #   调用方若已设 CARGO_TARGET_DIR 则**尊重它**（CI 可自选）。
+    env = dict(os.environ)
+    env.setdefault(
+        "CARGO_TARGET_DIR",
+        str(Path(tempfile.gettempdir()) / "cm3-doc-contracts-target"),
+    )
     proc = subprocess.run(
         ["cargo", "test", "--workspace", "--locked"],
-        cwd=REPO, capture_output=True, text=True,
+        cwd=REPO, capture_output=True, text=True, env=env,
     )
     if proc.returncode != 0:
         raise GuardError(
@@ -298,6 +399,23 @@ CONTRACTS: list[tuple[str, str, tuple[str, ...], str]] = [
     (DOC_CHAIN, RE_SELF_MUTATIONS, ("self_mutations", "self_mutations"), "self_counts"),
     (DOC_CHAIN, RE_SELF_TESTS, ("self_tests",), "self_counts"),
     (DOC_AGENTS, RE_SELF_MUTATIONS_AGENTS, ("self_mutations",), "self_counts"),
+    # ⚠️ **第三十五轮独立核验 M-1**：候选依赖树的四个数原先**复算不出来**且**无守卫**
+    #   ⇒ 「修一个要全局扫一遍」：**每一份副本都必须登记**（改任何一份都会报红）。
+    (DOC_SHELLS, RE_CAND_DEPS,
+     ("tauri_external", "tauri_msrv_over_1_85", "slint_external", "slint_msrv_over_1_85"),
+     "cand_deps"),
+    (DOC_CAND_TOML, RE_CAND_DEPS,
+     ("tauri_external", "tauri_msrv_over_1_85", "slint_external", "slint_msrv_over_1_85"),
+     "cand_deps"),
+    (DOC_CAND_EVIDENCE, RE_CAND_DEPS,
+     ("tauri_external", "tauri_msrv_over_1_85", "slint_external", "slint_msrv_over_1_85"),
+     "cand_deps"),
+    (DOC_MATRIX, RE_CAND_DEPS,
+     ("tauri_external", "tauri_msrv_over_1_85", "slint_external", "slint_msrv_over_1_85"),
+     "cand_deps"),
+    (DOC_AGENTS, RE_CAND_DEPS,
+     ("tauri_external", "tauri_msrv_over_1_85", "slint_external", "slint_msrv_over_1_85"),
+     "cand_deps"),
 ]
 
 
@@ -400,14 +518,32 @@ MUTATIONS: list[tuple[str, str, object, str]] = [
         _id_of(DOC_CHAIN, 4),
     ),
     (
+        "M10 改**候选依赖树**的包数（+1）",
+        DOC_SHELLS,
+        lambda t: _bump_group(t, RE_CAND_DEPS, 0),
+        _id_of(DOC_SHELLS, 1),
+    ),
+    (
         "M6 改**语料副本**（实测侧）⇒ 扫描器标记数变 ⇒ 必须报红",
         None,  # ⇒ **实测侧**变异（不是文档侧）
         None,  # 文档侧没有「变换函数」⇒ 由 `_run_corpus_side_mutation` 单独执行
         _id_of(DOC_CHAIN, 2),
     ),
+    (
+        "M11 改**实测侧**的 MSRV 比较口径（不补零 ⇒ 声明 1.85.0 的包被误算成 > 1.85）",
+        "MEASURE:cand_deps",  # ⇒ **实测侧**变异（换的是「怎么比版本号」）
+        None,  # 文档侧没有「变换函数」⇒ 由 `_run_candidate_deps_side_mutation` 单独执行
+        _id_of(DOC_SHELLS, 1),
+    ),
+    (
+        "M12 把基线测量的族删掉 ⇒ 变异函数必须**干净地 fail-closed**（不得抛裸 traceback）",
+        "META:missing-family",  # ⇒ **否定式**变异（断言的是「不得崩」）
+        None,
+        "",  # ⇒ 否定式断言不命中任何契约编号
+    ),
 ]
 
-#: 本守卫自己的变异条数（**清单长度** ⇒ 9 条，M6 也在清单里）
+#: 本守卫自己的变异条数（**清单长度** ⇒ 不手写数字 ⇒ 改清单即改声明）
 #: ⚠️ **第二十三轮独立核验（F3）**：原先是 `len(MUTATIONS) + 1` ——
 #:   那个「+1」把「M6 存在」硬编码成了补偿数字 ⇒ 删掉 M6 的实现后，
 #:   声明的条数与**实际执行**的条数分家，而守卫**自己宣称 9/9 全绿**。
@@ -456,6 +592,9 @@ SELF_TEST_SPECS: list[tuple[str, object, str | None]] = [
      lambda base: {**base, DOC_WORKFLOW: base[DOC_WORKFLOW].replace(
          "harness 自带的 5 条", "harness 自带的 6 条")},
      _id_of(DOC_WORKFLOW, 2)),
+    ("S12 改**候选依赖树**的包数 ⇒ 必须报红且命中 cand_deps 契约",
+     lambda base: {**base, DOC_SHELLS: base[DOC_SHELLS].replace("外部包 **466**", "外部包 **467**")},
+     check_ids()[(DOC_SHELLS, RE_CAND_DEPS)]),
     ("S11 改**本守卫自己**的条数声明 ⇒ 必须报红且命中 self_counts 契约",
      lambda base: {**base, DOC_CHAIN: base[DOC_CHAIN].replace(
          f"✅ {SELF_MUTATION_COUNT}/{SELF_MUTATION_COUNT} 条变异",
@@ -466,6 +605,12 @@ SELF_TEST_SPECS: list[tuple[str, object, str | None]] = [
 #: 本守卫**自测**的用例数（**算出来** ⇒ 加一条用例不必手改任何数字）
 SELF_TEST_COUNT = len(SELF_TEST_SPECS)
 
+#: **候选依赖树**契约的合成文本（5 个副本共用同一句话 ⇒ 措辞漂移会立刻失配报红）
+GOOD_CAND_DEPS = (
+    "候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；"
+    "Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个\n"
+)
+
 GOOD_MATRIX = (
     "| 依赖链 MSRV | 解析包共 **10** 个（含 **2** 个本仓 crate）"
     "⇒ 外部依赖 **8** 个；其中 **6** 个声明了 `rust-version`"
@@ -473,6 +618,7 @@ GOOD_MATRIX = (
     "| MSRV 1.85 测试 | `cargo +1.85 test --workspace --locked` → "
     "10 passed / 0 failed / 1 ignored |\n"
     "harness 自带 5 条 / 独立扫描器 40 条\n"
+    + GOOD_CAND_DEPS
 )
 GOOD_CHAIN = (
     "cargo test --workspace --locked → **10 passed / 0 failed / 1 ignored**\n"
@@ -486,7 +632,11 @@ GOOD_CHAIN = (
 GOOD_WORKFLOW = (
     "#   （独立扫描器 40 条，⚠️ 远多于 harness 自带的 5 条）⇒ 覆盖更全。\n"
 )
-GOOD_AGENTS = f"文档契约守卫变异套件：**{SELF_MUTATION_COUNT} 条变异**\n"
+GOOD_AGENTS = f"文档契约守卫变异套件：**{SELF_MUTATION_COUNT} 条变异**\n" + GOOD_CAND_DEPS
+
+GOOD_SHELLS = GOOD_CAND_DEPS
+GOOD_CAND_TOML = GOOD_CAND_DEPS
+GOOD_CAND_EVIDENCE = GOOD_CAND_DEPS
 
 GOOD_MEASURED = {
     "depchain": {
@@ -496,6 +646,10 @@ GOOD_MEASURED = {
     "tests": {"passed": 10, "failed": 0, "ignored": 1},
     "scanner_markers": {"scanner_markers": 40},
     "harness_markers": {"harness_markers": 5},
+    "cand_deps": {
+        "tauri_external": 466, "tauri_msrv_over_1_85": 30,
+        "slint_external": 592, "slint_msrv_over_1_85": 24,
+    },
 }
 
 BASE_TEXTS = {
@@ -503,13 +657,49 @@ BASE_TEXTS = {
     DOC_CHAIN: GOOD_CHAIN,
     DOC_WORKFLOW: GOOD_WORKFLOW,
     DOC_AGENTS: GOOD_AGENTS,
+    DOC_SHELLS: GOOD_SHELLS,
+    DOC_CAND_TOML: GOOD_CAND_TOML,
+    DOC_CAND_EVIDENCE: GOOD_CAND_EVIDENCE,
 }
+
+
+def measure_all_isolated() -> tuple[dict, dict]:
+    """逐族测量 ⇒ **一个族崩了不影响别的族** ⇒ 返回 (measured, errors)。
+
+    ⚠️ **为什么要有这个**（第三十五轮收尾独立核验 Low-2 实测）：
+      原版 `mutation_suite()` 直接调 `measure_all()` ⇒ 任何一族抛 GuardError
+      ⇒ 整个套件崩成**裸 traceback** ⇒ 崩在别的族上时，
+      **本该归因的那条变异永远不出现**（核验员实测：改坏 MSRV 比较口径 ⇒
+      崩在 `measure_depchain`，而 M11 那行根本没跑）
+      ⇒ 这正是「被别的契约顶包」的形态。
+    """
+    measured: dict = {}
+    errors: dict = {}
+    for kind, fn in (
+        ("depchain", measure_depchain),
+        ("cand_deps", measure_candidate_deps),
+        ("tests", measure_tests),
+        ("scanner_markers", measure_scanner_markers),
+        ("harness_markers", measure_harness_markers),
+    ):
+        try:
+            measured[kind] = fn()
+        except Exception as exc:  # noqa: BLE001  # ⚠️ **不只 GuardError**（收尾核验 Low F2 实测）
+            #   原版只 catch GuardError ⇒ 注入一个语法错误就会让整套件崩成裸 traceback
+            #   ⇒ docstring 里「一个族崩了不影响别的族」就是**空头承诺**
+            errors[kind] = f"{type(exc).__name__}: {exc}"
+    measured["self_counts"] = {
+        "self_mutations": SELF_MUTATION_COUNT,
+        "self_tests": SELF_TEST_COUNT,
+    }
+    return measured, errors
 
 
 def measure_all() -> dict:
     """跑一遍全部取数器（一次）⇒ 供比较用。"""
     return {
         "depchain": measure_depchain(),
+        "cand_deps": measure_candidate_deps(),
         "tests": measure_tests(),
         "scanner_markers": measure_scanner_markers(),
         "harness_markers": measure_harness_markers(),
@@ -527,8 +717,21 @@ def run_checks(doc_texts: dict[str, str], measured: dict) -> list[str]:
     """
     problems: list[str] = []
     ids = check_ids()
+    # ⚠️ **缺测量的族要统一报、且前缀不能撞契约编号**（第三十五轮收尾独立核验 Low-2 实测）：
+    #   原版在「取数器没有结果」时仍以 `[<契约编号>]` 开头 ⇒ **别的契约的变异**
+    #   会「顶包」命中它 ⇒ 归因丢失（核验员实测：改坏 MSRV 比较口径时，
+    #   崩在 `measure_depchain`，M11 自己那行**永不出现**）。
+    # ⇒ 现在：缺哪个族就统一报一条 `[测量失败] …`，并**跳过**该族的逐条比对
+    #   ⇒ 命中不了任何契约编号 ⇒ 变异归因不会被顶包。
+    missing_kinds = {kind for (_r, _p, _f, kind) in CONTRACTS if kind not in measured}
+    for kind in sorted(missing_kinds):
+        problems.append(
+            f"[测量失败] 取数器 {kind!r} 没有结果 ⇒ 该族的契约**本轮无法校验**"
+        )
     for rel, pattern, fields, kind in CONTRACTS:
         cid = ids[(rel, pattern)]
+        if kind in missing_kinds:
+            continue
         text = doc_texts.get(rel)
         if text is None:
             problems.append(f"[{cid}] {rel}：读不到（文件不存在？）")
@@ -606,6 +809,23 @@ def self_test() -> int:
 
 # ── 变异套件 ────────────────────────────────────────────────────────────────
 
+def _measured_or_fail(measured: dict, kind: str) -> tuple[bool, object]:
+    """取基线测量族；**缺族**时返回 (False, 原因) —— **绝不抛 KeyError**。
+
+    ⚠️ **为什么必须有这个**（第六轮独立核验 F-1 实测）：
+      `measure_all_isolated()` 会**吞掉**取数器的非 GuardError 异常 ⇒ 该族**缺键**
+      ⇒ 变异函数里直接 `measured["cand_deps"]` ⇒ **KeyError 裸 traceback**
+      ⇒ failures 列表**来不及打印** ⇒ 本该归因的那条变异**静默消失**
+      （这正是本轮 Low-2 声称已堵的病种：族级 catch 补上了，**变异内部又开了个口子**）
+    ⇒ 这里**统一 fail-closed**：缺族 ⇒ 该条变异判「不成立」+ 说清原因，**不抛异常**。
+    """
+    if kind not in measured:
+        return False, (
+            "基线测量**缺少 %r 族** ⇒ 该族本轮未测成 ⇒ 变异无法判定（fail-closed）" % kind
+        )
+    return True, measured[kind]
+
+
 def _run_corpus_side_mutation(measured: dict, base_texts: dict,
                               expect_cid: str) -> tuple[bool, str]:
     """M6「实测侧活性」：在**临时目录**里改一份语料副本 ⇒ 扫描器标记数变 ⇒ 必须报红。
@@ -620,6 +840,9 @@ def _run_corpus_side_mutation(measured: dict, base_texts: dict,
       ⇒ 改为在**临时目录**里放一份语料副本再改它
         （`load_markers()` 只需要该目录下的 `entries.jsonl`）。
     """
+    ok, base = _measured_or_fail(measured, "scanner_markers")
+    if not ok:
+        return False, str(base)
     corpus_workdir = Path(tempfile.mkdtemp(prefix="cm3-doccontracts-mut-corpus-"))
     corpus = corpus_workdir / "corpus"
     corpus.mkdir()
@@ -630,7 +853,7 @@ def _run_corpus_side_mutation(measured: dict, base_texts: dict,
         entries.write_text("\n".join(lines[:-200]) + "\n", encoding="utf-8")
         copy_measured = dict(measured)
         copy_measured["scanner_markers"] = measure_scanner_markers(REPO, corpus)
-        if copy_measured["scanner_markers"] == measured["scanner_markers"]:
+        if copy_measured["scanner_markers"] == base:
             return False, "改副本语料（去掉 200 行）后标记数**没变** ⇒ 变异前提不成立"
         problems = run_checks(base_texts, copy_measured)
         if not problems:
@@ -642,12 +865,110 @@ def _run_corpus_side_mutation(measured: dict, base_texts: dict,
             )
         return True, (
             f"改语料副本（实测侧）⇒ 标记数 "
-            f"{measured['scanner_markers']['scanner_markers']} → "
+            f"{base['scanner_markers']} → "
             f"{copy_measured['scanner_markers']['scanner_markers']} "
             f"⇒ 命中 {expect_cid}"
         )
     finally:
         shutil.rmtree(corpus_workdir, ignore_errors=True)
+
+
+def _run_candidate_deps_side_mutation(measured: dict, base_texts: dict,
+                                     expect_cid: str) -> tuple[bool, str]:
+    """M11「MSRV 比较口径活性」：把版本比较改成**不补零** ⇒ 计数变 ⇒ 必须报红。
+
+    ⚠️ **为什么这条必须存在**（第三十五轮收尾实测）：
+      Python 的元组比较是**逐项**比 ⇒ `(1, 85, 0) > (1, 85)` 为 **True**
+      ⇒ **不补零**就会把声明 `rust-version = "1.85.0"`（**恰好等于** 1.85，**不超**）
+      的包**误计**成「声明 MSRV > 1.85」⇒ 实测 Tauri 多算 **7** 个、Slint 多算 **10** 个
+      ⇒ 而第三十五轮独立核验给出的数字正是这样算出来的
+      ⇒ 所以**口径本身必须有牙齿**：否则下一次有人「简化」这个比较函数，
+      数字会静默变错，而**没有任何守卫会报红**。
+    ⚠️ **M11 能覆盖什么、不能覆盖什么**（实测，见 §2 的收尾核验）：
+      · **覆盖**：有人把「怎么比版本号」这段逻辑改坏（删掉补零等），
+        而**基线仍是补零口径** ⇒ M11 看到计数变了 ⇒ 报红并命中 cand_deps 契约。
+      · **不覆盖**：有人把**基线口径本身**改坏 ⇒ 此时 M11 的前后两次测量
+        **用的是同一个错口径** ⇒ 计数「没变」⇒ M11 如实报「变异前提不成立」
+        （这是**如实报告**，不是漏报）。
+        ⇒ 而这条路径由**另一道门**兜住：`measure_depchain()` 会发现主仓里出现
+          「声明恰好 1.85.0 的包」⇒ GuardError ⇒ 本轮结论不成立（fail-closed）
+          ⇒ 实测：改坏补零后，套件干净地报出「依赖链里有 3 个包的 rust-version > 1.85」
+          并**列出包名**（hashbrown 0.17.1 / image 0.25.9 / moxcms 0.7.11）。
+      ⇒ 两道门合起来：**口径错 ⇒ 一定红**，且**归因说得清是哪一族、为什么**。
+      ⇒ ⚠️ 另：修好后 `run_checks()` 对**缺测量**的族统一用 `[测量失败]` 前缀
+        ⇒ **不撞契约编号** ⇒ 别的族崩了也不会「顶包」到某条变异的归因上。
+    """
+
+    ok, base = _measured_or_fail(measured, "cand_deps")
+    if not ok:
+        return False, str(base)
+
+    def broken_ver(text: str) -> tuple[int, ...]:
+        # ⚠️ 刻意**不补零**（这就是那个坑）
+        return tuple(int(x) for x in text.split("."))
+
+    copy_measured = dict(measured)
+    try:
+        copy_measured["cand_deps"] = measure_candidate_deps(ver=broken_ver)
+    except GuardError as exc:
+        return False, f"改口径后测量失败（GuardError）：{exc}"
+    if copy_measured["cand_deps"] == base:
+        return False, (
+            "把 MSRV 比较改成不补零后**计数没变** ⇒ 变异前提不成立"
+            "（⚠️ 「没变」有**两种**可能，**不能只说一种**（收尾核验 E1 实测指出的旧文案错误）："
+            "① 依赖树里**没有**声明恰好 1.85.0 的包 ⇒ 两种口径结果**本来就相同**"
+            "⇒ 这条变异**测不出东西**；"
+            "② **基线口径本身已经不补零** ⇒ 前后两次用的是同一个错口径 ⇒ 变异无效。"
+            "② 这种情形由 `measure_depchain()` 的 fail-closed 兜住："
+            "它会报出「依赖链里有 N 个包的 rust-version > 1.85」并**列出包名**。"
+            "⇒ 两种都**不构成**「口径被改坏」的证据 ⇒ 本条变异**不成立**。）"
+        )
+    problems = run_checks(base_texts, copy_measured)
+    if not problems:
+        return False, "本应报红，却一条问题都没有 ⇒ 守卫恒绿"
+    if not any(p.startswith(f"[{expect_cid}]") for p in problems):
+        return False, (
+            f"报红了，但**没命中预期契约 {expect_cid}** ⇒ "
+            f"实际命中：{[p.split(']')[0] for p in problems]}"
+        )
+    return True, (
+        f"把 MSRV 比较改成不补零（实测侧）⇒ Tauri "
+        f"{base['tauri_msrv_over_1_85']} → "
+        f"{copy_measured['cand_deps']['tauri_msrv_over_1_85']} / Slint "
+        f"{base['slint_msrv_over_1_85']} → "
+        f"{copy_measured['cand_deps']['slint_msrv_over_1_85']}"
+        f" ⇒ 命中 {expect_cid}"
+    )
+
+
+def _run_missing_family_failclosed_check(base_texts: dict) -> tuple[bool, str]:
+    """M12：基线测量**缺族**时，两个变异函数必须**干净地 fail-closed**。
+
+    ⚠️ **为什么这条必须存在**（第六轮独立核验 F-1 实测）：
+      `measure_all_isolated()` 会**吞掉**取数器的非 GuardError 异常 ⇒ 族**缺键**
+      ⇒ 变异函数里直接 `measured["cand_deps"]` ⇒ **KeyError 裸 traceback**
+      ⇒ failures 列表在 traceback 前**永不打印** ⇒ 本该归因的那条变异**静默消失**
+      （这正是本轮 Low-2 声称已堵的病种：族级 catch 补上了，**变异内部又开了个口子**）
+    ⇒ 本条变异把这条路径**钉死**：去掉 `_measured_or_fail` ⇒ 这里当场报红。
+    """
+    empty: dict = {}
+    for label, fn in (
+        ("M6 语料侧", lambda: _run_corpus_side_mutation(empty, base_texts, "")),
+        ("M11 依赖树侧", lambda: _run_candidate_deps_side_mutation(empty, base_texts, "")),
+    ):
+        try:
+            ok, detail = fn()
+        except Exception as exc:  # noqa: BLE001  # ⚠️ 这里就是要抓「抛异常」
+            return False, (
+                "%s变异在基线**缺族**时抛了 %s: %s ⇒ 裸 traceback ⇒ "
+                "failures 列表来不及打印 ⇒ 归因丢失"
+                % (label, type(exc).__name__, exc)
+            )
+        if ok:
+            return False, "%s变异在基线**缺族**时竟判「成立」⇒ 守卫形同虚设" % label
+        if "缺少" not in detail:
+            return False, "%s变异缺族时的说明没点名缺族：%r" % (label, detail)
+    return True, "基线缺族时两个变异函数都**干净地 fail-closed**（无裸 traceback）"
 
 
 def mutation_suite() -> int:
@@ -662,15 +983,40 @@ def mutation_suite() -> int:
         copy = Path(tmp) / "repo"
         # ⚠️ 排除 `target` / `.git` ⇒ 副本只含源码与文档（否则会拷走几个 GB）
         shutil.copytree(REPO, copy, ignore=shutil.ignore_patterns("target", ".git"))
+        # ⚠️ **要覆盖全部契约文档**（不只 MUTATIONS 提到的那些）
+        #   ⇒ 否则新登记的契约在变异套件里**读到空** ⇒ 报「读不到」
+        #   ⇒ 变异套件会带着**与被测变异无关**的问题跑（噪声）
         base_texts = {
             rel: (copy / rel).read_text(encoding="utf-8")
-            for rel in {m[1] for m in MUTATIONS if m[1] is not None}
+            for rel in {c[0] for c in CONTRACTS}
+            if (copy / rel).exists()
         }
         # 实测值在**真实仓库**上量一次（不跑 cargo test ⇒ 避免在副本里重编）
-        measured = measure_all()
+        # ⚠️ **逐族隔离**（第三十五轮收尾独立核验 Low-2）：一个族崩了，
+        #   别的族仍要能测 ⇒ 否则崩在 `measure_depchain` 时 M11 的归因就丢了
+        measured, measure_errors = measure_all_isolated()
 
         executed = 0
         for name, rel, transform, expect_cid in MUTATIONS:
+            if rel == "MEASURE:cand_deps":
+                # ── M11「MSRV 比较口径活性」：改**实测侧的口径** ⇒ 计数变 ⇒ 必须报红
+                ok, detail = _run_candidate_deps_side_mutation(
+                    measured, base_texts, expect_cid)
+                if ok:
+                    executed += 1
+                    print(f"✅ {name} ⇒ {detail}")
+                else:
+                    failures.append(f"{name}：{detail}")
+                continue
+            if rel == "META:missing-family":
+                # ── M12「缺族须 fail-closed」：断言的是「**不得崩**」
+                ok, detail = _run_missing_family_failclosed_check(base_texts)
+                if ok:
+                    executed += 1
+                    print(f"✅ {name} ⇒ {detail}")
+                else:
+                    failures.append(f"{name}：{detail}")
+                continue
             if rel is None:
                 # ── M6「实测侧活性」：改**语料副本** ⇒ 扫描器标记数变 ⇒ 必须报红
                 #   ⚠️ 前面的变异改的是**文档侧**；这条改的是**实测侧**
@@ -700,6 +1046,12 @@ def mutation_suite() -> int:
             else:
                 executed += 1
                 print(f"✅ {name} ⇒ 命中 {expect_cid}")
+
+        # ⚠️ 测量失败的族 ⇒ **本轮结论不成立** ⇒ 如实报红（而不是静默跳过）
+        for kind, message in sorted(measure_errors.items()):
+            failures.append(
+                f"测量族 {kind!r} 测量失败 ⇒ 本轮结论不成立：{message}"
+            )
 
         # ⚠️ **实际执行条数必须等于清单长度**（第二十三轮独立核验 F3 的修复）：
         #   「声明的条数」与「真的跑了多少条」分家 ⇒ 守卫会宣称 N/N 全绿而其实少跑一条。

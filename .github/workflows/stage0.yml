@@ -279,6 +279,16 @@ jobs:
       #   但「自测本身跑不跑得通」必须有人执行 ⇒ 进 CI 才有 CI 级证据。
       - name: 该守卫的自测（解析与判定逻辑没坏）
         run: python3 Scripts/check-count-contracts-self-test.py
+      # ⚠️ **仓内编译产物守卫**（第三十五轮第六轮独立核验 F-2 ⇒ 改机制）：
+      #   `target/` 早已在 .gitignore ⇒ **git status 永远看不见它**
+      #   ⇒ 「仓内干净」用 git 判定**恒为真** ⇒ 污染可以无声发生
+      #   ⇒ 这里用**文件系统口径**判：仓内不得有 target/；
+      #   而 gen/schemas/ 与 __pycache__/ 允许存在，但**必须确实被 gitignore**
+      #   （否则 `git add -A` 会把它们带进库）
+      - name: 仓内编译产物守卫（文件系统口径）
+        run: python3 Scripts/check-repo-artifacts.py
+      - name: 该守卫的自测（分类 / 扫描 / ignore 判定有牙齿）
+        run: python3 Scripts/check-repo-artifacts.py --self-test
 
   stage1-harness-budget:
     # ⚠️ **搜索 P95 预算必须有人执行**（2026-11-17 第十轮独立核验 H-1 修法）。
