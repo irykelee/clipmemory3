@@ -5,7 +5,8 @@
 > **本文件只做两件事**：给出**逐项判定**与**证据定位**。
 >
 > ⚠️ **本文件不复述任何实测数字** —— 数字的唯一出处是
->   `docs/design/stage1-ui-hard-gates-evidence/2026-11-21-hard-gates.json`（**机器产出**）。
+>   `docs/design/stage1-ui-hard-gates-evidence/` 里**文件名最新**的那份 `*-hard-gates.json`（**机器产出**）
+>   ⇒ 守卫 `Scripts/check-ui-hard-gates-doc.py` **也是按文件名取最新** ⇒ 判定与证据不会错位。
 >   理由：同一个数字在多处复述 ⇒ 一旦腐烂就会出现「两份实测说法互相矛盾」，而**没有任何守卫会红**。
 >   ⇒ 下面每个判定都指向 JSON 里的具体 check id。
 >
@@ -28,7 +29,8 @@
 **通过之后**才比较内存 / CPU / 冷启动 / 帧时间 / 包体积 / 开发成本。
 ⇒ 本文件**不给「哪个更好」的结论**；
    只有某候选**全项通过**，才允许出选型 ADR 与并排样稿。
-⇒ **本轮两个候选都还有未测项** ⇒ **不出 ADR**（见 `5）。
+⇒ **本轮两个候选都还有未测项** ⇒ **不出选型 ADR**（见 `5`）。
+⇒ **放行判定**另见 [`stage1-release-adr.md`](stage1-release-adr.md)（ID-V3-0012）—— ⚠️ **它不是选型 ADR**，只是「能不能放行」的判定与阻塞项清单。
 
 ---
 
@@ -194,8 +196,10 @@
 | **候选进 CI**（**流程闸**：硬门 ⑥ 的「减少动态效果」判据**依赖**它 ⇒ 判据与编译器**两道**才成立） | 仓里**没有**候选的 CI job ⇒ 「`.slint` 真被编译」这道闸今天只靠本地构建 | 给 `apps/ui-candidates/` 加 CI job：构建两个候选 ＋ 跑判据自测 ＋ 跑 `Scripts/check-slint-motion-reachability.py`（⇒ 详见 `3.1` 的收口论证） |
 
 ⇒ **因为 ① 与 ③ 仍有未测项 ⇒ 两个候选都还不能判定「全项通过」**
-  ⇒ **本轮不出选型 ADR**（总纲 `5.3：未测 ≠ 通过）
+  ⇒ **本轮不出选型 ADR**（总纲 `5.3` 的原文是「**通过硬门后**……最终产出选型 ADR」；
+    而「**未测 ≠ 通过**」是**本仓的口径**（出处见 `1` 的判定口径表）—— ⚠️ **不是总纲原文**）
   ⇒ **并排样稿只做「实现差异的展示」**，不作为选型依据。
+  ⇒ **放行判定与阻塞项清单**见 [`stage1-release-adr.md`](stage1-release-adr.md)（ID-V3-0012）。
 
 ---
 
@@ -274,7 +278,8 @@ swiftc -O -o /tmp/axdump Scripts/stage0/ax/axdump.swift
 |---|---|
 | `Scripts/collect-ui-hard-gates.py` | **硬门证据采集**（判定口径都在代码里） |
 | `Scripts/check-slint-motion-reachability.py` | **残余失明区可达性实测**（真编译 Slint 编译器 ⇒ 逐个形态验「判据被骗 + 编译通过 ⇒ 可达」） |
-| `docs/design/stage1-ui-hard-gates-evidence/2026-11-21-hard-gates.json` | **数字的唯一出处**（机器产出） |
+| `docs/design/stage1-ui-hard-gates-evidence/<文件名最新>-hard-gates.json` | **数字的唯一出处**（机器产出；守卫按文件名取最新 ⇒ 仓内若并存旧份，**以最新那份为准**） |
+| `docs/design/stage1-release-adr.md` | **阶段 1 放行判定 ADR**（ID-V3-0012）：G1-2 逐句对照、阻塞项清单与关闭条件、**不含选型结论** |
 | `docs/design/stage1-ui-hard-gates-evidence/baseline/` | 视觉回归基线图 |
 | `apps/clipmemory-ui-bridge/src/corpus.rs` | 10K 确定性语料（两个候选共用） |
 | `apps/clipmemory-ui-bridge/src/bench.rs` | 会话层基准（**共享** ⇒ 不构成候选差异） |

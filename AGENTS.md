@@ -56,7 +56,7 @@
 | G0-4 | ⛔ 未完成 |
 | G0-5 | ⚠️ 未满足（Wayland 需真实桌面实测；⚠️ 探针的 `display_server` 是**环境变量推断** ≠ arboard 实际后端 ⇒ 报 "wayland" 不算证据） |
 | G0-6 | ◐ 部分完成（**10K 语料契约已落**（固定种子确定性生成、`corpus_sha256` 机器可校验）+ **一次性能基线已采** + **参考硬件信息 / 2.x 安装包体积已采**（2026-11-17，只读采集，证据 `docs/design/stage0-perf/2026-11-17/`）；仍缺**应用级**基线 —— 冷启动/常驻内存/空闲 CPU/列表滚动帧时间/3.0 安装包体积；**2026-11-17 更新**：core 最小可运行链路已落地 ⇒ **3.0 侧已有链路级实测数**（10K 插入 / 保存 P95 / 搜索 P95，见 `docs/design/stage1-core-minimal-chain.md`）⇒ 但**链路级 ≠ 应用级**，**不得**填进 §11 的 3.0 目标栏（那属 G2-4/G2-5）；**2.x 侧**那 5 项按用户 2026-11-20 拍板**降级为「参考基线」⇒ 不再采集**） |
-| G1-2 | ⚠️ **进行中**（第三十六轮）—— 六条硬门的**可复现证据**已采集，逐项判定与证据定位见 [`docs/design/stage1-ui-hard-gates.md`](docs/design/stage1-ui-hard-gates.md) ⇒ **两个候选都还有未测项**（三平台 / 真机 IME / 真实 AT / 7 语种）⇒ **不满足**「全项通过」⇒ **不出选型 ADR**；并排样稿只作「实现差异展示」，**不作**选型依据 |
+| G1-2 | ⛔ **未满足**（2026-11-23 评估已完成，判定未满足）—— 硬门的**评估部分已完成**（两个候选的逐项判定 + 机器可复现证据，见 [`docs/design/stage1-ui-hard-gates.md`](docs/design/stage1-ui-hard-gates.md)）⇒ **两个候选都还有未测项**（三平台 / 真机 IME / 真实 AT / 7 语种 / Slint 基线 CJK）⇒ **不满足**「全项通过」⇒ **不出选型 ADR** ⇒ **阶段 1 不放行**；放行判定、阻塞项清单与关闭条件见 [**放行判定 ADR（ID-V3-0012）**](docs/design/stage1-release-adr.md)；并排样稿只作「实现差异展示」，**不作**选型依据 |
 | G1-6 | ◐ 部分完成（深浅色重拍未做） |
 | **G1-7** | 🟢 **已定稿**（2026-11-16，令牌值已落盘） |
 | **G1-8** | 🟢 **已定稿**（主窗口形态：双形态 + 手动切换 + 零预留） |
@@ -561,6 +561,7 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-
 | `docs/design/stage0-perf-2x-baseline-plan.md` | G0-6 的口径与 2.x 基线的**隔离方案**（✅ **已拍板：降级为「参考基线」**） |
 | `docs/design/stage0-raw-representation-matrix.md` | **原始表示差异清单**（G0-2）—— 四种表示 × 平台的原生格式/读法/写法/独占语义 |
 | `docs/design/stage1-entry-plan.md` | **阶段 1 入口方案**（阶段 0 收尾清单 + 可并行的起步动作） |
+| `docs/design/stage1-release-adr.md` | **阶段 1 放行判定 ADR**（ID-V3-0012）：G1-2 硬门评估结论 + 阻塞项清单与关闭条件（**不含选型结论**） |
 | `Scripts/stage0/` | G0-1 的人工测试 helper（按 `ax`/`window`/`clipboard`/`ime`/`color` 分目录 + `build.sh` + `README.md`） |
 | `tools/stage0-wayland-probe/` | Wayland data-control **独立**探针（`README.md` 写死了「arboard 实际后端 = 不可观测」的判据） |
 | `docs/design/ui-lock-contract.md` | 应用锁语义契约（锁定态可见性，与令牌正交） |

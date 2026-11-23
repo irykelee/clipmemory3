@@ -44,6 +44,13 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "design", "stage1-ui-hard-gates.md")
+
+#: **放行判定 ADR**（ID-V3-0012）—— 它的判定表**同样**必须能由证据 JSON 现算出来。
+#: ⚠️ 为什么要有这一道（第三十九轮独立核验 Medium 实测）：
+#:   守卫原先**只**对账 `stage1-ui-hard-gates.md` 那**一份** ⇒ ADR 里的
+#:   **复制品**没有任何守卫覆盖 ⇒ 重采证据后它会**静默腐烂**
+#:   （两份实测说法互相矛盾，而没有任何守卫会红 —— 本仓铁律）。
+ADR = os.path.join(ROOT, "docs", "design", "stage1-release-adr.md")
 EVIDENCE_DIR = os.path.join(ROOT, "docs", "design", "stage1-ui-hard-gates-evidence")
 
 #: 硬门编号（**与总纲 `5.3 的六条一一对应**；顺序 = 文档表格里的顺序）。
@@ -512,6 +519,12 @@ def self_test() -> int:
     if not evidence or not os.path.isfile(DOC):
         print("SKIP: 没有判定表文档或证据 JSON ⇒ 自测跳过")
         return 0
+    # ⚠️ **ADR 缺失 ⇒ 报红，不 SKIP**（第三十九轮独立核验 N-1 实测）：
+    #   原先把 ADR 也放进 SKIP 条件 ⇒ ADR 被删时 `--self-test` **静默通过**（退出码 0）
+    #   ⇒ 该命令单独跑**察觉不到** ADR 消失 ⇒ fail-closed：缺了就该红。
+    if not os.path.isfile(ADR):
+        print(f"FAIL: 放行判定 ADR 不存在：{ADR} ⇒ 自测必须能验它的对账 ⇒ 不许 SKIP")
+        return 1
 
     work = tempfile.mkdtemp(prefix="cm3-hard-gates-doc-selftest-")
     try:
@@ -524,6 +537,14 @@ def self_test() -> int:
             print(f"FAIL: 未经改动的副本就有问题 ⇒ 守卫本身不对：{base}")
             return 1
         print("OK: 未改动的副本通过（基准）")
+
+        adr_copy = os.path.join(work, "adr.md")
+        shutil.copyfile(ADR, adr_copy)
+        base_adr = check_adr_table(adr_copy, json_copy)
+        if base_adr:
+            print(f"FAIL: 未改动的 ADR 副本就有问题 ⇒ 守卫本身不对：{base_adr}")
+            return 1
+        print("OK: 未改动的 ADR 副本通过（基准）")
 
         cases = []
 
@@ -712,6 +733,41 @@ def self_test() -> int:
                      check_doc(doc_copy, json_copy))
                 )
 
+        # ⑯ **放行判定 ADR 的判定表**改成与证据不符 ⇒ 必须报
+        #    （第三十九轮独立核验 Medium 实测：守卫原先只对账**一份**文档
+        #      ⇒ ADR 里的复制品是**无人看守**的 ⇒ 会静默腐烂）
+        shutil.copyfile(ADR, adr_copy)
+        text = open(adr_copy, encoding="utf-8").read()
+        lines = text.splitlines()
+        picked_adr = False
+        for index, line in enumerate(lines):
+            if not line.startswith("| ② |"):
+                continue
+            for mark in ("✅", "⚠️", "⛔", "⬜"):
+                if mark in line:
+                    other = "⛔" if mark != "⛔" else "✅"
+                    lines[index] = line.replace(mark, other, 1)
+                    picked_adr = True
+                    break
+            if picked_adr:
+                break
+        if not picked_adr:
+            print("SKIP: ADR 里找不到可改写的 ② 行")
+        else:
+            open(adr_copy, "w", encoding="utf-8").write("\n".join(lines))
+            cases.append(
+                ("把 ADR 的判定改成与证据不符", check_adr_table(adr_copy, json_copy))
+            )
+
+        # ⑰ **ADR 漏掉一个未测项** ⇒ 必须报（阻塞项清单过期）
+        shutil.copyfile(ADR, adr_copy)
+        text = open(adr_copy, encoding="utf-8").read()
+        open(adr_copy, "w", encoding="utf-8").write(text.replace("G3-SCREENREADER-RUN", ""))
+        cases.append(
+            ("ADR 漏掉一个未测项（阻塞项清单过期）",
+             check_adr_table(adr_copy, json_copy))
+        )
+
         failed = False
         for label, problems in cases:
             if problems:
@@ -722,6 +778,79 @@ def self_test() -> int:
         return 1 if failed else 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def check_adr_table(doc_path: str, json_path: str) -> list[str]:
+    """**放行判定 ADR 的判定表**必须能由证据 JSON 现算出来。
+
+    ⚠️ 与 `check_doc` 的分工（两者口径**必须一致**）：
+    · `check_doc` 额外要求**每个 check id 都在文档里有锚点**（那是「证据索引表」的义务）
+      ⇒ ADR 是**决策记录**，不必索引全部 check ⇒ 这里**不**套用那一条；
+    · 但「判定记号必须能现算」「提到的 check id 必须存在」
+      「**每个未测项都必须在 ADR 里有锚点**」这三条**必须**成立
+      ⇒ 否则 ADR 会变成一份**无人看守的复制品**（第三十九轮独立核验 Medium）。
+    """
+    problems: list[str] = []
+    if not os.path.isfile(doc_path):
+        return [f"放行判定 ADR 不存在：{doc_path}"]
+    if not os.path.isfile(json_path):
+        return [f"证据 JSON 不存在：{json_path}"]
+    doc_text = open(doc_path, encoding="utf-8").read()
+    try:
+        payload = json.load(open(json_path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as err:
+        return [f"证据 JSON 读不出来：{err}"]
+    checks = payload.get("checks", [])
+    if not checks:
+        return ["证据 JSON 里没有任何 check"]
+
+    # —— ① 判定表必须能由 JSON 现算出来（与被守卫的那份**同一口径**）——
+    table = parse_doc_table(doc_text)
+    for mark, gate in zip(GATE_MARKS, GATE_IDS):
+        if mark not in table:
+            problems.append(f"ADR 判定表里没有 {mark} 这一行（门 {gate}）")
+            continue
+        for candidate in CANDIDATES:
+            expected = derive_status(checks, gate, candidate)
+            actual = table[mark].get(candidate)
+            if actual is None:
+                problems.append(f"ADR 判定表 {mark} 行里没有 {candidate} 的判定记号")
+            elif actual != expected:
+                problems.append(
+                    f"ADR 判定表 {mark}（{gate}）的 {candidate} 判定是「{STATUS_MARK.get(actual, actual)}」"
+                    f" ⇒ 证据 JSON 现算出来的是「{STATUS_MARK.get(expected, expected)}」"
+                    "（ADR 与证据不一致）"
+                )
+
+    # —— ② ADR 里提到的 check id 必须存在（防打错字）——
+    known = {c.get("id") for c in checks}
+    for mentioned in sorted(set(re.findall(r"\bG\d-[A-Z][A-Z0-9-]*\b", doc_text))):
+        base = mentioned.rstrip("-")
+        if base not in known and mentioned not in known:
+            problems.append(f"ADR 提到不存在的 check id：{mentioned}")
+
+    # —— ③ **每个未测项都必须在 ADR 里有锚点** ⇒
+    #    新增未测项时 ADR 强制复评（阻塞项清单不会静默过期）——
+    for c in checks:
+        if c.get("status") == "not_measured" and c.get("id") and c["id"] not in doc_text:
+            problems.append(
+                f"证据里 {c['id']} 是未测项，但 ADR 里没有它"
+                "⇒ 阻塞项清单已过期（新增未测项 ⇒ 必须复评 ADR）"
+            )
+
+    # —— ④ ADR 不许复述实测数字（与被守卫的那份**同一口径**）——
+    for pattern, label in (
+        (r"\d+\.\d+\s*ms", "实测延迟数字"),
+        (r"P95\s*=\s*[\d.]+", "P95 数字"),
+        (r"\d+\.\d+\s*%", "像素差比例"),
+    ):
+        hit = re.search(pattern, doc_text)
+        if hit:
+            problems.append(
+                f"ADR 里出现了{label}（{hit.group(0)!r}）"
+                " ⇒ 数字的唯一出处是证据 JSON，ADR 只写判定与证据位置"
+            )
+    return problems
 
 
 def main() -> int:
@@ -736,6 +865,8 @@ def main() -> int:
 
     evidence = args.evidence or newest_evidence()
     problems = check_doc(args.doc, evidence)
+    # —— 放行判定 ADR 的判定表**也要**能现算对账（否则它是一份无人看守的复制品）——
+    problems += check_adr_table(ADR, evidence)
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}")
