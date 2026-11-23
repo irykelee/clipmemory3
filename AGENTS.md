@@ -464,8 +464,8 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-
 > ✅ **两个 UI 候选（`apps/ui-candidates/`）进 CI 了**（第四十轮）
 > ⇒ 候选的构建 / 同链路对比 / Slint 判据的可达性实测 **在 CI 里跑**（job `ui-candidates`）
 > ⇒ ⇒ 硬门判定表 ↔ 证据 JSON 的对账在 job `ui-hard-gates`（纯标准库 ⇒ 不依赖候选构建）
-> ⇒ ⇒ 「CI 全绿」**覆盖**候选层（⚠️ **该 job 尚未在 GitHub 上被观察跑过**
->   ⇒ Linux 构建成功与否待首次运行确认）⇒ 候选的**源码与二进制漂移**有了发现者
+> ⇒ ⇒ 「CI 全绿」**覆盖**候选层（✅ **已在 GitHub 上跑通**：首次运行两个新 job 全绿
+>   ⇒ Linux 上的构建成功**已被事实兑现**）⇒ 候选的**源码与二进制漂移**有了发现者
 > ⇒ ⇒ **候选进 CI 已闭合**（机器校验：`Scripts/check-ui-hard-gates-doc.py`
 >   拿仓里的 workflow 与这句话对账 ⇒ 说反了就报红）
 > ⇒ ⚠️ **仍未进 CI**：**视觉回归**（基线按渲染器分文件 ⇒ 跨平台像素不可比）

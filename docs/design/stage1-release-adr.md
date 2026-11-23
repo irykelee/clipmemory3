@@ -179,7 +179,7 @@ python3 Scripts/check-ui-hard-gates-doc.py --self-test
 | 8 | **证据的源码指纹（`provenance.sources`）与当前工作区的一致性无人核对** | 登记 ⇒ 改了候选源码但没重采证据时 **CI 不会红** ⇒ 待办：是否强制重采**待拍板**（属政策决定 ⇒ 本轮不擅自造契约） |
 | 9 | 候选的 **fmt / clippy 不在 CI**（主仓 `lint` job 的 `--workspace` 够不到**独立 workspace**） | 登记 ⇒ 本轮**未纳入**（clippy 要对候选的整棵依赖树重编 ⇒ CI 时间翻倍）⇒ 待办：单独加一个带缓存的 clippy job |
 | 10 | **可达性探针的依赖未锁**（探针只写 `slint-build = "=1.12.1"` 且**没有 Cargo.lock** ⇒ 它的传递依赖是 caret ⇒ 解析可随时间漂移）＋ **探针解析出的编译器版本只打印、不断言** | 登记 ⇒ 第三方发布即可让这道闸**假红** ⇒ 待办：把探针的 `Cargo.lock` 入库并用 `--locked` ＋ 断言解析出的版本与候选一致 |
-| 11 | **候选 CI job 从未在 GitHub 上被观察跑过**（本轮只提交了 workflow ⇒ 它**从未在 runner 上执行过**）⇒ **Linux 上构建能否成功未验证**（本机没有 ubuntu runner） | 登记 ⇒ 「CI 全绿覆盖候选层」这句**尚未被事实兑现** ⇒ 待首次运行确认；**不**改写成「已验证」 |
+| 11 | **候选 CI job 在 ubuntu runner 上的首次运行** | **已验证**（第四十轮 push 后的首次运行：两个新 job **全绿** ⇒ apt 清单装得上 ＋ `cargo build --locked` 通过 ＋ 三层同链路对比与三层反向对照全绿 ＋ Slint 判据可达性**真编译**通过）⇒ 「CI 全绿覆盖候选层」这句**已被事实兑现** ⇒ 运行记录：stage0 workflow 的 run id `45176004884` |
 
 ## 10. 回滚与后续
 
