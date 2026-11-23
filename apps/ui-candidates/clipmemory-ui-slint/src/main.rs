@@ -29,8 +29,17 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
-/// 行高（**像素**）—— 窗口化算 offset 要用。
-const ROW_HEIGHT_PX: f32 = 24.0;
+/// 卡片宽（**像素**）—— 横向 strip 的窗口化算 offset 要用。
+///
+/// 第三十八轮（C 项）：行形态从「纵向 list」改成「**横向卡片 strip**」
+///   ⇒ 窗口化的 offset 单位从「行高」变成「**卡步距**」。
+const CARD_WIDTH_PX: f32 = 200.0;
+/// 卡片**间距**（**像素**）—— 与 Tauri 候选的 flex gap 同值 ⇒ 两个候选同款。
+const CARD_GAP_PX: f32 = 8.0;
+/// 卡片**步距**（卡宽 + 间距）—— 横向排布与滚动换算**都**用它。
+const CARD_PITCH_PX: f32 = CARD_WIDTH_PX + CARD_GAP_PX;
+/// 卡片 meta 行（类型·来源）的字号比例（相对 BASE_FONT_PX）—— 跟着 --font-scale 走。
+const META_FONT_RATIO: f32 = 11.0 / 13.0;
 /// 默认字号（**令牌无关**：字号缩放作用在它上面）。
 const BASE_FONT_PX: f32 = 13.0;
 
@@ -92,7 +101,7 @@ struct SlintView {
     preview_open: bool,
     focus: Focus,
     rows: Vec<SlintRow>,
-    preview: Option<(String, String)>,
+    preview: Option<(String, String, String)>,
     status: String,
     total_visible: Option<usize>,
     window_offset: usize,
@@ -119,10 +128,11 @@ impl SlintView {
                     selected: row.selected,
                 })
                 .collect(),
+            // 第三十八轮（A 项）：预览**内容**（RowView.preview）也要带过来
             preview: view
                 .preview
                 .as_ref()
-                .map(|p| (p.id.clone(), p.title.clone())),
+                .map(|p| (p.id.clone(), p.title.clone(), p.preview.clone())),
             status: view.status.clone(),
             total_visible: view.total_visible,
             window_offset: view.window_offset,
@@ -178,17 +188,22 @@ impl SlintView {
             let _ = index;
         }
         match &self.preview {
-            Some((id, title)) => {
+            Some((id, title, preview)) => {
                 out.push_str("preview_id=");
                 out.push_str(&escape(id));
                 out.push('\n');
                 out.push_str("preview_title=");
                 out.push_str(&escape(title));
                 out.push('\n');
+                // 第三十八轮（A 项）：面板内容（选中项的内容预览）
+                out.push_str("preview_preview=");
+                out.push_str(&escape(preview));
+                out.push('\n');
             }
             None => {
                 out.push_str("preview_id=-\n");
                 out.push_str("preview_title=-\n");
+                out.push_str("preview_preview=-\n");
             }
         }
         out.push_str("status=");
@@ -197,15 +212,13 @@ impl SlintView {
         out
     }
 
-    /// 行文本（**本候选自己的行渲染**：选中标记 + 类型 + 标题 + 来源）。
-    fn row_text(&self, row: &SlintRow) -> String {
-        format!(
-            "{}{} · {} · {}",
-            if row.selected { "▸ " } else { "  " },
-            row.kind,
-            row.title,
-            row.source
-        )
+    /// 卡片 meta 文本（**本候选自己的行渲染**：类型 + 来源）。
+    ///
+    /// 第三十八轮（C 项）：横向卡片 ⇒ 标题**单独一段**（原样，不加任何标记）
+    ///   ⇒ 选中态由**卡片边框**表示（不再塞进文本里）
+    ///   ⇒ 标题原样进对比契约（不能带标记前缀）。
+    fn meta_text(&self, row: &SlintRow) -> String {
+        format!("{} · {}", row.kind, row.source)
     }
 }
 
@@ -262,6 +275,16 @@ fn terminal_session(tokens: TokenSet) -> QuickBarSession {
     session
 }
 
+/// **强制打开就地预览**（第三十八轮 A 项新增的参数）—— 让「预览打开态」也能被机器比对。
+///
+/// ⚠️ **为什么需要它**：标准 trace 的终态是**预览已关**（Esc 递进把它关掉了）
+///   ⇒ 只比终态的话，新增的 preview_preview 那行**永远是 -** ⇒ 判据没有牙齿。
+fn open_preview(session: &mut QuickBarSession) {
+    // ⚠️ **Space 在 bridge 侧不产生任何 effect**（只有状态副作用：预览展开）
+    //   ⇒ 这里只取状态；**不要**去 match effect（那个分支永远进不去 ⇒ 死代码）
+    let _ = session.handle(&UiEvent::Key(Key::Space));
+}
+
 // ── 平台无关事件名 → bridge 事件 ─────────────────────────────────────────
 //
 // ⚠️ **两个候选用**同一套**名字**（Tauri 侧的 `keyName` 同名）
@@ -291,13 +314,21 @@ fn refresh(ui: &QuickBarWindow, session: &mut QuickBarSession, window_limit: usi
     let model_view = SlintView::from_view(&view);
 
     // ⚠️ **只把窗口内的行进模型**（10K 语料下物化量 = 窗口大小）
-    let items: Vec<SharedString> = model_view
+    // 第三十八轮（C 项）：横向卡片 ⇒ **三个并行模型**（长度一致、按下标对齐）
+    let metas: Vec<SharedString> = model_view
         .rows
         .iter()
-        .map(|row| SharedString::from(model_view.row_text(row)))
+        .map(|row| SharedString::from(model_view.meta_text(row)))
         .collect();
-    let model: VecModel<SharedString> = VecModel::from(items);
-    ui.set_rows(ModelRc::from(Rc::new(model)));
+    let titles: Vec<SharedString> = model_view
+        .rows
+        .iter()
+        .map(|row| SharedString::from(row.title.clone()))
+        .collect();
+    let selecteds: Vec<bool> = model_view.rows.iter().map(|row| row.selected).collect();
+    ui.set_row_metas(ModelRc::from(Rc::new(VecModel::from(metas))));
+    ui.set_row_titles(ModelRc::from(Rc::new(VecModel::from(titles))));
+    ui.set_row_selecteds(ModelRc::from(Rc::new(VecModel::from(selecteds))));
 
     ui.set_query(view.query.clone().into());
     ui.set_preview_open(view.preview_open);
@@ -308,10 +339,23 @@ fn refresh(ui: &QuickBarWindow, session: &mut QuickBarSession, window_limit: usi
             .unwrap_or_default()
             .into(),
     );
+    // 第三十八轮（A 项）：就地预览面板的**内容**
+    ui.set_preview_content(
+        view.preview
+            .as_ref()
+            .map(|p| p.preview.clone())
+            .unwrap_or_default()
+            .into(),
+    );
     ui.set_status(view.status.clone().into());
     ui.set_locked(view.locked);
-    ui.set_content_height((view.total_visible.unwrap_or(0) as f32) * ROW_HEIGHT_PX);
-    ui.set_rows_offset((view.window_offset as f32) * ROW_HEIGHT_PX);
+    // ⚠️ **只注入卡宽与间距**：步距由 .slint 按「卡宽 + 间距」现算
+    //   ⇒ 改间距**不会**与步距脱节（把步距写死是个不一致的陷阱）
+    ui.set_card_width(CARD_WIDTH_PX);
+    ui.set_card_gap(CARD_GAP_PX);
+    // ⚠️ **卡片绝对定位**：偏移 = 窗口起点 × 步距
+        // ⚠️ **滚动位置与 Tauri 候选同口径**（scrollLeft = windowOffset × 步距）
+    ui.set_scroll_x((view.window_offset as f32) * CARD_PITCH_PX);
 }
 
 /// **接线三个 UI 回调**（GUI 模式与 `--auto-keys` 模式**共用** ⇒ 测的是同一条路径）。
@@ -340,7 +384,6 @@ fn wire_callbacks(
             }
             session.scroll_to_selection(window_limit);
             refresh(&ui, &mut session, window_limit);
-            ui.set_scroll_y((session.window_offset() as f32) * ROW_HEIGHT_PX);
         });
     }
 
@@ -358,23 +401,12 @@ fn wire_callbacks(
         });
     }
 
-    // —— 滚动 → 改窗口起点（**虚拟化的驱动**）——
-    {
-        let ui_weak = ui.as_weak();
-        let session = session.clone();
-        ui.on_scroll_changed(move |offset| {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            let mut session = session.borrow_mut();
-            let start = (offset / ROW_HEIGHT_PX).floor() as usize;
-            if start == session.window_offset() {
-                return;
-            }
-            session.set_window_offset(start);
-            refresh(&ui, &mut session, window_limit);
-        });
-    }
+    // ⚠️ **第三十八轮**：滚动回调已删除（**不是漏了，是它已经没人触发**）
+    //   ⇒ 原先它绑在 Flickable 的 viewport-x 变化上；本轮把横向 strip 改成
+    //     **手动平移**（内容层 x = -scroll-x）⇒ Flickable 整个移除 ⇒ 无人触发
+    //   ⇒ 保留会是死代码，而且会让人误以为「鼠标滚轮能滚」
+    //   ⇒ **键盘滚动仍然可用**：按键 → bridge 的 scroll_to_selection → 窗口起点变
+    //     → scroll-x 变 → 内容层平移（见 refresh()）
 }
 
 /// **离屏渲染平台**（视觉回归基线的像素来源，**不依赖图形会话**）。
@@ -407,8 +439,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     // ⚠️ **未知参数必须响亮地失败**（不能落进 GUI 模式挂死）
-    const KNOWN: [&str; 16] = [
+    const KNOWN: [&str; 17] = [
         "--dump",
+        "--preview-open",
         "--canonical",
         "--dump-json",
         "--tokens",
@@ -451,7 +484,7 @@ fn main() {
         index += 1;
     }
     if args.iter().any(|a| a == "--help") {
-        println!("用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --bench | --gui] [--theme light|dark] [--font-scale N] [--reduce-motion] [--locked] [--corpus N] [--window-limit N] [--window-offset N] [--render-frame PATH]");
+        println!("用法：clipmem-slint [--dump | --canonical | --dump-json | --tokens | --bench | --gui] [--preview-open] [--theme light|dark] [--font-scale N] [--reduce-motion] [--locked] [--corpus N] [--window-limit N] [--window-offset N] [--render-frame PATH]");
         return;
     }
 
@@ -475,6 +508,9 @@ fn main() {
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(1.0);
     let reduce_motion = args.iter().any(|a| a == "--reduce-motion");
+    // ⚠️ **第三十八轮（A 项）**：强制「就地预览打开」的 dump 状态
+    //   ⇒ 新增的 preview_preview 契约行在这个状态下**才有内容**（否则永远是 -）
+    let preview_open = args.iter().any(|a| a == "--preview-open");
     let locked = args.iter().any(|a| a == "--locked");
     let corpus: Option<usize> = args
         .iter()
@@ -522,13 +558,22 @@ fn main() {
             let view = session.view_windowed(session.window_offset(), window_limit);
             let model_view = SlintView::from_view(&view);
             let start = std::time::Instant::now();
-            let items: Vec<SharedString> = model_view
+            // ⚠️ **口径必须与 refresh() 一致**（三个并行模型）⇒ 否则这个数字
+            //   **不再代表真实渲染路径**的成本（本轮 C 项把行形态改成了三段卡片）
+            let metas: Vec<SharedString> = model_view
                 .rows
                 .iter()
-                .map(|row| SharedString::from(model_view.row_text(row)))
+                .map(|row| SharedString::from(model_view.meta_text(row)))
                 .collect();
-            let model: VecModel<SharedString> = VecModel::from(items);
-            let _ = ModelRc::from(Rc::new(model));
+            let titles: Vec<SharedString> = model_view
+                .rows
+                .iter()
+                .map(|row| SharedString::from(row.title.clone()))
+                .collect();
+            let selecteds: Vec<bool> = model_view.rows.iter().map(|row| row.selected).collect();
+            let _ = ModelRc::from(Rc::new(VecModel::from(metas)));
+            let _ = ModelRc::from(Rc::new(VecModel::from(titles)));
+            let _ = ModelRc::from(Rc::new(VecModel::from(selecteds)));
             render_samples.push(start.elapsed().as_secs_f64() * 1000.0);
         }
         let mut sorted = render_samples.clone();
@@ -561,6 +606,9 @@ fn main() {
         if locked {
             session.set_locked(true);
         }
+        if preview_open {
+            open_preview(&mut session);
+        }
         println!(
             "{}",
             session.view_windowed(window_offset, window_limit).to_json()
@@ -575,6 +623,9 @@ fn main() {
         };
         if locked {
             session.set_locked(true);
+        }
+        if preview_open {
+            open_preview(&mut session);
         }
         let model = SlintView::from_view(&session.view_windowed(window_offset, window_limit));
         print!("{}", model.canonical_text());
@@ -591,14 +642,28 @@ fn main() {
         if locked {
             session.set_locked(true);
         }
+        // ⚠️ **第三十八轮（A 项）**：离屏帧也要能强制「就地预览打开」
+        //   ⇒ 否则视觉基线画的不是应用的样子（预览默认是关的）
+        if preview_open {
+            open_preview(&mut session);
+        }
         let view = session.view_windowed(window_offset, window_limit);
         let model_view = SlintView::from_view(&view);
-        let items: Vec<SharedString> = model_view
+        // 第三十八轮（C 项）：横向卡片 ⇒ **三个并行模型**（与 refresh() 同一条路径）
+        let metas: Vec<SharedString> = model_view
             .rows
             .iter()
-            .map(|row| SharedString::from(model_view.row_text(row)))
+            .map(|row| SharedString::from(model_view.meta_text(row)))
             .collect();
-        let model: VecModel<SharedString> = VecModel::from(items);
+        let titles: Vec<SharedString> = model_view
+            .rows
+            .iter()
+            .map(|row| SharedString::from(row.title.clone()))
+            .collect();
+        let selecteds: Vec<bool> = model_view.rows.iter().map(|row| row.selected).collect();
+        let meta_model: VecModel<SharedString> = VecModel::from(metas);
+        let title_model: VecModel<SharedString> = VecModel::from(titles);
+        let selected_model: VecModel<bool> = VecModel::from(selecteds);
 
         let backend: Rc<slint::platform::software_renderer::MinimalSoftwareWindow> =
             slint::platform::software_renderer::MinimalSoftwareWindow::new(
@@ -612,11 +677,34 @@ fn main() {
         let ui = QuickBarWindow::new().expect("创建 Slint 窗口失败");
         apply_tokens(&ui, &tokens, theme);
         ui.set_font_size(BASE_FONT_PX * font_scale);
+        ui.set_font_size_meta(BASE_FONT_PX * font_scale * META_FONT_RATIO);
         ui.set_reduce_motion(reduce_motion);
-        ui.set_rows(ModelRc::from(Rc::new(model)));
+        ui.set_row_metas(ModelRc::from(Rc::new(meta_model)));
+        ui.set_row_titles(ModelRc::from(Rc::new(title_model)));
+        ui.set_row_selecteds(ModelRc::from(Rc::new(selected_model)));
         ui.set_query(view.query.clone().into());
         ui.set_status(view.status.clone().into());
         ui.set_locked(view.locked);
+        // ⚠️ **第三十八轮（A 项 + C 项）**：离屏帧也必须和真 GUI **同一状态**
+        //   ⇒ 预览开合 + 预览内容 + 横向坐标都要给（否则基线画的不是应用的样子）
+        ui.set_preview_open(view.preview_open);
+        ui.set_preview_title(
+            view.preview
+                .as_ref()
+                .map(|p| p.title.clone())
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_preview_content(
+            view.preview
+                .as_ref()
+                .map(|p| p.preview.clone())
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_card_width(CARD_WIDTH_PX);
+        ui.set_card_gap(CARD_GAP_PX);
+        ui.set_scroll_x((view.window_offset as f32) * CARD_PITCH_PX);
         backend.set_size(slint::LogicalSize::new(720.0, 320.0));
         let _ = ui.show();
         ui.window().request_redraw();
@@ -686,10 +774,16 @@ fn main() {
         session.set_locked(true);
     }
     session.set_window_offset(window_offset);
+    // ⚠️ **第三十八轮（A 项）**：GUI 路径也要认 --preview-open
+    //   ⇒ 否则用户启动窗口后**看不到就地预览面板**（预览默认是关的）
+    if preview_open {
+        open_preview(&mut session);
+    }
 
     let ui = QuickBarWindow::new().expect("创建 Slint 窗口失败");
     apply_tokens(&ui, &tokens, theme);
     ui.set_font_size(BASE_FONT_PX * font_scale);
+    ui.set_font_size_meta(BASE_FONT_PX * font_scale * META_FONT_RATIO);
     ui.set_reduce_motion(reduce_motion);
     refresh(&ui, &mut session, window_limit);
 

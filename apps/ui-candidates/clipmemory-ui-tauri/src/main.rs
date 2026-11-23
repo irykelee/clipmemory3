@@ -182,6 +182,16 @@ fn terminal_session(tokens: TokenSet) -> QuickBarSession {
     session
 }
 
+/// **强制打开就地预览**（第三十八轮 A 项新增的参数）—— 让「预览打开态」也能被机器比对。
+///
+/// ⚠️ **为什么需要它**：标准 trace 的终态是**预览已关**（Esc 递进把它关掉了）
+///   ⇒ 只比终态的话，新增的 preview_preview 那行**永远是 -** ⇒ 判据没有牙齿。
+fn open_preview(session: &mut QuickBarSession) {
+    // ⚠️ **Space 在 bridge 侧不产生任何 effect**（只有状态副作用：预览展开）
+    //   ⇒ 这里只取状态；**不要**去 match effect（那个分支永远进不去 ⇒ 死代码）
+    let _ = session.handle(&UiEvent::Key(Key::Space));
+}
+
 /// 把视图 JSON 交给**本候选自己的渲染层**（node 跑 `ui/canonical.mjs`）。
 fn canonical_via_node(view_json: &str) -> Result<String, String> {
     run_node("ui/canonical.mjs", view_json)
@@ -220,6 +230,7 @@ fn main() {
     // ⚠️ **未知参数必须响亮地失败**（不能落进 GUI 模式挂死）
     const KNOWN: [&str; 15] = [
         "--dump",
+        "--preview-open",
         "--dump-json",
         "--canonical",
         "--tokens",
@@ -233,7 +244,11 @@ fn main() {
         "--corpus",
         "--window-limit",
         "--window-offset",
-        "--render-frame",
+        // ⚠️ **第三十八轮（F-4）**：`--render-frame` **从白名单里移除**
+        //   ⇒ 之前它在白名单里 ⇒ 传了会被接受，但 Tauri **没有实现**离屏渲染
+        //     ⇒ **静默空操作**（exit 0、文件不生成、无警告）⇒ 与 M-1 同族
+        //   ⇒ Tauri 的视觉基线来自**浏览器探针**，不需要离屏帧
+        //   ⇒ 现在传它会**响亮失败**（未知参数 ⇒ exit 2）
     ];
     let mut index = 0usize;
     while index < args.len() {
@@ -249,7 +264,6 @@ fn main() {
                 | "--corpus"
                 | "--window-limit"
                 | "--window-offset"
-                | "--render-frame"
         ) {
             index += 1;
             if index >= args.len() {
@@ -260,7 +274,7 @@ fn main() {
         index += 1;
     }
     if args.iter().any(|a| a == "--help") {
-        println!("用法：clipmem-tauri [--dump-json | --canonical | --tokens | --bench | --gui] [--theme light|dark] [--font-scale N] [--reduce-motion] [--locked] [--corpus N] [--window-limit N] [--window-offset N]");
+        println!("用法：clipmem-tauri [--dump-json | --canonical | --tokens | --bench | --gui] [--preview-open] [--theme light|dark] [--font-scale N] [--reduce-motion] [--locked] [--corpus N] [--window-limit N] [--window-offset N]");
         return;
     }
 
@@ -283,6 +297,9 @@ fn main() {
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(1.0);
     let reduce_motion = args.iter().any(|a| a == "--reduce-motion");
+    // ⚠️ **第三十八轮（A 项）**：强制「就地预览打开」的 dump 状态
+    //   ⇒ 新增的 preview_preview 契约行在这个状态下**才有内容**（否则永远是 -）
+    let preview_open = args.iter().any(|a| a == "--preview-open");
     let locked = args.iter().any(|a| a == "--locked");
     let corpus: Option<usize> = args
         .iter()
@@ -350,6 +367,9 @@ fn main() {
         if locked {
             session.set_locked(true);
         }
+        if preview_open {
+            open_preview(&mut session);
+        }
         println!(
             "{}",
             session.view_windowed(window_offset, window_limit).to_json()
@@ -365,6 +385,9 @@ fn main() {
         };
         if locked {
             session.set_locked(true);
+        }
+        if preview_open {
+            open_preview(&mut session);
         }
         let json = session.view_windowed(window_offset, window_limit).to_json();
         match canonical_via_node(&json) {
@@ -391,6 +414,12 @@ fn main() {
         session.set_locked(true);
     }
     session.set_window_offset(window_offset);
+    // ⚠️ **第三十八轮（A 项 + M-1 修复）**：GUI 路径也要认 --preview-open
+    //   ⇒ 否则该旗标在 Tauri 侧是**静默空操作**（在白名单里、也写进了 --help，
+    //     但什么都不做）⇒ 与 Slint 候选**行为不一致**
+    if preview_open {
+        open_preview(&mut session);
+    }
 
     let tokens_css_text = tokens.to_css_variables(theme);
     tauri::Builder::default()

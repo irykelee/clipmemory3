@@ -192,3 +192,18 @@ Logo 由两部分组成：
 - Maccy Usage：https://github.com/p0deje/Maccy#usage
 - Raycast Clipboard History：https://manual.raycast.com/clipboard-history
 - Raycast Action Panel：https://manual.raycast.com/action-panel
+
+## 12. 落地状态（2026-11-23）
+
+> ⚠️ **本节只登记「已落到两个 UI 候选」的项** ⇒ **落地 ≠ 方向已被批准**
+> （本文件第 4 行仍写着：设计候选，未批准进入生产实现）。
+
+| 本文档的位置 | 落地状态 |
+|---|---|
+| §3.1 底部横向记忆带 | Slint 候选已改成**横向卡片 strip**；**Tauri 候选本来就是横向 strip**（未改）⇒ 落点、实测数据与既知缺陷见 `stage1-ui-shells.md` §11 |
+| §3.3 就地预览 | 两个候选都实现了**就地预览面板**（显示选中项的内容预览）⇒ 见 `stage1-ui-shells.md` §11.1 |
+| §5.1 / §5.3 令牌全不透明、无渐变无装饰玻璃 | 用户拍板**保持不透明** ⇒ **令牌未改** |
+| §7 不借鉴 Paste 玻璃内容架 | 未引入任何玻璃材质 |
+
+⚠️ **未落地的部分（如实登记）**：strip **尚未「底部停靠」**（现位于中部）
+⇒ 与 §3.1 的差异、以及本轮登记的既有缺陷，见 `stage1-ui-shells.md` §11.3。

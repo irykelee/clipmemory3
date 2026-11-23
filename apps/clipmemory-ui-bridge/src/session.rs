@@ -146,10 +146,16 @@ impl QuickBarView {
                 out.push_str("preview_title=");
                 out.push_str(&escape(&preview.title));
                 out.push('\n');
+                // 第三十八轮（A 项）新增：就地预览面板显示的是**选中项的内容预览**
+                // => 行行不变（每行仍不带 preview）=> 这行只是「面板内容」
+                out.push_str("preview_preview=");
+                out.push_str(&escape(&preview.preview));
+                out.push('\n');
             }
             None => {
                 out.push_str("preview_id=-\n");
                 out.push_str("preview_title=-\n");
+                out.push_str("preview_preview=-\n");
             }
         }
         out.push_str("status=");
@@ -214,6 +220,9 @@ impl QuickBarView {
                 out.push_str(&json_string(&item.id));
                 out.push_str(",\"title\":");
                 out.push_str(&json_string(&item.title));
+                // 第三十八轮（A 项）新增：前端要显示选中项的内容预览
+                out.push_str(",\"preview\":");
+                out.push_str(&json_string(&item.preview));
                 out.push('}');
             }
             None => out.push_str("null"),

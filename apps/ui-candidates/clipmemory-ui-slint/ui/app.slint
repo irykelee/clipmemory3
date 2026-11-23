@@ -5,7 +5,7 @@
 //   默认值只给 transparent（不是主题色）⇒ 未注入时不会「假装」有主题色。
 //
 // ⚠️ **本文件第三十六轮起不再预渲染行文本**，改成**窗口化模型**：
-//   · 行内容是 `<[string]>` 模型（**只装窗口内的行** ⇒ 物化量 = 窗口大小）
+//   · 行内容是模型（**只装窗口内的行** ⇒ 物化量 = 窗口大小）
 //   · 行用 `for row[idx] in root.rows` + **绝对 y 定位**（已实测可行）
 //   ⇒ 10K 语料下 Slint 侧**只创建窗口大小个 item**（这才是「虚拟化」）
 //
@@ -28,24 +28,40 @@ export component QuickBarWindow inherits Window {
 
     // —— 硬门 6：动态字体 / 减少动态效果 ——
     in property <length> font-size: 13px;
+    // ⚠️ **第三十八轮**：卡片 meta 行（类型·来源）的字号**也要跟 --font-scale 走**
+    //   ⇒ 由 Rust 侧按比例注入（不写死 px）
+    in property <length> font-size-meta: 11px;
     in property <bool> reduce-motion: false;
 
     // —— 视图模型（**只有窗口内的行进模型**）——
-    in property <[string]> rows: [];
+    //
+    // ⚠️ **第三十八轮（C 项）**：行形态 = **横向卡片 strip**
+    //   ⇒ 一张卡片要三段（类型·来源 / 标题 / 选中态）
+    //   ⇒ 用**三个并行模型**（长度恒相同、按下标一一对齐）
+    //   ⇒ **不用**「一个大字符串」：那会把三段挤成一行 ⇒ 卡片退化成列表
+    //   ⇒ **不用** struct 模型：Slint 1.12.1 的 struct 模型未经验证 ⇒ 不冒这个险
+    in property <[string]> row-metas: [];
+    in property <[string]> row-titles: [];
+    in property <[bool]> row-selecteds: [];
     in property <string> query: "";
     in property <bool> preview-open: false;
     in property <string> preview-title: "";
+    // ⚠️ **第三十八轮（A 项）**：就地预览面板的**内容**（选中项的内容预览）
+    in property <string> preview-content: "";
     in property <string> status: "";
     in property <bool> locked: false;
-    in property <length> row-height: 24px;
-    in property <length> viewport-height: 160px;
-    in property <length> content-height: 0px;
-    in property <length> rows-offset: 0px;
-    in-out property <length> scroll-y: 0px;
+    in property <length> card-width: 200px;
+    // ⚠️ **第三十八轮（C 项）**：卡片**间距**（与 Tauri 候选的 flex gap 同值 ⇒ 两个候选同款）
+    in property <length> card-gap: 8px;
+    // ⚠️ **卡片步距 = 卡宽 + 间距**（**不写死数值** ⇒ 改间距不会与步距脱节）
+    //   ⚠️ 卡宽与间距都由 Rust 侧注入（与 Tauri 候选同款口径）
+    in property <length> card-pitch: root.card-width + root.card-gap;
+    in property <length> card-height: 56px;
+    // ⚠️ **横向滚动位置**（= 窗口起点 × 步距）—— 内容层靠它自己平移
+    in-out property <length> scroll-x: 0px;
 
     callback key-event(name: string);
     callback query-changed(text: string);
-    callback scroll-changed(offset: length);
 
     background: root.surface-base;
 
@@ -55,6 +71,7 @@ export component QuickBarWindow inherits Window {
 
         // 查询行（**TextInput ⇒ IME 可用**）
         Rectangle {
+            width: parent.width - 24px;
             height: 30px;
             background: root.surface-overlay;
             border-color: root.line-border;
@@ -76,7 +93,7 @@ export component QuickBarWindow inherits Window {
                     root.query-changed(self.text);
                 }
 
-                // ⚠️ **方向键不归文本框**（契约 `2.1：方向键等效于「移动选中项」）
+                // ⚠️ **方向键不归文本框**（契约 `2.1：方向键等效于「移动选中项」`）
                 //   ⇒ 在文本框这一层就截走 ⇒ 不会变成光标移动。
                 key-pressed(event) => {
                     if (event.text == Key.LeftArrow) {
@@ -114,41 +131,75 @@ export component QuickBarWindow inherits Window {
         }
 
         // 召回条（**窗口化**：模型里只有窗口内的行）
+        //
+        // ⚠️ **第三十八轮（C 项）**：横向 strip = **手动平移**（**不用 Flickable**）
+        //
+        //   **为什么不用 Flickable**（Slint 1.12.1 实测踩坑）：
+        //   · compiler 的 Flickable pass 会把子元素塞进一个**隐藏 viewport 元素**，
+        //     运行时按 `viewport-x` **平移整个 viewport** ⇒ 子元素起点会漂
+        //   · `viewport-width` 的语义是「**可滚动内容**的宽」，不是「视口宽」
+        //     ⇒ 设成视口宽（696）⇒ 滚动范围恒为 0 ⇒ strip 起点对不齐
+        //
+        //   **改为**：内容层 `x: -scroll-x`（平移自己算）+ 外层 `clip: true` 裁剪
+        //   ⇒ 滚动语义与 Tauri 候选**同款**（scroll = 窗口起点 × 步距）
+        //   ⇒ 代价：**本轮没有鼠标滚轮/拖拽滚动**（键盘左右键仍可滚动 ⇒ 已登记为已知限制）
         Rectangle {
+            width: parent.width - 24px;
+            height: root.card-height;
             background: root.surface-raised;
             border-color: root.line-border;
             border-width: 1px;
             clip: true;
 
-            Flickable {
+            Rectangle {
+                x: -root.scroll-x;
                 width: parent.width;
                 height: parent.height;
-                viewport-height: root.viewport-height;
-                viewport-y <=> root.scroll-y;
 
-                changed viewport-y => {
-                    root.scroll-changed(self.viewport-y);
+                // ⚠️ **容器级可访问性语义**（列表角色 + 标签）
+                accessible-role: AccessibleRole.list;
+                accessible-label: "召回结果";
+
+                // ⚠️ **卡片三段**：选中框 → 类型·来源 → 标题
+                //   ⇒ 三个 repeater 各用自己的模型、**各自的下标**（长度一致 ⇒ 对齐）
+                //   ⇒ **三者的 x 必须是同一套**（漏一个 ⇒ 全部叠在一起）
+                for sel[idx] in root.row-selecteds : Rectangle {
+                    x: idx * root.card-pitch;
+                    y: 0px;
+                    width: root.card-width;
+                    height: root.card-height;
+                    background: sel ? root.surface-overlay : transparent;
+                    border-color: sel ? root.accent-primary : root.line-border;
+                    border-width: sel ? 2px : 1px;
                 }
 
-                Rectangle {
-                    height: root.content-height;
-                    width: parent.width;
-                    // ⚠️ **容器级可访问性语义**（列表角色 + 标签）
-                    accessible-role: AccessibleRole.list;
-                    accessible-label: "召回结果";
+                for meta[idx] in root.row-metas : Text {
+                    x: idx * root.card-pitch + 8px;
+                    y: 8px;
+                    width: root.card-width - 16px;
+                    color: root.content-secondary;
+                    font-family: root.font-sans;
+                    font-size: root.font-size-meta;
+                    text: meta;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    // ⚠️ **可访问性语义**（Slint 1.12.1：role 必须是编译期常量）
+                    accessible-role: text;
+                    accessible-label: meta;
+                }
 
-                    // ⚠️ **绝对 y 定位**（已实测：repeater 在无布局容器里可以这样摆）
-                    for row[idx] in root.rows : Text {
-                        x: 8px;
-                        y: root.rows-offset + idx * root.row-height;
-                        color: root.content-primary;
-                        font-family: root.font-sans;
-                        font-size: root.font-size;
-                        text: row;
-                        // ⚠️ **可访问性语义**（Slint 1.12.1：role 必须是编译期常量）
-                        accessible-role: text;
-                        accessible-label: row;
-                    }
+                for title[idx] in root.row-titles : Text {
+                    x: idx * root.card-pitch + 8px;
+                    y: 28px;
+                    width: root.card-width - 16px;
+                    color: root.content-primary;
+                    font-family: root.font-sans;
+                    font-size: root.font-size;
+                    text: title;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: title;
                 }
             }
         }
@@ -160,8 +211,9 @@ export component QuickBarWindow inherits Window {
         //   · 开着动效 ⇒ 画**带动画分支**（`animate opacity`）
         // ⇒ 「设置项有没有真的起作用」由**分支互斥**保证，不靠「播完就不播」。
         Rectangle {
+            width: parent.width - 24px;
             visible: root.preview-open && root.reduce-motion;
-            height: 28px;
+            height: 56px;
             background: root.surface-overlay;
             border-color: root.line-border;
             border-width: 1px;
@@ -169,16 +221,29 @@ export component QuickBarWindow inherits Window {
 
             Text {
                 x: 8px;
+                y: 6px;
                 text: root.preview-title;
                 color: root.content-primary;
+                font-family: root.font-sans;
+                font-size: root.font-size;
+            }
+
+            // 第三十八轮（A 项）：就地预览面板显示**选中项的内容预览**
+            Text {
+                x: 8px;
+                y: 26px;
+                width: parent.width - 16px;
+                text: root.preview-content;
+                color: root.content-secondary;
                 font-family: root.font-sans;
                 font-size: root.font-size;
             }
         }
 
         Rectangle {
+            width: parent.width - 24px;
             visible: root.preview-open && !root.reduce-motion;
-            height: 28px;
+            height: 56px;
             background: root.surface-overlay;
             border-color: root.line-border;
             border-width: 1px;
@@ -196,8 +261,20 @@ export component QuickBarWindow inherits Window {
 
             Text {
                 x: 8px;
+                y: 6px;
                 text: root.preview-title;
                 color: root.content-primary;
+                font-family: root.font-sans;
+                font-size: root.font-size;
+            }
+
+            // 第三十八轮（A 项）：就地预览面板显示**选中项的内容预览**
+            Text {
+                x: 8px;
+                y: 26px;
+                width: parent.width - 16px;
+                text: root.preview-content;
+                color: root.content-secondary;
                 font-family: root.font-sans;
                 font-size: root.font-size;
             }

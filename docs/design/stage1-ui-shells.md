@@ -506,3 +506,95 @@ python3 Scripts/check-ui-hard-gates-doc.py --self-test
 | [`stage0-support-matrix.md`](stage0-support-matrix.md) | 门状态（**G23**） |
 | [`../../design/interaction.md`](../../design/interaction.md) | 键盘契约（本步把它变成了代码断言） |
 | [`../../design/tokens.css`](../../design/tokens.css) | 令牌唯一来源 |
+
+
+---
+
+## 11. 第三十八轮：A / B / C 三条待决项的结项（2026-11-23）
+
+> ⚠️ **本节只登记「已落地且已验证」的部分** ⇒ 每条都指到机器可复现的载体。
+> ⇒ **证据**：`docs/design/stage1-ui-hard-gates-evidence/2026-11-23-hard-gates.json`
+> ⇒ **视觉基线**：`docs/design/stage1-ui-hard-gates-evidence/baseline/slint-offscreen.png`（本轮已重生成）
+> ⇒ ⚠️ **旧的证据 JSON（2026-11-21 那份）仍在仓内**：本会话的文件系统**拒绝删除**（unlink 被拒）
+> ⇒ 它与本轮源码已不同步 ⇒ **以 2026-11-23 那份为准**（守卫按文件名取最新）。
+
+### 11.1 三条待决项
+
+| 项 | 用户拍板 | 落到哪 | 怎么验的 |
+|---|---|---|---|
+| **A** | 选中项**就地预览面板**（显示选中项的内容预览） | 契约层：`apps/clipmemory-ui-bridge/src/session.rs`（新增 `preview_preview=` 契约行 + 视图 JSON 的 `previewItem.preview`）；两个候选各加一块预览内容 | `Scripts/check-ui-candidates-parity.py` 新增**「预览打开态」**比对层；**判据自带自检**（若 `preview_preview=-` 仍出现 ⇒ 报「这一层没比到内容（判据没牙齿）」）；状态层 / 渲染层 / 预览打开态**三层反向对照**全部有效 |
+| **B** | **不透明**（保持现状） | **不改代码** ⇒ 只做文档结项；令牌保持全不透明 | 两候选令牌与 `design/tokens.css` **逐项一致**（角色数见证据 JSON）；令牌唯一性守卫通过（两候选源码里**除 `transparent` 关键字外**没有任何主题色字面量；守卫按此豁免 `transparent`） |
+| **C** | **横向卡片 strip** | Slint 候选：从纵向列表改成**横向卡片**（**卡宽与间距**由 Rust 侧注入，**步距在 `.slint` 里按「卡宽 + 间距」现算** ⇒ 改间距不会与步距脱节）；**Tauri 候选本来就是横向 flex strip ⇒ 形态未改**（用户原话「Tauri 现状不动」）；但本轮**修掉了它一处 CSS 盒模型缺陷**（卡宽与步距与设定不符 ⇒ 见 §11.2 第 6 条） | **两个候选各自实测**：Slint 侧离屏**像素量测**（卡宽 200、步距 208 且均匀、起点与容器起点对齐）；Tauri 侧在 headless Chromium 里量 `getBoundingClientRect()`（**每张卡宽恰好 200、步距恰好 208**）⇒ 两边同口径；parity 三层全绿 |
+
+### 11.2 本轮实测抓到的真 bug（如实登记）
+
+1. **Slint 横向 strip 整体左移** ⇒ 根因是 **Slint 1.12.1 的 `Flickable`**：
+   compiler 的 Flickable pass 把子元素塞进一个**隐藏 viewport 元素**，运行时按 `viewport-x` 平移整个 viewport；
+   而 `viewport-width` 的语义是「**可滚动内容**的宽」而不是「视口宽」⇒ 设成视口宽 ⇒ 滚动范围恒为零、strip 起点漂移。
+   ⇒ **修法**：不再用 `Flickable` 摆内容，改成**内容层自己平移**（`x = -scroll-x`）+ 外层 `clip: true` 裁剪
+   ⇒ 滚动语义与 Tauri 候选**同款**（scroll = 窗口起点 × 步距）。
+2. **`--preview-open` 在 GUI 路径与离屏路径都没生效** ⇒ 预览面板永远不显示（用户启动窗口也看不到）⇒ 两处都补上。
+3. **卡片高度写死得过高**（内容只有两行，其余是空白）⇒ Slint 侧收到 **56px**（`card-height: 56px`，**写死值**）；⚠️ Tauri 侧卡片**没有** `height`、是**内容自适应** ⇒ 两侧**不是同一口径**（实测随字体族 53~56px 浮动 ⇒ 见 §11.3 第 12 条）。
+4. **临时诊断代码残留**（内容容器红底、卡片框被临时改成透明、`[slint][diag]` 打印）⇒ 红底与诊断打印**已清除**；卡片底色**恢复为设计值**（未选中透明、选中用 `surface-overlay`）⇒ 提交前逐项搜过。
+5. **Flickable 移除后 `scroll-changed` 回调无人触发** ⇒ 删掉这条死代码（保留会让人误以为「鼠标滚轮能滚」）。
+6. **第二轮独立核验抓到的两个真缺陷（本轮已修）**：
+   - **Tauri 的卡宽与步距与设定不符**：`.memory-tile` 是 `<button>`，作为 flex item 的 `min-width` 默认是 `auto`
+     ⇒ used width 被 **min-content 宽度**顶起 ⇒ `flex: 0 0 200px` **从未生效**
+     ⇒ 实测卡宽 284.67px、每张卡各不相同、步距不均匀 ⇒ 滚动↔窗口起点的换算**跟着一起错**
+     ⇒ **修法**：`.memory-tile { min-width: 0 }` ⇒ 修后实测每张卡宽恰好 200、步距恰好 208
+     ⇒ ⚠️ **这个缺陷 HEAD 就有**（本轮之前的常量是 200，同样错）⇒ 本轮修的是**它**，
+       同时把我方**新写错的断言**（注释与结项文档里「步距已与 Slint 对齐」）一并纠正。
+   - **Tauri 接受 `--render-frame` 却静默忽略**：它在白名单里 ⇒ 传了被接受，但 Tauri **没有实现**离屏渲染
+     ⇒ exit 0、文件不生成、无警告（与上一条的 `--preview-open` 同族）
+     ⇒ **修法**：从白名单**移除** ⇒ 现在传它会**响亮失败**（未知参数 ⇒ exit 2）。
+
+### 11.3 既有缺陷登记（**如实登记，不写成「已修」**）
+
+| # | 缺陷 | 影响 | 本轮处置 |
+|---|---|---|---|
+| 1 | **窗口大小与卡片数错配** | 窗口模型按「行」定的（一屏几十行），横向卡片后**一屏只放得下几张卡** ⇒ 绝大部分卡片不可见 | 登记，**未修**（需要重新定义窗口大小口径） |
+| 2 | **Slint 侧没有鼠标滚轮 / 拖拽滚动** | 本轮把横向 strip 改成手动平移 ⇒ 滚轮事件源一并没了 ⇒ 只能靠键盘移动选中项带动窗口起点 | 登记，**未修**（要么把滚轮事件接回桥接层，要么接受键盘唯一） |
+| 3 | **Tauri 侧滚动是「窗口相对内容」语义**（`scrollLeft = 窗口起点 × 步距`） | 窗口起点较靠后时，与浏览器原生滚动叠加 ⇒ 位置错位 | 登记，**未修**（本轮只把常量从「卡宽」改成「步距」，**语义未动**；顺带修掉了让它对不上的 CSS 盒模型缺陷 ⇒ 见 §11.2 第 6 条 ⇒ 换算现在与实测步距一致） |
+| 4 | **strip 位于中部，不是设计候选 §3.1 写的「底部停靠」** | 与设计候选不一致 | 登记，**未修** |
+| 5 | **窗口偏高**（内容只占上半部分，下方留白） | 观感 | 登记，**未修** |
+| 6 | **视觉基线覆盖不到预览打开态** | 采集器渲染基线时**不带** `--preview-open` ⇒ A 项的视觉回归抓不到 | 登记，**未修**（采集器要加一个带预览的基线档） |
+| 7 | **离屏渲染器默认不带系统字体** | 基线不含中日韩字形 ⇒ CJK 回归抓不到 | 已在硬门文档登记为未测项（本轮沿用，未变） |
+| 8 | **旧证据 JSON 删不掉**（本会话文件系统拒绝 unlink） | 仓内同时存在两份证据，旧的已与源码不同步 | 登记 ⇒ **以文件名最新那份为准**（守卫也是这么取的） |
+| 9 | **哨兵语料下标题与内容预览同值** | ⇒ parity 的「预览打开态」层能发现「预览没打开」，但**发现不了**「bridge 把内容预览错接成标题」——两个候选会一起错、比对照样通过 | 登记，**未修**（语料族的标题与预览是**不同值** ⇒ 改判据用语料可解，但会动契约层语料口径 ⇒ 单独一轮做） |
+| 10 | **chromium 渲染器那份基线已陈旧** | `baseline/tauri-chromium.png` 是上一轮用 **Chrome for Testing** 渲染器采集的；本轮采集器**优先用 headless shell**（那个 app bundle 在本沙箱**起不来** ⇒ Mach 注册限制）⇒ 本轮**无法更新**它 ⇒ 该文件与当前代码不同步 | 登记，**未修**（删掉它需要文件删除权限；本会话文件系统拒绝 unlink ⇒ 留档并在此标注） |
+| 11 | **Tauri 侧没有自己的离屏帧路径** | ⇒ Tauri 的视觉基线只能来自**浏览器探针**；离屏帧只对 Slint 侧存在 | 登记（本轮已把 Tauri 的幽灵 `--render-frame` 旗标从白名单移除 ⇒ 它现在响亮失败） |
+| 12 | **两侧卡片高度不是同一口径**（Slint 写死 `card-height: 56px`；Tauri 侧 `.memory-tile` **没有** `height` ⇒ 内容自适应） | 同一台机器、同一探针下 Tauri 卡片高**随字体族浮动 53~56px**（Times 56 / Helvetica 54 / Arial 53）⇒ Slint 的 56 只是一个具体取值，两边**不保证**一致 | 登记，**未修**（根因之一：Tauri 候选 `app.css` 用了 `var(--font-sans)` / `var(--font-mono)`，但这两个变量只在 `design/tokens.css` 里定义、候选自身既没定义也没链接 ⇒ 字体族解析到浏览器默认 serif ⇒ 高度随环境浮动） |
+
+### 11.4 本轮的复现方式
+
+```bash
+# 1) 构建两个候选（**产物在仓库外**）
+cd apps/ui-candidates && CARGO_TARGET_DIR=/tmp/cm3-t38 cargo build --offline
+
+# 2) 同链路比对（状态层 + 渲染层 + **预览打开态**）+ 三层反向对照 + 令牌比对
+cd /Users/iryke/Projects/ClipMemory3
+CM3_SLINT_BIN=/tmp/cm3-t38/debug/clipmem-slint \
+CM3_TAURI_BIN=/tmp/cm3-t38/debug/clipmem-tauri \
+python3 Scripts/check-ui-candidates-parity.py
+
+# 3) 离屏渲染一帧（**横向 strip + 预览打开态**）
+#    ⚠️ 注入系统字体才有中日韩字形（离屏渲染器默认只有内嵌位图字体）
+SLINT_DEFAULT_FONT="/System/Library/Fonts/Supplemental/Arial Unicode.ttf" \
+  /tmp/cm3-t38/debug/clipmem-slint --render-frame /tmp/frame.ppm --theme light --corpus 60 --preview-open
+
+# 4) 硬门证据采集（**先更新基线，再跑一次做比对判定**）
+~/.venv/bin/python Scripts/collect-ui-hard-gates.py \
+  --slint-bin /tmp/cm3-t38/debug/clipmem-slint \
+  --tauri-bin /tmp/cm3-t38/debug/clipmem-tauri \
+  --out docs/design/stage1-ui-hard-gates-evidence/2026-11-23-hard-gates.json --update-baseline
+~/.venv/bin/python Scripts/collect-ui-hard-gates.py \
+  --slint-bin /tmp/cm3-t38/debug/clipmem-slint \
+  --tauri-bin /tmp/cm3-t38/debug/clipmem-tauri \
+  --out docs/design/stage1-ui-hard-gates-evidence/2026-11-23-hard-gates.json
+
+# 5) 判定表 ↔ 证据同步守卫
+python3 Scripts/check-ui-hard-gates-doc.py
+```
+
+⚠️ **第 4 步要跑两次**：带 `--update-baseline` 的那次**不做视觉判定**（证据里是「未测」）
+⇒ 只跑一次 ⇒ 判定表与证据不一致 ⇒ 守卫会报红。

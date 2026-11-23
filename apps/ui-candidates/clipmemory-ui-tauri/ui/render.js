@@ -100,6 +100,12 @@ export function buildTree(view) {
                         attrs: { class: "preview-title", "data-role": "preview-title" },
                         text: previewItem ? previewItem.title : "",
                     },
+                    {
+                        // ⚠️ **第三十八轮（A 项）**：就地预览面板显示**选中项的内容预览**
+                        tag: "span",
+                        attrs: { class: "preview-content", "data-role": "preview-content" },
+                        text: previewItem ? previewItem.preview : "",
+                    },
                 ],
             },
             {
@@ -213,12 +219,17 @@ export function canonicalTextFromTree(tree) {
         );
     });
     const previewTitle = findOne(tree, "preview-title");
+    const previewContent = findOne(tree, "preview-content");
     if (preview && preview.attrs["data-open"] === "1" && preview.attrs["data-id"] !== "-") {
         lines.push("preview_id=" + escapeText(preview.attrs["data-id"]));
         lines.push("preview_title=" + escapeText(textOf(previewTitle)));
+        // ⚠️ **第三十八轮（A 项）**：面板内容（选中项的内容预览）
+        //   ⇒ 与 bridge 契约**逐字同序**（id → title → preview）
+        lines.push("preview_preview=" + escapeText(textOf(previewContent)));
     } else {
         lines.push("preview_id=-");
         lines.push("preview_title=-");
+        lines.push("preview_preview=-");
     }
     lines.push("status=" + escapeText(textOf(status)));
     return lines.join("\n") + "\n";

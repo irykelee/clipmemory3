@@ -11,7 +11,14 @@
 import { buildTree, treeToHtml } from "./render.js";
 
 const root = document.getElementById("root");
-const ITEM_WIDTH = 200;
+// ⚠️ **第三十八轮（C 项）**：卡片**步距**（卡宽 200 + flex gap 8）
+//   ⇒ 滚动换算必须用**步距**：用卡宽会每张卡差 8px（两个候选同口径 ⇒ 与 Slint 候选一致）
+// ⚠️ **这个前提是实测出来的，不是想当然**（第三十八轮 F-1）：
+//   `<button>` 的 min-width 默认是 auto ⇒ used width 被 **min-content** 顶起
+//   ⇒ 实测卡宽 284.67px、步距不均匀 ⇒ flex-basis: 200px **根本没生效**
+//   ⇒ 已由 app.css 的 `.memory-tile { min-width: 0 }` 修掉
+//   ⇒ 修后实测：卡宽 200px、步距 208px 均匀 ⇒ 本常量才与实测一致
+const ITEM_PITCH = 208;
 
 function invoke(command, args) {
     return window.__TAURI__.core.invoke(command, args);
@@ -30,7 +37,7 @@ async function refresh() {
     }
     const strip = root.querySelector('[data-role="strip"]');
     if (strip) {
-        strip.scrollLeft = view.windowOffset * ITEM_WIDTH;
+        strip.scrollLeft = view.windowOffset * ITEM_PITCH;
     }
 }
 
@@ -108,7 +115,7 @@ async function boot() {
         if (!strip || !strip.matches || !strip.matches('[data-role="strip"]')) {
             return;
         }
-        const offset = Math.round(strip.scrollLeft / ITEM_WIDTH);
+        const offset = Math.round(strip.scrollLeft / ITEM_PITCH);
         if (!currentView || offset === currentView.windowOffset) {
             return;
         }

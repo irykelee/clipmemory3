@@ -209,6 +209,35 @@ def main() -> int:
         else:
             print(f"OK: 两候选规范化文本一致（{len(out_s.splitlines())} 行）")
 
+    # —— 2b. 渲染层（**预览打开态**）——
+    #   ⚠️ **为什么必须多这一层**：标准 trace 的终态是**预览已关**（Esc 递进把它关掉了）
+    #     ⇒ 只比终态的话，第三十八轮新增的 §preview_preview= 那行**永远是 -**
+    #     ⇒ 那一行**根本没被比到** ⇒ 判据没有牙齿。
+    #   ⇒ 两个候选都有 --preview-open ⇒ 在**预览打开**的状态下再比一次。
+    rc_s, out_sp, err_s = run([slint_bin, "--dump", "--preview-open"])
+    rc_t, out_tp, err_t = run([tauri_bin, "--dump", "--preview-open"])
+    if rc_s != 0:
+        problems.append(f"slint --dump --preview-open 退出码 {rc_s}：{err_s.strip()}")
+    if rc_t != 0:
+        problems.append(f"tauri --dump --preview-open 退出码 {rc_t}：{err_t.strip()}")
+    if not problems:
+        diffs = compare_text(out_sp, out_tp)
+        if diffs:
+            problems.append(
+                "两候选在**预览打开态**的规范化文本不一致：" + chr(10) + diffs[0]
+            )
+        else:
+            print(
+                f"OK: 两候选在预览打开态的规范化文本一致（{len(out_sp.splitlines())} 行）"
+            )
+        # ⚠️ **判据自身要有牙齿**：这一层必须真的比到了**内容**（不是两边的 -）
+        #   ⇒ 若两边都是 -，说明「预览打开」没生效 ⇒ 这一层等于没跑
+        if "preview_preview=-" in out_sp:
+            problems.append(
+                "预览打开态里 §preview_preview= 仍是 `-` ⇒ 这一层**没比到内容**"
+                "（判据没牙齿）"
+            )
+
     # —— 3. 反向对照（**真的再跑一遍比对逻辑**）——
     #   ⚠️ 第三十五轮修法：原版只「确认字符串变了」就宣布有效 ⇒ **比对逻辑从未被执行**
     #   ⇒ 现在要求：**改坏一边后，比对逻辑必须报出差异**。
@@ -216,6 +245,7 @@ def main() -> int:
         for label, good, other in (
             ("状态层", json_s, json_t),
             ("渲染层", out_s, out_t),
+            ("预览打开态", out_sp, out_tp),
         ):
             broken = break_it(other)
             if broken == other:

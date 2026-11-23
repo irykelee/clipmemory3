@@ -80,6 +80,12 @@ html[data-reduce-motion="1"] *::after {
 
 .memory-tile {
     flex: 0 0 200px;
+    /* ⚠️ **min-width: 0 是承重的**（第三十八轮 F-1 实测修复）：
+       `<button>` 作为 flex item 默认 min-width: auto ⇒ used width 被
+       **min-content 宽度**顶起（实测 284.67px，且每张卡各不相同）
+       ⇒ flex-basis: 200px **从未生效** ⇒ 实际步距不是 200 + 8。
+       设 0 之后实测：卡宽恰好 200px、步距恰好 208px 且均匀。 */
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -135,8 +141,19 @@ html[data-reduce-motion="1"] .preview {
 }
 
 .preview-title {
+    display: block;
     color: var(--content-primary);
     font-size: 12px;
+}
+
+/* ⚠️ **第三十八轮（A 项）**：就地预览面板的**内容**（选中项的内容预览） */
+.preview-content {
+    display: block;
+    color: var(--content-secondary);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .recall-footer {
