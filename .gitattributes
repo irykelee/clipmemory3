@@ -1,0 +1,13 @@
+# ⚠️ **语料契约文件必须逐字节一致**（第四十一轮实测）
+#   · corpus_sha256 = fixtures/perf-10k/files.sha256 的**字节** hash
+#     ⇒ 任何平台检出时改变它的字节 ⇒ 校验直接报红（假红，不是语料坏了）。
+#   · Windows runner 上的 Git（Git for Windows 默认 core.autocrlf=true）会把 LF 转成 CRLF。
+#   · 本地模拟（core.autocrlf=true + core.eol=crlf）实测：**整份文件**全部变成 CRLF
+#     ⇒ 语料校验报红；标成 -text 之后字节恒等（CR=0）。
+#     ⇒ 文件行数不在这里复述（那是实测值 ⇒ 见 `python3 Scripts/stage0-corpus.py verify` 的输出）。
+#   ⇒ 把它标成「非文本」⇒ 任何平台都不做换行转换。
+fixtures/perf-10k/files.sha256 -text
+
+# manifest.json 同样钉住 LF（它是被 JSON 解析的契约；CRLF 虽不致命，
+# 但会让「入库文件与本地重建逐字一致」这件事不可核验）。
+fixtures/perf-10k/manifest.json text eol=lf

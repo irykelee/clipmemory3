@@ -1,0 +1,1036 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ClipMemory 3.0 · CI 语料门禁守卫（第四十一轮）。
+
+它守四件事，每一件都能被机器证伪：
+
+1. **每个 CI job 都接了语料判据**（复合 action `./.github/actions/corpus-verify`）。
+   背景：本仓是**私有**仓 ⇒ GitHub 的 branch protection / rulesets 对私有仓要求
+   GitHub Pro / Team ⇒ 本机实测两个 API 都返回 **403** ⇒
+   **平台无法强制阻断合并** ⇒ 替代保障是「任何一条 job 变红都同时说明语料坏了」
+   （不留「只有一个 job 知道语料坏了」的盲区）。
+   ⇒ 复合 action 是**判据的单一真源** ⇒ 每个 job 只写一行 `uses:`。
+
+2. **聚合门禁 job 覆盖全部上游 job**（`if: always()` ＋ `needs:` 列全）
+   ⇒ 把「任一 job 失败」收敛成**一个**红灯（合并前只看它）。
+
+3. **文档里的 CI job 清单 ↔ workflow 实际 job 集合** —— 逐项对账
+   ⇒ 手写副本腐烂当场报红。
+
+4. **语料契约文件的换行属性**（`.gitattributes` 把 `files.sha256` 标成 `-text`）
+   ⇒ 否则 Windows runner 的检出会把 LF 转成 CRLF ⇒ 字节变了 ⇒ 校验假红。
+
+⚠️ **残余缺口（如实登记）**：平台强制**仍然不可用** ⇒ 聚合门禁那盏红灯
+   **仍靠人看** ⇒ 本守卫保证「灯会亮」，**不保证**「有人看灯」。
+
+⚠️ **解析口径**：**纯文本解析**（不依赖 PyYAML）⇒ 与
+   `check-ui-hard-gates-doc.py` 同惯例 ⇒ CI 上零额外依赖。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+#: 仓库根（可用 CM3_ROOT 覆盖 ⇒ 自测与变异套件能在临时副本上跑）。
+ROOT = Path(os.environ.get("CM3_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
+
+#: 复合 action 的路径（**判据的单一真源**）。
+ACTION_REL = ".github/actions/corpus-verify/action.yml"
+
+#: action 里必须出现的判据片段（否则 action 是个**空壳** ⇒ 每个 job 都在跑空气）。
+ACTION_REQUIRED_FRAGMENTS = (
+    "Scripts/stage0-corpus.py verify",
+    "fixtures/perf-10k/manifest.json",
+    "fixtures/perf-10k/files.sha256",
+)
+
+#: 复合 action 在 workflow 里的引用形态。
+ACTION_USES = "./.github/actions/corpus-verify"
+
+#: 聚合门禁 job 的 id（每个 workflow 都要有，且只能有一个）。
+GATE_JOB_ID = "ci-gate"
+
+#: 守卫自己在 CI 里的入口（至少要有一个 job 调用它 ⇒ 否则它只是本地脚本）。
+GUARD_REL = "Scripts/check-ci-corpus-gate.py"
+
+#: 文档里 job 清单的标记（HTML 注释 ⇒ 渲染时不可见）。
+DOC_BLOCK_BEGIN = "<!-- cm3-ci-jobs:{name}:begin -->"
+DOC_BLOCK_END = "<!-- cm3-ci-jobs:{name}:end -->"
+
+#: 受管文档（job 清单副本住在哪）。
+DOC_REL = "AGENTS.md"
+
+#: 语料契约文件必须锁住换行（`.gitattributes`）。
+GITATTRS_REL = ".gitattributes"
+
+#: 必须被标成 `-text` 的语料契约文件（**只认真属性行** ⇒ 注释不算）。
+GITATTRS_PROTECTED = ("fixtures/perf-10k/files.sha256",)
+
+#: 聚合门禁 job 的**可执行命令行**必须含这个片段（⇒ 它真的走 `--gate` 分支）。
+GATE_RUN_MARKER = GUARD_REL + " --gate"
+
+#: 聚合门禁 job 必须注入的环境变量（⇒ 它真的知道上游 job 的结果）。
+GATE_ENV_VARS = ("CM3_NEEDS_JSON", "CM3_WORKFLOW_FILE")
+
+#: workflow 目录。
+WORKFLOW_DIR = ".github/workflows"
+
+
+# ── 纯文本解析（**不依赖 PyYAML**）────────────────────────────────────────────
+
+_JOB_ID_RE = re.compile(r"^  ['\"]?(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)['\"]?:[ \t]*$")
+_USES_RE = re.compile(r"^[ \t]*-[ \t]+uses:[ \t]*(?P<action>[^ \t#]+)")
+_RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
+_NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
+_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+_KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+_IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
+
+
+def _strip_comment(line: str) -> str:
+    """去掉 YAML 行尾注释。
+
+    ⚠️ 只认**行首或空白之后**的 `#` ⇒ 不会误伤引号里的 `#`（如 `"^CM3-WITNESS "`）。
+    """
+    out: list[str] = []
+    quote: str | None = None
+    for idx, ch in enumerate(line):
+        if quote is not None:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            continue
+        if ch == "#" and (idx == 0 or line[idx - 1] in " \t"):
+            break
+        out.append(ch)
+    return "".join(out).rstrip()
+
+
+def _workflow_jobs(text: str) -> list[str]:
+    """抠出 workflow 里的 job id 列表。
+
+    ⚠️ **只认 `jobs:` 之后、缩进正好两格的键** ⇒ 顶层 `on:` / `env:` / `permissions:`
+       下面那些两格键（`push:` / `contents:` …）不会被误认成 job。
+    """
+    lines = text.splitlines()
+    start: int | None = None
+    for idx, line in enumerate(lines):
+        if _strip_comment(line) == "jobs:":
+            start = idx + 1
+            break
+    if start is None:
+        return []
+    ids: list[str] = []
+    for line in lines[start:]:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if not line.startswith("  "):
+            break
+        if line.startswith("    "):
+            continue
+        match = _JOB_ID_RE.match(stripped)
+        if match:
+            ids.append(match.group("id"))
+    return ids
+
+
+def _job_block(text: str, job_id: str) -> list[str]:
+    """抠出某个 job 的整块（**不含**下一个 job 的头）。"""
+    lines = text.splitlines()
+    start: int | None = None
+    for idx, line in enumerate(lines):
+        match = _JOB_ID_RE.match(_strip_comment(line))
+        if match and match.group("id") == job_id:
+            start = idx
+            break
+    if start is None:
+        return []
+    out: list[str] = []
+    for line in lines[start + 1:]:
+        stripped = _strip_comment(line)
+        if stripped.strip():
+            if not line.startswith("  "):
+                break
+            if _JOB_ID_RE.match(stripped):
+                break
+        out.append(line)
+    return out
+
+
+def _job_uses_actions(block: list[str]) -> list[str]:
+    """job 里真正会执行的 `uses:` 步骤（**剔掉注释**）。"""
+    out: list[str] = []
+    for line in block:
+        match = _USES_RE.match(_strip_comment(line))
+        if match:
+            out.append(match.group("action"))
+    return out
+
+
+def _job_run_text(block: list[str]) -> str:
+    """job 里真正会被 shell 执行到的命令行（标量与块标量都算）。
+
+    ⚠️ 块标量里的**整行注释**按 shell 语义剔除（`#` 开头 ⇒ bash 注释）。
+    """
+    chunks: list[str] = []
+    idx = 0
+    while idx < len(block):
+        match = _RUN_RE.match(_strip_comment(block[idx]))
+        if match:
+            value = match.group("cmd").strip()
+            if value in ("|", ">", "|-", ">-", "|+", ">+"):
+                base = len(block[idx]) - len(block[idx].lstrip())
+                j = idx + 1
+                while j < len(block):
+                    nxt = block[j]
+                    if not nxt.strip():
+                        j += 1
+                        continue
+                    indent = len(nxt) - len(nxt.lstrip())
+                    if indent <= base:
+                        break
+                    if not nxt.lstrip().startswith("#"):
+                        chunks.append(nxt)
+                    j += 1
+                idx = j
+                continue
+            if value:
+                chunks.append(value)
+        idx += 1
+    return chr(10).join(chunks)
+
+
+def _job_needs(block: list[str]) -> list[str]:
+    """job 级 `needs:` 的条目（**只认缩进四格的键** ⇒ 不含步骤里的同名键）。"""
+    out: list[str] = []
+    idx = 0
+    while idx < len(block):
+        match = _NEEDS_RE.match(_strip_comment(block[idx]))
+        if match:
+            value = match.group("value").strip()
+            if value.startswith("[") and value.endswith("]"):
+                for item in value[1:-1].split(","):
+                    item = item.strip().strip("'\"")
+                    if item:
+                        out.append(item)
+            elif value:
+                out.append(value.strip("'\""))
+            else:
+                base = len(block[idx]) - len(block[idx].lstrip())
+                j = idx + 1
+                while j < len(block):
+                    nxt = block[j]
+                    if not nxt.strip():
+                        j += 1
+                        continue
+                    indent = len(nxt) - len(nxt.lstrip())
+                    if indent <= base:
+                        break
+                    item = _strip_comment(nxt).strip()
+                    if item.startswith("- "):
+                        out.append(item[2:].strip().strip("'\""))
+                    j += 1
+                idx = j
+                continue
+        idx += 1
+    return out
+
+
+def _job_if(block: list[str]) -> str:
+    """job 级 `if:` 的取值（**只认缩进四格的键**）。"""
+    for line in block:
+        match = _IF_RE.match(_strip_comment(line))
+        if match:
+            return match.group("value").strip()
+    return ""
+
+
+def _is_false_condition(value: str) -> bool:
+    """这个 `if:` 条件是不是**恒假**（⇒ 那一步根本不会执行）。
+
+    ⚠️ **只判能确定的常量**（第四十一轮独立核验 Medium-1 实测）：
+       只认 `false` / `${{ false }}` 这类**字面恒假** ⇒ 不猜复杂表达式
+       （猜错会把真条件误判成假 ⇒ 假红）。
+    """
+    text = value.strip().strip("'").strip('"')
+    if text in ("false", "False", "FALSE"):
+        return True
+    if text.startswith("${{") and text.endswith("}}"):
+        inner = text[3:-2].strip()
+        if inner in ("false", "False", "FALSE"):
+            return True
+    return False
+
+
+def _job_steps(block: list[str]) -> list[dict]:
+    """把 job 的 steps 解析成 [{'uses':…, 'if':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
+
+    ⚠️ **为什么必须按「步」解析**（第四十一轮独立核验 Medium-1 实测）：
+       只看「有没有 `- uses: …` 这一行」⇒ 给那一步挂上 `if: false` ⇒
+       步骤被跳过（那个 job 实际没跑判据）而守卫照样绿。
+       ⇒ 必须把**同一步**的 `if:` 一起读出来。
+    """
+    steps: list[dict] = []
+    current: dict | None = None
+    for line in block:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        item = _STEP_ITEM_RE.match(stripped)
+        if item:
+            current = {"indent": len(item.group(1)), "uses": "", "if": ""}
+            steps.append(current)
+            key = item.group("key")
+            if key == "uses":
+                current["uses"] = item.group("val").strip()
+            elif key == "if":
+                current["if"] = item.group("val").strip()
+            continue
+        if current is None:
+            continue
+        if indent <= current["indent"]:
+            current = None
+            continue
+        kv = _KEY_RE.match(stripped)
+        if kv:
+            key = kv.group("key")
+            if key == "if":
+                current["if"] = kv.group("val").strip()
+            elif key == "uses":
+                current["uses"] = kv.group("val").strip()
+    return steps
+
+
+def _job_env_keys(block: list[str]) -> set[str]:
+    """job 里出现过的环境变量名（**步骤级与 job 级都算** ⇒ 后者对全部步骤生效）。"""
+    keys: set[str] = set()
+    env_indent: int | None = None
+    for line in block:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if _STEP_ITEM_RE.match(stripped):
+            env_indent = None
+            continue
+        kv = _KEY_RE.match(stripped)
+        if not kv:
+            continue
+        if kv.group("key") == "env":
+            env_indent = indent
+            continue
+        if env_indent is not None and indent > env_indent:
+            keys.add(kv.group("key"))
+        else:
+            env_indent = None
+    return keys
+
+
+def _gitattributes_protects(text: str, rel: str) -> bool:
+    """`.gitattributes` 里有没有一行真的把 `rel` 标成 `-text`。
+
+    ⚠️ **为什么不能拿「两个子串都出现」当判据**（第四十一轮独立核验 High-1 实测）：
+       注释里也会出现那两个子串 ⇒ 真实属性行被删掉时守卫**照样绿**
+       ⇒ 这条 Windows 字节恒等的唯一防线可被无声移除。
+       ⇒ 现在**逐行解析、跳过 `#` 注释行** ⇒ 只认真属性行。
+    """
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        if len(parts) >= 2 and parts[0] == rel and "-text" in parts[1:]:
+            return True
+    return False
+
+
+def _action_executable_text(text: str) -> str:
+    """action 里**真正会被执行**的行（剔掉整行注释）。
+
+    ⚠️ **为什么不能拿原始文本做子串判断**（第四十一轮独立核验 High-2 实测）：
+       判据命令被注释掉时，原始文本里**仍然有**那个子串 ⇒ 守卫绿
+       ⇒ 全部 job 静默停止校验语料。
+       ⇒ 现在只认**非注释行**。
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        out.append(line)
+    return chr(10).join(out)
+
+
+# ── 判定 ─────────────────────────────────────────────────────────────────────
+
+def check_world(world: dict) -> list[str]:
+    """跑全部判定（**输入是一个 world** ⇒ 自测可以喂合成数据）。"""
+    problems: list[str] = []
+    action_text = world.get("action")
+    workflows = world.get("workflows") or {}
+    doc_text = world.get("doc")
+    gitattributes = world.get("gitattributes")
+
+    # ① 复合 action 本身：必须是**真判据**，不是空壳
+    if action_text is None:
+        problems.append("复合 action 缺失或读不出来：" + ACTION_REL)
+    else:
+        executable = _action_executable_text(action_text)
+        for fragment in ACTION_REQUIRED_FRAGMENTS:
+            if fragment not in executable:
+                problems.append(
+                    "复合 action 里没有判据片段「" + fragment + "」"
+                    + " ⇒ 每个 job 都在跑空气（action 是空壳）"
+                )
+        if "using: composite" not in action_text:
+            problems.append("复合 action 没有声明「using: composite」⇒ 它不是一个可被 uses 的复合 action")
+
+    # ② 语料契约文件的换行属性
+    if gitattributes is None:
+        problems.append("换行属性文件缺失或读不出来：" + GITATTRS_REL)
+    else:
+        for rel in GITATTRS_PROTECTED:
+            if not _gitattributes_protects(gitattributes, rel):
+                problems.append(
+                    GITATTRS_REL + " 里没有把「" + rel + "」标成 -text 的**属性行**"
+                    + " ⇒ Windows 检出会把语料契约的字节改掉（LF → CRLF）⇒ 校验假红"
+                )
+
+    # ③ 每个 workflow：每个 job 都接判据 ＋ 聚合门禁覆盖全部上游
+    for name in sorted(workflows):
+        text = workflows[name]
+        jobs = _workflow_jobs(text)
+        if not jobs:
+            problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
+            continue
+        duplicates = sorted({job for job in jobs if jobs.count(job) > 1})
+        if duplicates:
+            problems.append(
+                name + "：有**重复的 job id**：" + "、".join(duplicates)
+                + " ⇒ YAML 解析器行为不确定（后者可能覆盖前者）⇒ 报红（不许放过）"
+            )
+        for job_id in jobs:
+            block = _job_block(text, job_id)
+            if not block:
+                problems.append(name + "：job「" + job_id + "」抠不出块 ⇒ 解析口径失效")
+                continue
+            steps = _job_steps(block)
+            corpus_indexes = [
+                idx for idx, step in enumerate(steps) if step["uses"] == ACTION_USES
+            ]
+            if not corpus_indexes:
+                problems.append(
+                    name + " 的 job「" + job_id + "」**没有接语料判据**"
+                    + "（缺那一行 uses 引用）⇒ 该 job 变红时说不出「是不是语料坏了」"
+                )
+                continue
+            for idx in corpus_indexes:
+                condition = steps[idx]["if"]
+                if _is_false_condition(condition):
+                    problems.append(
+                        name + " 的 job「" + job_id + "」的语料判据步骤被「if: "
+                        + condition + "」**恒假跳过**⇒ 该 job 实际没跑判据"
+                    )
+            checkout_index = next(
+                (idx for idx, step in enumerate(steps)
+                 if step["uses"].startswith("actions/checkout")),
+                -1,
+            )
+            if checkout_index < 0 or checkout_index > min(corpus_indexes):
+                problems.append(
+                    name + " 的 job「" + job_id + "」的语料判据步骤**排在 checkout 之前**"
+                    + " ⇒ 复合 action 拿不到仓库文件 ⇒ CI 会假红"
+                )
+        if GATE_JOB_ID not in jobs:
+            problems.append(
+                name + "：**没有聚合门禁 job**（job id「" + GATE_JOB_ID + "」）"
+                + " ⇒ 「任一 job 失败」不会收敛成一个红灯"
+            )
+            continue
+        gate_block = _job_block(text, GATE_JOB_ID)
+        gate_if = _job_if(gate_block)
+        if "always()" not in gate_if:
+            problems.append(
+                name + " 的聚合门禁 job 没有「if: always()」（实际：" + (gate_if or "（缺）") + "）"
+                + " ⇒ 上游一失败，本 job 会被**跳过**（skipped）⇒ 门禁不会红"
+            )
+        needs = _job_needs(gate_block)
+        expected = set(jobs) - {GATE_JOB_ID}
+        missing = sorted(expected - set(needs))
+        extra = sorted(set(needs) - expected)
+        if missing:
+            problems.append(
+                name + " 的聚合门禁 job 的 needs **漏了**：" + "、".join(missing)
+                + " ⇒ 这些 job 失败时门禁不会红"
+            )
+        if extra:
+            problems.append(
+                name + " 的聚合门禁 job 的 needs 里有**不存在**的 job：" + "、".join(extra)
+            )
+        # ⚠️ **门禁必须真的走 `--gate` 分支**（第四十一轮独立核验 High-3 实测）：
+        #   若它退化成静态复核（永远绿）⇒ 上游失败时那盏红灯**永远不会亮**
+        #   ⇒ 而检查 ④（守卫被调用）仍被别的 job 满足 ⇒ 守卫不报 ⇒ 核心机制被摘除。
+        gate_run = _job_run_text(gate_block)
+        if GATE_RUN_MARKER not in gate_run:
+            problems.append(
+                name + " 的聚合门禁 job 的可执行命令行里没有「" + GATE_RUN_MARKER + "」"
+                + " ⇒ 它没有走 --gate 分支 ⇒ 上游失败时这盏红灯**永远不会亮**"
+            )
+        gate_env_keys = _job_env_keys(gate_block)
+        for var in GATE_ENV_VARS:
+            if var not in gate_env_keys:
+                problems.append(
+                    name + " 的聚合门禁 job 没有注入环境变量「" + var + "」"
+                    + " ⇒ 它拿不到上游 job 的结果 ⇒ 门禁失效"
+                )
+
+    # ④ 守卫自己必须真的在 CI 里被调用（否则它只是本地脚本）
+    invoked = False
+    for name in sorted(workflows):
+        text = workflows[name]
+        for job_id in _workflow_jobs(text):
+            if GUARD_REL in _job_run_text(_job_block(text, job_id)):
+                invoked = True
+    if not invoked:
+        problems.append(
+            "没有任何 CI job 调用「" + GUARD_REL + "」"
+            + " ⇒ 本守卫只在本地跑 ⇒ CI 上没人盯"
+        )
+
+    # ⑤ 文档里的 job 清单 ↔ workflow 实际 job 集合
+    if doc_text is None:
+        problems.append("受管文档缺失或读不出来：" + DOC_REL)
+        return problems
+    blocks = _doc_blocks(doc_text)
+    for name in sorted(workflows):
+        if name not in blocks:
+            problems.append(
+                DOC_REL + " 里没有 " + name + " 的 job 清单块"
+                + "（标记 " + DOC_BLOCK_BEGIN.format(name=name) + "）"
+                + " ⇒ 清单副本失配 ⇒ 文档不许留半份"
+            )
+            continue
+        actual = set(_workflow_jobs(workflows[name]))
+        listed = set(blocks[name])
+        missing = sorted(actual - listed)
+        extra = sorted(listed - actual)
+        if missing:
+            problems.append(
+                DOC_REL + " 的 " + name + " 清单**漏了** job：" + "、".join(missing)
+                + " ⇒ 文档副本已腐烂"
+            )
+        if extra:
+            problems.append(
+                DOC_REL + " 的 " + name + " 清单里有多余的 job：" + "、".join(extra)
+                + " ⇒ 文档副本已腐烂"
+            )
+    for name in sorted(blocks):
+        if name not in workflows:
+            problems.append(
+                DOC_REL + " 里有 " + name + " 的清单块，但仓里没有这个 workflow"
+                + " ⇒ 过期的副本"
+            )
+    return problems
+
+
+def _doc_blocks(doc_text: str) -> dict[str, list[str]]:
+    """从受管文档里抽出各 workflow 的 job 清单块。"""
+    out: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in doc_text.splitlines():
+        for name in re.findall(r"cm3-ci-jobs:([A-Za-z0-9_.-]+):begin", line):
+            current = name
+            out.setdefault(name, [])
+        if current is not None:
+            out[current].extend(re.findall(r"`([^`]+)`", line))
+        for name in re.findall(r"cm3-ci-jobs:([A-Za-z0-9_.-]+):end", line):
+            current = None
+    return out
+
+
+def check_gate_results(workflow_text: str, needs_json: str | None) -> list[str]:
+    """聚合门禁运行时的断言：上游 job 的结果必须**全部**是 success。
+
+    ⚠️ 需要两个环境变量：`CM3_NEEDS_JSON`（CI 注入的 needs 结果）
+       与 `CM3_WORKFLOW_FILE`（本 workflow 的相对路径）⇒ 缺一个 ⇒ 报红
+       （不许静默通过 ⇒ 门禁失效时必须看得见）。
+    """
+    problems: list[str] = []
+    if not needs_json:
+        return ["聚合门禁缺少 CM3_NEEDS_JSON ⇒ 不知道上游 job 的结果 ⇒ 门禁失效"]
+    try:
+        data = json.loads(needs_json)
+    except ValueError as exc:
+        return ["聚合门禁的 CM3_NEEDS_JSON 解析失败：" + str(exc)]
+    if not isinstance(data, dict):
+        return ["聚合门禁的 CM3_NEEDS_JSON 不是一个对象 ⇒ 门禁失效"]
+    jobs = _workflow_jobs(workflow_text)
+    expected = set(jobs) - {GATE_JOB_ID}
+    got = set(data.keys())
+    missing = sorted(expected - got)
+    extra = sorted(got - expected)
+    if missing:
+        problems.append("聚合门禁的 needs 漏了 job：" + "、".join(missing) + " ⇒ 门禁失效")
+    if extra:
+        problems.append("聚合门禁的 needs 里有不存在的 job：" + "、".join(extra))
+    failed = sorted(
+        key for key, value in data.items()
+        if not isinstance(value, dict) or str(value.get("result")) != "success"
+    )
+    if failed:
+        detail = "、".join(
+            "%s=%s" % (key, (data[key].get("result") if isinstance(data[key], dict) else "（形态异常）"))
+            for key in failed
+        )
+        problems.append("上游 job 未全部成功：" + detail + " ⇒ 聚合门禁必须红")
+    return problems
+
+
+# ── 自测（守卫有牙齿：改坏一处必须被抓）─────────────────────────────────────
+
+_ACTION_TEXT = (
+    "name: 性能语料契约校验" + chr(10)
+    + "runs:" + chr(10)
+    + "  using: composite" + chr(10)
+    + "  steps:" + chr(10)
+    + "    - name: 重建语料并与入库契约逐文件比对" + chr(10)
+    + "      run: |" + chr(10)
+    + "        python3 Scripts/stage0-corpus.py verify " + chr(92)
+    + chr(10) + "          --manifest fixtures/perf-10k/manifest.json " + chr(92)
+    + chr(10) + "          --files fixtures/perf-10k/files.sha256" + chr(10)
+)
+
+_GITATTRS_TEXT = (
+    "# 语料契约文件必须逐字节一致" + chr(10)
+    + "fixtures/perf-10k/files.sha256 -text" + chr(10)
+)
+
+
+def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
+             gate_if: str = "always()", gate_run: str | None = None,
+             gate_env: tuple[str, ...] = GATE_ENV_VARS,
+             corpus_if: str = "", corpus_first: bool = False,
+             duplicate_gate: bool = False) -> str:
+    """造一份合成的 workflow 文本（自测用 ⇒ **不依赖真实仓库文件**）。"""
+    lines = [
+        "name: synthetic",
+        "on:",
+        "  push:",
+        "    branches: [main]",
+        "jobs:",
+    ]
+    for spec in job_specs:
+        job_id = spec["id"]
+        lines.append("  " + job_id + ":")
+        lines.append("    name: " + job_id)
+        lines.append("    runs-on: ubuntu-latest")
+        if job_id == GATE_JOB_ID:
+            lines.append("    if: " + gate_if)
+            lines.append("    needs:")
+            needs = gate_needs if gate_needs is not None else [
+                s["id"] for s in job_specs if s["id"] != GATE_JOB_ID
+            ]
+            for need in needs:
+                lines.append("      - " + need)
+        lines.append("    steps:")
+        corpus_lines = ["      - uses: " + ACTION_USES]
+        if corpus_if:
+            corpus_lines.append("        if: " + corpus_if)
+        if corpus_first:
+            lines.extend(corpus_lines)
+            lines.append("      - uses: actions/checkout@v4")
+        else:
+            lines.append("      - uses: actions/checkout@v4")
+            lines.extend(corpus_lines)
+        if spec.get("guard", True):
+            if job_id == GATE_JOB_ID:
+                if gate_env:
+                    lines.append("        env:")
+                    for var in gate_env:
+                        lines.append("          " + var + ": x")
+                run = gate_run if gate_run is not None else "python3 " + GUARD_REL + " --gate"
+                lines.append("        run: " + run)
+            else:
+                lines.append("      - run: python3 " + GUARD_REL)
+    if duplicate_gate:
+        lines.append("  " + GATE_JOB_ID + ":")
+        lines.append("    name: duplicate")
+        lines.append("    runs-on: ubuntu-latest")
+        lines.append("    steps:")
+        lines.append("      - uses: actions/checkout@v4")
+        lines.append("      - uses: " + ACTION_USES)
+    return chr(10).join(lines) + chr(10)
+
+
+def _doc_text(workflows: dict[str, str]) -> str:
+    """造一份与 workflow 一致的文档块（自测用）。"""
+    out: list[str] = []
+    for name in sorted(workflows):
+        out.append(DOC_BLOCK_BEGIN.format(name=name))
+        out.append(" / ".join("`" + j + "`" for j in _workflow_jobs(workflows[name])))
+        out.append(DOC_BLOCK_END.format(name=name))
+    return chr(10).join(out) + chr(10)
+
+
+def _base_world() -> dict:
+    stage0 = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ])
+    design = _wf_text([
+        {"id": "main-window-layout"},
+        {"id": "token-contrast"},
+        {"id": GATE_JOB_ID},
+    ])
+    workflows = {"stage0.yml": stage0, "design-guard.yml": design}
+    return {
+        "action": _ACTION_TEXT,
+        "gitattributes": _GITATTRS_TEXT,
+        "workflows": workflows,
+        "doc": _doc_text(workflows),
+    }
+
+
+def _clone_world(world: dict) -> dict:
+    return {
+        "action": world["action"],
+        "gitattributes": world["gitattributes"],
+        "workflows": dict(world["workflows"]),
+        "doc": world["doc"],
+    }
+
+
+def _build_fs_specs() -> tuple:
+    """**文件系统形态**的自测（**在临时目录里做** ⇒ 不碰仓库）。
+
+    ⚠️ **为什么要有这一类**（第四十一轮独立核验 Medium-2 实测）：
+       「.yaml 后缀的 workflow 逃过守卫」这件事，**只在「文件发现」这一层**
+       ⇒ 纯文本 world 自测碰不到它 ⇒ 必须真的建一个目录、真的列一遍。
+    """
+
+    def _yaml_suffix_is_discovered() -> tuple[bool, str]:
+        tmp = tempfile.mkdtemp(prefix="cm3-ci-gate-fs-")
+        try:
+            for name in ("a.yml", "b.yaml"):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    handle.write("name: x" + chr(10))
+            found = {path.name for path in _discover_workflow_files(Path(tmp))}
+            missing = sorted({"a.yml", "b.yaml"} - found)
+            if missing:
+                return False, (
+                    "没发现 " + "、".join(missing)
+                    + " ⇒ .yaml 后缀的 workflow 会逃过守卫的三条约束"
+                )
+            return True, ""
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    return (("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered),)
+
+
+def _build_specs() -> tuple:
+    """自测用例登记表（**真值由清单长度算出** ⇒ 不手写条数）。"""
+    specs: list[tuple] = []
+
+    specs.append(("基线：两个 workflow ＋ 完整文档块 ⇒ 不报红", _base_world(), False, None))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10), "", 1
+    )
+    specs.append(("某个 job 删掉语料判据 ⇒ 报红", world, True, "没有接语料判据"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES,
+        "      # - uses: " + ACTION_USES,
+        1,
+    )
+    specs.append(("语料判据只写在注释里 ⇒ 报红", world, True, "没有接语料判据"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_needs=["lint"])
+    specs.append(("聚合门禁的 needs 漏了上游 job ⇒ 报红", world, True, "needs **漏了**"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_needs=["lint", "corpus-verify", "不存在的-job"])
+    specs.append(("聚合门禁的 needs 里有不存在的 job ⇒ 报红", world, True, "**不存在**的 job"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_if="success()")
+    specs.append(("聚合门禁缺 if: always() ⇒ 报红", world, True, "always()"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+    ])
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append(("workflow 没有聚合门禁 job ⇒ 报红", world, True, "没有聚合门禁 job"))
+
+    world = _clone_world(_base_world())
+    world["doc"] = world["doc"].replace("`corpus-verify`", "`corpus-verify` / `多出来的-job`")
+    specs.append(("文档清单多一个 job ⇒ 报红", world, True, "多余的 job"))
+
+    world = _clone_world(_base_world())
+    world["doc"] = world["doc"].replace(" / `corpus-verify`", "")
+    specs.append(("文档清单少一个 job ⇒ 报红", world, True, "**漏了** job"))
+
+    world = _clone_world(_base_world())
+    world["doc"] = "这里没有清单块。" + chr(10)
+    specs.append(("文档里整个清单块缺失 ⇒ 报红", world, True, "没有 stage0.yml 的 job 清单块"))
+
+    world = _clone_world(_base_world())
+    world["doc"] = world["doc"] + (
+        DOC_BLOCK_BEGIN.format(name="gone.yml") + chr(10)
+        + "`x`" + chr(10)
+        + DOC_BLOCK_END.format(name="gone.yml") + chr(10)
+    )
+    specs.append(("文档里有已消失 workflow 的清单块 ⇒ 报红", world, True, "过期的副本"))
+
+    world = _clone_world(_base_world())
+    world["action"] = "name: 空壳" + chr(10) + "runs:" + chr(10) + "  using: composite" + chr(10)
+    specs.append(("复合 action 是空壳（没有判据命令）⇒ 报红", world, True, "判据片段"))
+
+    world = _clone_world(_base_world())
+    world["action"] = None
+    specs.append(("复合 action 缺失 ⇒ 报红", world, True, "复合 action 缺失"))
+
+    world = _clone_world(_base_world())
+    world["gitattributes"] = "# 没有锁换行" + chr(10)
+    specs.append(("换行属性没锁住语料契约文件 ⇒ 报红", world, True, "里没有"))
+
+    world = _clone_world(_base_world())
+    # ⚠️ **两个 workflow 都得没有**这个守卫调用才算数（另一个还有 ⇒ 守卫仍被调用）
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint", "guard": False},
+        {"id": "corpus-verify", "guard": False},
+        {"id": GATE_JOB_ID, "guard": False},
+    ])
+    world["workflows"]["design-guard.yml"] = _wf_text([
+        {"id": "main-window-layout", "guard": False},
+        {"id": "token-contrast", "guard": False},
+        {"id": GATE_JOB_ID, "guard": False},
+    ])
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append(("没有任何 job 调用这个守卫 ⇒ 报红", world, True, "没有任何 CI job 调用"))
+
+    # ⚠️ 以下每一条都对应**第四十一轮独立核验员实测过的绕过形态**
+    #   （核验员在**仓库外副本**上做过 ⇒ 原实现确实漏 ⇒ 这里逐条钉住）。
+
+    world = _clone_world(_base_world())
+    world["gitattributes"] = (
+        "# 注释里仍然提到 fixtures/perf-10k/files.sha256 与 -text" + chr(10)
+        + "# fixtures/perf-10k/files.sha256 -text" + chr(10)
+    )
+    specs.append(("真实属性行被删（注释里还留着字样）⇒ 报红", world, True, "属性行"))
+
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "python3 Scripts/stage0-corpus.py verify",
+        "# python3 Scripts/stage0-corpus.py verify",
+    )
+    specs.append(("action 的判据命令被注释掉 ⇒ 报红", world, True, "判据片段"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_run="python3 " + GUARD_REL)
+    specs.append(("聚合门禁不走 --gate 分支 ⇒ 报红", world, True, "--gate"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_env=("CM3_WORKFLOW_FILE",))
+    specs.append(("聚合门禁缺 CM3_NEEDS_JSON ⇒ 报红", world, True, "CM3_NEEDS_JSON"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_env=("CM3_NEEDS_JSON",))
+    specs.append(("聚合门禁缺 CM3_WORKFLOW_FILE ⇒ 报红", world, True, "CM3_WORKFLOW_FILE"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], corpus_if="false")
+    specs.append(("语料判据步骤被 if: false 跳过 ⇒ 报红", world, True, "恒假跳过"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], duplicate_gate=True)
+    specs.append(("重复的 ci-gate job key ⇒ 报红", world, True, "重复的 job id"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], corpus_first=True)
+    specs.append(("语料判据排在 checkout 之前 ⇒ 报红", world, True, "checkout 之前"))
+
+    return tuple(specs)
+
+
+SELF_TEST_SPECS = _build_specs()
+FS_SELF_TEST_SPECS = _build_fs_specs()
+
+#: 自测的断言条数（**由清单长度算出** ⇒ 代码里没有手写副本可腐烂）。
+SELF_TEST_COUNT = len(SELF_TEST_SPECS) + len(FS_SELF_TEST_SPECS)
+
+
+def run_self_test() -> int:
+    failures: list[str] = []
+    for name, world, expect_red, expect_substr in SELF_TEST_SPECS:
+        problems = check_world(world)
+        red = bool(problems)
+        if red != expect_red:
+            failures.append(
+                "· " + name + " ⇒ 期望" + ("报红" if expect_red else "不报红")
+                + "，实际" + ("报红" if red else "不报红")
+            )
+            continue
+        if expect_substr is not None:
+            joined = chr(10).join(problems)
+            if expect_substr not in joined:
+                failures.append(
+                    "· " + name + " ⇒ 报红了，但报的不是预期的理由（期望含「"
+                    + expect_substr + "」，实际：" + joined.replace(chr(10), " / ") + "）"
+                )
+                continue
+        if expect_red and not problems:
+            failures.append("· " + name + " ⇒ 报红了但没有问题清单")
+    for name, fn in FS_SELF_TEST_SPECS:
+        ok, detail = fn()
+        if not ok:
+            failures.append("· " + name + " ⇒ " + detail)
+    if failures:
+        print("❌ 本守卫自测失败：")
+        for item in failures:
+            print(item)
+        return 1
+    print("✅ 本守卫自测通过（" + str(SELF_TEST_COUNT) + " 组断言全部按预期）")
+    return 0
+
+
+# ── 入口 ─────────────────────────────────────────────────────────────────────
+
+def _discover_workflow_files(workflow_dir: Path) -> list[Path]:
+    """workflow 目录下的**所有** workflow 文件。
+
+    ⚠️ **`.yml` 与 `.yaml` 都要收**（第四十一轮独立核验 Medium-2 实测）：
+       GitHub Actions 两种后缀都接受 ⇒ 只 glob `*.yml` ⇒ 用 `.yaml` 的新 workflow
+       **完全逃过**本守卫的三条约束（每 job 带判据 / 聚合门禁覆盖 / 文档对账）。
+    """
+    if not workflow_dir.is_dir():
+        return []
+    out = [
+        path for path in workflow_dir.iterdir()
+        if path.is_file() and path.suffix in (".yml", ".yaml")
+    ]
+    return sorted(out)
+
+
+def check_repo(root: Path) -> list[str]:
+    """从磁盘收集 world 并跑判定。"""
+
+    def _read(rel: str) -> str | None:
+        path = root / rel
+        try:
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    workflows: dict[str, str] = {}
+    workflow_dir = root / WORKFLOW_DIR
+    for path in _discover_workflow_files(workflow_dir):
+        text = _read(path.relative_to(root).as_posix())
+        if text is None:
+            continue
+        workflows[path.name] = text
+    world = {
+        "action": _read(ACTION_REL),
+        "gitattributes": _read(GITATTRS_REL),
+        "workflows": workflows,
+        "doc": _read(DOC_REL),
+    }
+    return check_world(world)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="ClipMemory3 CI 语料门禁守卫")
+    parser.add_argument("--self-test", action="store_true", help="跑守卫自测")
+    parser.add_argument("--gate", action="store_true", help="聚合门禁模式：断言上游 job 全部成功")
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        return run_self_test()
+
+    problems = check_repo(ROOT)
+
+    if args.gate:
+        workflow_rel = os.environ.get("CM3_WORKFLOW_FILE", "")
+        if not workflow_rel:
+            problems.append("聚合门禁缺少 CM3_WORKFLOW_FILE ⇒ 不知道该断言哪个 workflow")
+        else:
+            path = ROOT / workflow_rel
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = ""
+            if not text:
+                problems.append("聚合门禁的 workflow 读不出来：" + workflow_rel)
+            else:
+                problems.extend(check_gate_results(text, os.environ.get("CM3_NEEDS_JSON")))
+
+    if problems:
+        print("❌ CI 语料门禁守卫报红：")
+        for item in problems:
+            print("  - " + item)
+        return 1
+    print(
+        "✅ CI 语料门禁守卫通过：每个 job 都带语料判据、聚合门禁覆盖全部上游 job、"
+        "文档 job 清单与 workflow 一致"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

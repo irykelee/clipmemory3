@@ -622,7 +622,7 @@ macOS 27.2.1 / release profile / `--repeat 3`）。
 | `python3 Scripts/check-stage0-doc-contracts.py --self-test`（额外） | **0** | `✅ 自测通过（12 项：1 应绿 + 11 应红且命中预期契约编号）`<!--cm3-count:doc-contracts-self-tests=12--> |
 | `python3 Scripts/check-count-contracts.py`（额外） | **0** | `✅ 全部条数契约一致`（**逐条数字以脚本实测输出为准** ⇒ 这里刻意不复述） |
 | `python3 Scripts/check-count-contracts-self-test.py`（额外） | **0** | `✅ 本守卫自测通过（45 组断言全部按预期）`<!--cm3-count:count-contracts-self-tests=45--> |
-| `python3 Scripts/check-count-contracts-mutation-runner.py`（额外） | **0** | `✅ 37/37 条变异全部符合预期（守卫有牙齿）`<!--cm3-count:count-contracts-mutations=37--> |
+| `python3 Scripts/check-count-contracts-mutation-runner.py`（额外） | **0** | `✅ 38/38 条变异全部符合预期（守卫有牙齿）`<!--cm3-count:count-contracts-mutations=38--> |
 | `python3 Scripts/check-repo-artifacts.py`（额外） | **0** | `✅ 仓内无编译产物（target/）；允许的构建期产物均已被 gitignore` |
 | `python3 Scripts/check-repo-artifacts.py --self-test`（额外） | **0** | `✅ 自测通过（分类 / 扫描 / 未忽略须报红 / 已忽略不得报红）` |
 

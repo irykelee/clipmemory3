@@ -446,6 +446,16 @@ SUITES: tuple[Suite, ...] = (
         "组断言",
         "条数契约守卫自测套件",
     ),
+    Suite(
+        # ⚠️ **第四十一轮新增**：CI 语料门禁守卫的自测条数同样是契约
+        #   （文档里引用了它的真输出 ⇒ 数字会腐烂 ⇒ 必须有机器校验）。
+        #   单位是「组断言」⇒ 与本守卫自己的输出口径一致。
+        "ci-corpus-gate-self-tests",
+        "Scripts/check-ci-corpus-gate.py",
+        "SELF_TEST_COUNT",
+        "组断言",
+        "CI 语料门禁守卫自测套件",
+    ),
 )
 
 SUITES_BY_SLUG = {s.slug: s for s in SUITES}

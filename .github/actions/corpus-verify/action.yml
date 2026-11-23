@@ -1,0 +1,46 @@
+name: 性能语料契约校验
+description: 重建 10K 性能语料并与入库契约逐文件比对（G0-6：语料是契约，不是临时产物）
+
+# ⚠️ **为什么是复合 action（而不是每个 job 各写一遍命令）**（第四十一轮）：
+#   本仓铁律「同一事实多处复述 ⇒ 只有机器校验的那一处是契约值 ⇒ 其余复述处只指向它」。
+#   · 语料判据（重建 + 逐文件比对 + 内容口径交叉校验）**只有一份** ⇒ 就是本文件；
+#   · 每个 CI job 只写一行 uses ⇒ 不可能有两个 job 的判据悄悄分叉；
+#   · 换判据（改命令 / 改解释器版本）⇒ 只改**这一个文件** ⇒ 全部 job 同步生效。
+#
+# ⚠️ **为什么每个 job 都要跑它**（第四十一轮）：
+#   本仓是**私有**仓 ⇒ GitHub 的 branch protection / rulesets 对私有仓要求
+#   GitHub Pro / Team ⇒ 本机实测两个 API 均返回 403 "Upgrade to GitHub Pro"
+#   ⇒ **平台无法强制阻断合并**。
+#   ⇒ 替代保障：① 每 job 都带这条判据 ⇒ 任何一条 job 变红都同时说明语料坏了
+#     （不留「只有一个 job 知道语料坏了」的盲区）；
+#              ② 聚合门禁 job（if: always() + needs: 全部上游 job）⇒ 合并前只看**一个**红灯。
+#   ⇒ 残余缺口（如实登记）：**平台强制仍然不可用** ⇒ 合并决定仍由人做。
+#
+# ⚠️ **字节恒等要求**（第四十一轮实测）：
+#   files.sha256 是**被 hash 的对象**（corpus_sha256 = 它的字节 hash）
+#   ⇒ 任何平台的检出都不得改变它的字节 ⇒ 仓根 .gitattributes 把它标成 -text。
+#   ⇒ 否则 Windows runner 上（Git for Windows 默认 core.autocrlf=true）会把 LF 转成 CRLF
+#     ⇒ 字节变了 ⇒ 校验报红 ⇒ **假红**（不是语料坏了）。
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        # ⚠️ 钉死 Python 小版本（总纲 §4.2 规则 7「锁定版本，不以『最新』替代适配性验证」）。
+        #   生成器实测跨版本稳定（多个 Python 3.x 小版本生成的 corpus_sha256 完全一致
+        #   ⇒ 具体版本见 docs/design/stage0-support-matrix.md §1 的实测登记），
+        #   但「碰巧跨版本也能跑」不等于「可以不管版本」⇒ 这里照样钉。
+        python-version: '3.12'
+    - name: 重建语料并与入库契约逐文件比对
+      # ⚠️ **必须显式声明 bash**：Windows runner 的默认 shell 是 pwsh ⇒ 换行续行语法不同
+      #   ⇒ 复合 action 的 run 步骤不会自动按平台挑 shell。
+      shell: bash
+      env:
+        # ⚠️ Windows runner 的 Python stdout 默认 cp1252 ⇒ 脚本里的中文输出会抛
+        #   UnicodeEncodeError ⇒ job 假红（不是语料坏了）⇒ 这里强制 UTF-8。
+        PYTHONIOENCODING: utf-8
+      run: |
+        python3 Scripts/stage0-corpus.py verify \
+          --manifest fixtures/perf-10k/manifest.json \
+          --files fixtures/perf-10k/files.sha256

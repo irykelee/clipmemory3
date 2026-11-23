@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链（rust-toolchain.toml）
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rustfmt --component clippy
@@ -149,6 +150,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装 MSRV 工具链
         run: |
           rustup toolchain install "${MSRV_TOOLCHAIN}" --profile minimal
@@ -178,18 +180,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # ⚠️ 钉死 Python 小版本（总纲 §4.2 规则 7「锁定版本，不以『最新』替代适配性验证」）。
-      #   注：生成器**实测跨版本稳定**（3.12 / 3.13 / 3.14 生成的 corpus_sha256 完全一致
-      #   —— 它不用 `random`、不用 `zlib.compress`，只用 `crc32`/`adler32` 这两个标准算法），
-      #   但「碰巧跨版本也能跑」不等于「可以不管版本」⇒ 这里照样钉。
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: 重建语料并与入库契约逐文件比对
-        run: |
-          python3 Scripts/stage0-corpus.py verify \
-            --manifest fixtures/perf-10k/manifest.json \
-            --files fixtures/perf-10k/files.sha256
+      - uses: ./.github/actions/corpus-verify
+      # ⚠️ **判据只有一份**（第四十一轮）：命令与解释器版本都写在
+      #   `.github/actions/corpus-verify/action.yml` 里 ⇒ 本 job 与其余所有 job
+      #   跑的是**同一条**判据 ⇒ 不可能有两个 job 的判据悄悄分叉。
+      # ⚠️ 钉死 Python 小版本的理由见该 action 内的注释（总纲 §4.2 规则 7）。
 
   perf-evidence:
     # ⚠️ 「文档里的数字」必须与「证据文件」**同源**（仓库 AGENTS.md §6：
@@ -213,6 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -246,6 +242,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
@@ -289,6 +286,15 @@ jobs:
         run: python3 Scripts/check-repo-artifacts.py
       - name: 该守卫的自测（分类 / 扫描 / ignore 判定有牙齿）
         run: python3 Scripts/check-repo-artifacts.py --self-test
+      # ⚠️ **CI 语料门禁守卫**（第四十一轮）：三件事在机器对账之下 ——
+      #   ① 每个 CI job 都接了语料判据（复合 action）；
+      #   ② 聚合门禁 job 覆盖全部上游 job（if: always() ＋ needs 列全）；
+      #   ③ 文档里的 job 清单 ↔ workflow 实际 job 集合（逐项对账）。
+      #   ⇒ 副本腐烂当场报红 ⇒ 不靠人记得更新文档。
+      - name: CI 语料门禁守卫（每个 job 都带判据 ＋ 聚合门禁覆盖 ＋ 文档对账）
+        run: python3 Scripts/check-ci-corpus-gate.py
+      - name: 该守卫的自测（守卫有牙齿：改坏一处必须被抓）
+        run: python3 Scripts/check-ci-corpus-gate.py --self-test
 
   ui-hard-gates:
     # ⚠️ **UI 硬门门禁**（G1-2 的「判定表 ↔ 证据 JSON」对账）。
@@ -300,6 +306,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 钉死 Python 小版本
         uses: actions/setup-python@v5
         with:
@@ -332,6 +339,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/../cm3-candidates-target
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
@@ -413,6 +421,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
@@ -586,6 +595,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
@@ -672,6 +682,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
       - name: 安装钉死的工具链
         run: |
           rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
@@ -805,3 +816,43 @@ jobs:
           name: stage0-probe-${{ matrix.label }}
           path: stage0-probe.json
           if-no-files-found: error
+
+  # ⚠️ **聚合门禁**（第四十一轮）：把「任一 job 失败」收敛成**一个**红灯。
+  #   背景：本仓是**私有**仓 ⇒ GitHub 的 branch protection / rulesets 对私有仓要求
+  #     GitHub Pro / Team（或把仓设为 public）⇒ 本机实测两个 API 均返回
+  #     **403「Upgrade to GitHub Pro」** ⇒ **平台无法强制阻断合并**。
+  #   ⇒ 替代保障：每个 job 都带语料判据（复合 action）＋ 本 job 把上游结果收敛成一盏红灯。
+  #   ⚠️ **残余缺口（如实登记）**：平台强制**仍然不可用** ⇒ 这盏红灯**仍靠人看**。
+  ci-gate:
+    name: 聚合门禁（任一 job 失败即红）
+    # ⚠️ **必须 always()**：否则上游一失败，本 job 会被**跳过**（skipped）
+    #   ⇒ 门禁不会红 ⇒ 「任一 job 失败都能阻断」这条就破了。
+    if: always()
+    # ⚠️ **列全所有上游 job**（除本 job 自己）⇒ 漏列 ⇒ 守卫当场报红。
+    needs:
+      - lint
+      - msrv
+      - corpus-verify
+      - perf-evidence
+      - doc-contracts
+      - ui-hard-gates
+      - ui-candidates
+      - stage1-harness-budget
+      - wayland-feature-check
+      - probe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/corpus-verify
+      - name: 钉死 Python 小版本
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # ⚠️ **判据在脚本里**（不是内联 shell）⇒ 可自测、可变异验证，
+      #   也不会被换成「永不执行的诱饵」还看不出。
+      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）
+        env:
+          # ⚠️ **needs 的结果**由 CI 注入 ⇒ 门禁看的是**真实结果**，不是声明。
+          CM3_NEEDS_JSON: ${{ toJSON(needs) }}
+          CM3_WORKFLOW_FILE: .github/workflows/stage0.yml
+        run: python3 Scripts/check-ci-corpus-gate.py --gate

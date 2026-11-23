@@ -77,8 +77,9 @@ tools/
   stage0-probe/                能力探针（默认只读；输出仅元数据与长度）
   stage0-wayland-probe/        Wayland data-control **独立**探针（不依赖 arboard 的后端判定）
   stage1-core-harness/         端到端最小链路 harness（capture→加密→落盘→搜索→取回 + P95 预算判据）
-.github/workflows/stage0.yml    CI：lint / MSRV / corpus-verify / perf-evidence / doc-contracts / stage1-harness-budget / Wayland 编译性 / 三平台探针
-.github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 七条静态判据）
+.github/workflows/stage0.yml    CI：阶段 0 能力验证（job 清单见该文件本身；AGENTS.md 有机器对账过的副本）
+.github/workflows/design-guard.yml  CI：主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 七条静态判据）＋ 令牌守卫
+.github/actions/corpus-verify/action.yml  CI 复合 action：性能语料契约判据的**单一真源**（每个 CI job 都接它）
 Scripts/
   lint-main-window-layout.py     主窗口版式守卫（纯标准库；本地与 CI 同一条命令）
   lint-main-window-layout-mutation-suite.py
@@ -94,6 +95,7 @@ Scripts/
   check-harness-scan-gate.py     扫描门守卫变异套件（3 条变异，含反向对照）  # cm3-count:scan-gate-mutations=3
   check-count-contracts.py       文档里的**条数** ↔ 代码真值（**发现式**：扫标记 ⇒ 新增副本不再失明）
   stage0-corpus.py               10K 性能语料的确定性生成与校验
+  check-ci-corpus-gate.py         CI 语料门禁守卫（每个 job 都带语料判据 ＋ 聚合门禁覆盖全部上游 ＋ 文档 job 清单 ↔ workflow 对账）
   frozen-design-candidates.json  冻结的历史候选清单（sha256 锚定 + 淘汰理由）
 docs/
   design/                    总纲、设计候选文档、原型、预览图、支持矩阵、logo

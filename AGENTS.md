@@ -458,8 +458,33 @@ bash Scripts/stage0/build.sh            # → ${TMPDIR:-/tmp}/clipmemory3-helper
 CARGO_TARGET_DIR=/tmp/cm3-main-target cargo run --features platform-common/wayland-data-control --bin stage0-wayland-probe
 ```
 
-CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `ui-hard-gates` / `ui-candidates` / `stage1-harness-budget` / `wayland-feature-check` / `probe` 三平台）
-＋ `.github/workflows/design-guard.yml`（job `main-window-layout` 版式守卫 ＋ job `token-contrast` 令牌守卫）。
+CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workflows/design-guard.yml`（版式/令牌守卫）。
+**job 清单以 workflow 文件本身为准**；下面这份副本由 `Scripts/check-ci-corpus-gate.py`
+**逐项对账**（少一个 / 多一个 / 块过期 ⇒ 当场报红 ⇒ 副本烂不掉）：
+
+<!-- cm3-ci-jobs:stage0.yml:begin -->
+`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `ui-hard-gates` / `ui-candidates` / `stage1-harness-budget` / `wayland-feature-check` / `probe` / `ci-gate`
+<!-- cm3-ci-jobs:stage0.yml:end -->
+
+<!-- cm3-ci-jobs:design-guard.yml:begin -->
+`main-window-layout` / `token-contrast` / `ci-gate`
+<!-- cm3-ci-jobs:design-guard.yml:end -->
+
+> ⚠️ **CI 门禁的平台强制仍不可用**（2026-11-23 实测）：本仓是**私有**仓 ⇒
+> GitHub 的 branch protection / rulesets 对私有仓要求 GitHub Pro / Team（或把仓设为 public）
+> ⇒ `gh api .../branches/main/protection` 与 `.../rulesets` 均返回
+> **403「Upgrade to GitHub Pro」** ⇒ **不是权限问题**（本 token 对该仓
+> `permissions.admin = true`）⇒ **本机无法自行设置**。
+> ⇒ **替代保障（第四十一轮起）**：
+> ① **语料判据挪进每个 job** —— 复合 action `.github/actions/corpus-verify/`
+>    （**判据只有一份** ⇒ 换判据只改那一个文件 ⇒ 不会有两个 job 的判据悄悄分叉）；
+> ② 每个 workflow 末尾一个**聚合门禁** job（`if: always()` ＋ `needs:` 列全上游）
+>    ⇒ 「任一 job 失败」收敛成**一个**红灯 ⇒ 合并前只看它。
+> ⇒ ⚠️ **残余缺口（如实登记）**：平台强制仍然不可用 ⇒ **那盏红灯仍靠人看**
+> ⇒ 门禁强度取决于流程，不取决于平台。
+> ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
+>    文档清单 ↔ workflow 实际 job 集合）：`Scripts/check-ci-corpus-gate.py`
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（24 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=24 -->
 
 > ✅ **两个 UI 候选（`apps/ui-candidates/`）进 CI 了**（第四十轮）
 > ⇒ 候选的构建 / 同链路对比 / Slint 判据的可达性实测 **在 CI 里跑**（job `ui-candidates`）
@@ -476,6 +501,10 @@ CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-
 > ⇒ **跨平台、跨 zlib 实现字节确定**）。
 > ⇒ **改了生成器就必须重新 `generate` 并把 manifest + files.sha256 一起更新**
 > —— 只改一份 ⇒ `corpus-verify` 立即报红（这是故意的）。
+> ⇒ ⚠️ **`files.sha256` 的字节本身是契约的一部分**（`corpus_sha256` 就是它的字节 hash）
+> ⇒ 任何平台的检出都不得改变它 ⇒ 仓根 `.gitattributes` 把它标成 `-text`
+> ⇒ 否则 Windows runner（Git for Windows 默认 `core.autocrlf=true`）会把 LF 转成 CRLF
+> ⇒ **字节变了 ⇒ 校验假红**（不是语料坏了）⇒ 本地模拟已实测复现并验证修法。
 
 > ⚠️ **版式守卫已冻结**（`docs/design/v3-main-window-form.md` §6）：不再做对抗加固、不扩充变异套件。
 > 发现新的绕过口 ⇒ **只记录**到该文件 §3.1c，**不改代码**；

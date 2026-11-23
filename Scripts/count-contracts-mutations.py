@@ -284,6 +284,24 @@ def _m_design_guard_copy_drift(mutation: Mutation, repo: Path) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+def _m_ci_corpus_gate_truth_changed(mutation: Mutation, repo: Path) -> None:
+    """**新登记的套件**（CI 语料门禁守卫自测）的真值被改 ⇒ 它的文档标记当场报红。
+
+    ⚠️ **为什么要专门加这一条**（第四十一轮）：新增一条套件登记 ⇒ 多了一个
+       「文档里的条数 ↔ 代码真值」的绑定 ⇒ 这个绑定**自己**也要有牙齿证明
+       ⇒ 否则「登记了但没人验」是可能的（通用机制被别的套件证明过，
+       但「**这一个** owner 真的被读了」只有这条能证明）。
+    """
+    rel = "Scripts/check-ci-corpus-gate.py"
+    path = repo / rel
+    text = path.read_text(encoding="utf-8")
+    old = "SELF_TEST_COUNT = len(SELF_TEST_SPECS)"
+    new = "SELF_TEST_COUNT = len(SELF_TEST_SPECS) + 1"
+    if old not in text:
+        raise AssertionError("变异前提不成立：找不到 SELF_TEST_COUNT 的推导式")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
 def _m_owner_breakdown_value_changed(mutation: Mutation, repo: Path) -> None:
     """owner 的 **breakdown** 变了（一个用例的 kind 被改）⇒ 文档标记当场报红。
 
@@ -1256,6 +1274,12 @@ MUTATIONS: tuple[Mutation, ...] = (
         #   ⇒ 观察器的其它六关都**不会**打印它 ⇒ 有判别力。
         "[锚点]",
         MUTATION_RUNNER_REL,
+    ),
+    Mutation(
+        "M52",
+        "新登记套件（CI 语料门禁守卫自测）的真值被改 ⇒ 它的文档标记当场过期",
+        _m_ci_corpus_gate_truth_changed,
+        "条数已漂移",
     ),
     Mutation(
         "M51",
