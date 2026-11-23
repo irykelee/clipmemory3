@@ -290,6 +290,116 @@ jobs:
       - name: 该守卫的自测（分类 / 扫描 / ignore 判定有牙齿）
         run: python3 Scripts/check-repo-artifacts.py --self-test
 
+  ui-hard-gates:
+    # ⚠️ **UI 硬门门禁**（G1-2 的「判定表 ↔ 证据 JSON」对账）。
+    #   此前这个守卫**没有在 CI 里跑过**（登记见 docs/design/stage1-ui-shells.md §8 第 24 条）
+    #   ⇒ 「文档判定与机器证据不一致」只有本地跑才看得见。
+    #   本 job 只用**纯标准库**的 Python（不装 playwright / pillow）⇒ 秒级、不受浏览器影响。
+    #   它守的是**已入库的那份证据 JSON**（机器产出）⇒ 判定表与证据必须逐字同口径。
+    name: UI 硬门（判定表 ↔ 证据 JSON）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 钉死 Python 小版本
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 硬门判定表 ↔ 证据 JSON 同步守卫
+        run: python3 Scripts/check-ui-hard-gates-doc.py
+      - name: 该守卫的自测（守卫有牙齿：改坏一处必须被抓）
+        run: python3 Scripts/check-ui-hard-gates-doc.py --self-test
+      - name: 采集器自带自测（「减少动态效果」那条源码级判据有牙齿）
+        run: python3 Scripts/collect-ui-hard-gates.py --self-test
+      - name: 令牌唯一性守卫（两个候选的源码里没有颜色字面量）
+        run: python3 Scripts/check-ui-token-uniqueness.py
+
+  ui-candidates:
+    # ⚠️ **候选（Slint / Tauri）此前一次都没在 CI 里跑过** ——
+    #   实测理由见 apps/ui-candidates/Cargo.toml 抬头：候选是**独立 workspace**
+    #   （依赖树里有包声明 MSRV > 1.85 ⇒ 会被主仓的 MSRV 门禁打爆）
+    #   ⇒ 候选**必须**有自己的 CI job。
+    #   本 job 关掉两条已登记的缺口（docs/design/stage1-ui-shells.md §8 第 1 条与第 24 条）：
+    #   · 候选此前**不在 CI 里** ⇒ 「`.slint` 真被编译」这道闸**不再只靠本地构建**
+    #   · 「候选的构建 / 对比 / 守卫从未在 CI 跑过」
+    #   ⚠️ 候选的依赖树很大 ⇒ 本 job **比较慢**，首次跑要下载整棵树 ⇒ 加了 cargo 缓存。
+    #   ⚠️ **视觉回归不进本 job**：基线是**按渲染器分文件**的（不同平台的像素不可比）
+    #   ⇒ 视觉回归仍只在本机跑（已登记为待办，见 docs/design/stage1-release-adr.md §9）。
+    name: UI 候选构建 ＋ 同链路对比
+    runs-on: ubuntu-latest
+    env:
+      # ⚠️ **产物出仓库**（仓库约定：cargo 产物一律出仓库
+      #   ⇒ 否则 target/ 被 gitignore ⇒ git status 永远看不见它）
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../cm3-candidates-target
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装钉死的工具链
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup override set "${RUST_TOOLCHAIN}"
+          rustc --version
+          cargo --version
+      - name: 钉死 Python 小版本
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 钉死 node（Tauri 候选的渲染层跑在 node 上）
+        uses: actions/setup-node@v4
+        with:
+          # ⚠️ **钉到与入库证据同一个 node 版本**（证据的 provenance.toolchain.node 记的就是它）
+          #   ⇒ CI 产出的规范化文本与入库证据**同口径**。
+          #   依据：Tauri 候选的 `--canonical` 路径要跑 node（ui/canonical.mjs）
+          #   ⇒ 这一条已如实登记在 stage1-ui-shells.md §8 第 17 条。
+          node-version: '26.13.1'
+      - name: 缓存 cargo 依赖（候选依赖树很大 ⇒ 每次重下会拖慢本 job）
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cm3-candidates-cargo-${{ runner.os }}-${{ hashFiles('apps/ui-candidates/Cargo.lock') }}
+      - name: 安装候选在 Linux 上的构建依赖
+        run: |
+          sudo apt-get update
+          # ⚠️ **清单是按依赖树推出来的**（每条都有出处，不是抄来的）：
+          #   · webkit2gtk-sys 与 javascriptcore-rs-sys 的 system-deps **只登记 4.1**
+          #     （pkg-config 名分别是 `webkit2gtk-4.1` 与 `javascriptcoregtk-4.1`）
+          #     ⇒ **没有 4.0 这条退路**（装了 4.0 也过不了这关）
+          #     ⇒ ubuntu-latest（24.04）自带 4.1 ⇒ 直接钉 4.1。
+          #   · muda（tauri 在 Linux 上的**必需**依赖）走 gtk3 后端 ⇒ gtk-sys ⇒ `libgtk-3-dev`
+          #     （libwebkit2gtk-4.1-dev 已经把它带进来；写出来是为了清单可读）。
+          #   · smithay-client-toolkit 的 `xkbcommon` 特性走 pkg-config ⇒ `libxkbcommon-dev`。
+          #   · wayland-client 的 client_system 走 pkg-config ⇒ `libwayland-dev`。
+          #   · 字体侧：锁文件里只有**纯 Rust** 的 `fontconfig-parser`（没有 `fontconfig` crate）
+          #     ⇒ 实测**不需要**系统 fontconfig 开发包；这里仍装上（Slint 官方前置里有）
+          #     ⇒ 万一依赖树换成 `fontconfig` crate 不会突然红。
+          #   · **刻意不装** libssl-dev / libxdo-dev / libayatana-appindicator3-dev：
+          #     锁文件里没有 openssl-sys；tauri 的 `linux-libxdo` 与 `tray-icon` 都**不在默认特性**里
+          #     （tauri 2.12.7 的 default = wry / compression / common-controls-v6 / dynamic-acl / x11 / dbus）。
+          # ⚠️ **上面这份清单是手抄的 crate 元数据**（条数契约守卫只管「数字＋单位」，管不到它）
+          #   ⇒ 升级依赖时**必须**回头核对 ⇒ 改依赖后这行注释要跟着改。
+          sudo apt-get install -y \
+            pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libfontconfig1-dev
+      - name: 构建两个候选（产物出仓库）
+        run: |
+          # ⚠️ 先把磁盘余量打出来：这个 job 最可能的失败模式是**磁盘写满**
+          #   （候选依赖树很大 ⇒ 编译产物几个 GB）⇒ 排障时一眼能看出来。
+          df -h .
+          cd apps/ui-candidates
+          cargo build --locked
+      - name: 两个候选的同链路对比（状态层 / 渲染层 / 预览打开态 ＋ 反向对照）
+        run: |
+          CM3_SLINT_BIN="$CARGO_TARGET_DIR/debug/clipmem-slint" \
+          CM3_TAURI_BIN="$CARGO_TARGET_DIR/debug/clipmem-tauri" \
+            python3 Scripts/check-ui-candidates-parity.py
+      - name: Slint「减少动态效果」判据的残余失明区可达性实测（**真编译** Slint 编译器）
+        run: |
+          # ⚠️ **探针建在仓库外的临时目录**（脚本自己 mkdtemp）⇒ `rustup override`（目录覆盖）够不着它
+          #   ⇒ 把工具链钉死，否则它会落到 runner 的默认工具链上（不可复现）。
+          #   ⇒ 用**shell 变量展开**（读 workflow 级 env ⇒ 不依赖 env 表达式上下文的可用性）。
+          RUSTUP_TOOLCHAIN="${RUST_TOOLCHAIN}" python3 Scripts/check-slint-motion-reachability.py
+
   stage1-harness-budget:
     # ⚠️ **搜索 P95 预算必须有人执行**（2026-11-17 第十轮独立核验 H-1 修法）。
     #   核验实测：把 `SearchIndex::search` 拖慢 100 ms/次 ⇒ `cargo test` 0 红、

@@ -797,8 +797,8 @@ G13 **第二十一轮独立核验发现的「可达性判据仍可被绕过」�
      ⇒ 措辞订正 + 如实登记（G9 与 AGENTS.md §3 第 4 条**同一口径**）；
    · **Info-4** G12 台账没有记录**本轮追加**的自测与变异 ⇒ 补齐；
    · **Info-5** `v3-main-window-form.md` 里同一短语改了 3 处、漏 1 处 ⇒ 补齐并说明；
-   · **Info-6** `doc-contracts` 与 `perf-evidence` 两个守卫的 `--self-test` **没进 CI**
-     ⇒ 补两个 CI 步骤（它们的自测坏掉时 CI 不会发现）。
+   · **Info-6** `doc-contracts` 与 `perf-evidence` 两个守卫的 `--self-test` **当时尚未接入 CI**
+     ⇒ **已补两个 CI 步骤**（它们的自测坏掉时 CI 不会发现）。
    ⚠️ **自测与变异条数以脚本实测输出为准**（本守卫的 `--self-test` / `--mutation-suite`）。
 
 G14 **第二十二轮独立核验发现的「静态活性分析不可判定」已**换机制**修** ⇒
@@ -1438,7 +1438,7 @@ cargo run --bin stage0-probe -- --write-back
 | **令牌唯一性** | `Scripts/check-ui-token-uniqueness.py` ⇒ 候选源码**零颜色字面量**（8 个正向对照样本全对） |
 | **候选依赖树（机器校验）** | 候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个（口径与取值见 `stage1-ui-shells.md` §1；由 `check-stage0-doc-contracts.py` 的 `cand_deps` 契约族重算校验） |
 | **⚠️ 候选不进主 workspace** | **实测理由**：两候选依赖树都**有声明 MSRV > 1.85 的包**（个数见上一行的机器校验）⇒ 进主 workspace 会打爆 CI 的 msrv job；且候选**可被淘汰** ⇒ 依赖树不该绑在核心仓 |
-| **⚠️ 代价** | 候选**不在主仓 `cargo test --workspace` 覆盖范围内** ⇒ 需自己的 CI job（**本轮未加**，已登记为待办） |
+| **⚠️ 代价** | 候选**不在主仓 `cargo test --workspace` 覆盖范围内** ⇒ 走自己的 CI job（**第四十轮已加**：`.github/workflows/stage0.yml` 的 `ui-candidates`）⇒ **候选进 CI 已闭合** |
 | **仓内产物守卫（口径修正）** | `Scripts/check-repo-artifacts.py`（**文件系统口径**）⇒ 「仓内零产物」不再用 git 判定（`target/` 已 gitignore ⇒ git 口径**恒为真**）；`gen/schemas/` 与 `__pycache__/` 列为「允许但**必须确实被 gitignore**」 |
 | **⚠️ 不做选型** | 本步**不给「哪个更好」的结论**（总纲 §5.3：硬门通过后才出 ADR）⇒ 避免变成「没有硬门数据的偏好投票」 |
 

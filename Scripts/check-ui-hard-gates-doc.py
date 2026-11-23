@@ -6,6 +6,14 @@
    ⇒ **必须能由证据 JSON 现算出来** ⇒ 否则那张表会腐烂成散文
    （而散文里的「通过」没有任何东西支撑）。
 
+⚠️ **它还守着「候选有没有进 CI」这件事的文档副本**（第四十轮新增）：
+   「仓里有没有候选的 CI job」是**机器算得出来的**（直接看 .github/workflows/）
+   ⇒ 文档里那些「有没有 CI job」的说法都只是**副本** ⇒ 由
+   `scan_ci_status_claims()` 逐处与机器现状**双向对账**
+   （job 存在 ⇒ 不许再说「没有」；job 不存在 ⇒ 不许说「已闭合」）
+   ⇒ ⚠️ **这条守卫自己的失明面已如实登记**（见
+     `docs/design/stage1-ui-shells.md` §8 第 26 条）⇒ 不夸大。
+
 ⚠️ **判定口径（唯一出处 = 本文件的 `derive_status`）**：
    · 任一检查 `fail` ⇒ ⛔
    · **没有任何检查 `pass`** ⇒ ⬜（**没测到 ≠ 没有**）
@@ -318,18 +326,102 @@ def section_map(doc_text: str) -> dict:
     return out
 
 
-def candidate_ci_job_exists() -> bool:
-    """仓里**有没有**候选的 CI job（⇒ 决定「候选进 CI」这道闸是否闭合）。"""
-    wf_dir = os.path.join(ROOT, ".github", "workflows")
+#: 候选 CI job 的 **job id**（唯一口径）。
+CANDIDATE_CI_JOB_ID = "ui-candidates"
+
+#: 该 job 里必须**同时**出现的两件事（⇒ 删掉 job、或删掉其中任一步 ⇒ 判为「没有」）。
+CANDIDATE_CI_JOB_MARKERS = ("cargo build --locked", "check-ui-candidates-parity.py")
+
+
+def _workflow_job_block(text: str, job_id: str) -> str:
+    """从 workflow 文本里抠出某个 job 的整块（**纯文本解析** ⇒ 不依赖 PyYAML）。
+
+    ⚠️ **为什么要抠块而不是全文件搜子串**（第四十轮独立核验 High-1 实测）：
+       全文件搜 ⇒ **删掉整个候选 job 之后仍然命中**（同一个文件里还有别的 job
+       提到同样的脚本名）⇒ 闸门在**反向方向上是假的** ⇒ 文档里
+       「说反了就报红」这句承诺不成立。
+       ⇒ 现在只看**那个 job 自己的块** ⇒ 删掉它 ⇒ 立刻判为「没有」。
+    """
+    head = re.compile(r'^  "?' + re.escape(job_id) + r'"?:[ \t]*$')
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if head.match(line):
+            start = index
+            break
+    if start is None:
+        return ""
+    out = []
+    for line in lines[start + 1:]:
+        if not line.strip():
+            out.append(line)
+            continue
+        if not line.startswith(" "):
+            break
+        if re.match(r"^  [^ \t#]", line):
+            break
+        out.append(line)
+    return chr(10).join(out)
+
+
+def _workflow_job_run_lines(text: str, job_id: str) -> list[str]:
+    """抠出某个 job 里**真正会被 shell 执行到的命令行**。
+
+    ⚠️ **为什么必须剔掉注释**（第四十轮独立核验 M-2 实测）：
+       原判据是「marker 字符串出现在这个 job 的**任何一行**」
+       ⇒ 把两个步骤**注释掉**（行还在）也判为「有该 job」
+       ⇒ 那个 job 在 CI 上**什么都不做而且必绿** ⇒ 闸门**假绿**。
+       ⇒ 现在只看 **run: 的命令内容**：跳过注释行、跳过
+       **name: / uses: / with: / if: / env: 这些元字段**。
+       ⇒ 「注释里留着旧命令」这种编辑形态**不再**算「有这个 job」。
+    """
+    block = _workflow_job_block(text, job_id)
+    if not block:
+        return []
+    out: list[str] = []
+    run_indent = None
+    for raw in block.splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if run_indent is not None and indent <= run_indent:
+            run_indent = None
+        matched = re.match(r"^(-?\s*)run\s*:(.*)$", stripped)
+        if matched:
+            rest = matched.group(2).strip()
+            if rest and rest not in ("|", ">", "|-", ">-", "|+", ">+"):
+                out.append(rest)
+            run_indent = indent
+            continue
+        if run_indent is not None:
+            out.append(stripped)
+    return out
+
+
+def candidate_ci_job_exists(root: str = ROOT) -> bool:
+    """仓里**有没有**候选的 CI job（⇒ 决定「候选进 CI」这道闸是否闭合）。
+
+    ⚠️ **这是本仓关于「候选进 CI」这件事的**唯一**机器口径**：
+       文档里那些「有没有 CI job」的说法都只是**副本** ⇒ 由
+       scan_ci_status_claims() 逐处与本函数对账
+       （第四十轮实测的病：CI job 加上了，**多处**副本仍在说「没有」
+         ⇒ **没有任何守卫会红**）。
+
+    ⚠️ **判定必须是 job 级的**（第四十轮独立核验 High-1 实测）：
+       早先的实现是「整个 workflow 文件里搜任意 needle 子串」的 OR 集合 ⇒
+       **删掉整个候选 job 之后仍然命中**（同文件里还有守卫 job 的
+       collect-ui-hard-gates）⇒ 闸门在**反向方向上是假的**。
+       ⇒ 现在要求：**存在一个 id 为 ui-candidates 的 job，且它的
+       **run: 命令行**里同时出现「构建候选」与「跑同链路对比」**
+       ⇒ 删掉 job / 改名 / 删掉任一步 / **把步骤注释掉** ⇒ 立刻判为「没有」
+       （第四十轮独立核验 M-2 实测：只做「块内任意行子串匹配」时，
+        注释掉的步骤仍会被算成「有该 job」⇒ 那个 job 在 CI 上什么都不做且必绿
+        ⇒ 闸门假绿）。
+    """
+    wf_dir = os.path.join(root, ".github", "workflows")
     if not os.path.isdir(wf_dir):
         return False
-    needles = (
-        "ui-candidates",
-        "collect-ui-hard-gates",
-        "check-slint-motion-reachability",
-        "clipmemory-ui-slint",
-        "clipmemory-ui-tauri",
-    )
     for name in sorted(os.listdir(wf_dir)):
         if not name.endswith((".yml", ".yaml")):
             continue
@@ -338,9 +430,313 @@ def candidate_ci_job_exists() -> bool:
                 text = handle.read()
         except OSError:
             continue
-        if any(needle in text for needle in needles):
+        run_lines = _workflow_job_run_lines(text, CANDIDATE_CI_JOB_ID)
+        if not run_lines:
+            continue
+        # ⚠️ **只认 run: 里真正会被执行的命令行**（第四十轮独立核验 M-2 的修法）
+        #   ⇒ 注释掉步骤 ≠ 步骤还在 ⇒ 判为「没有该 job」⇒ 不会假绿。
+        command_text = chr(10).join(run_lines)
+        if all(marker in command_text for marker in CANDIDATE_CI_JOB_MARKERS):
             return True
     return False
+
+
+#: **「候选 / 守卫还没进 CI」**这类断言的**陈旧措辞**（**发现式**：全仓扫）。
+#:
+#: ⚠️ **只收高信号的措辞**（每条都带「CI job」上下文）⇒ 误报面小；
+#:    措辞更泛的那批（见 STALE_CI_CLAIMS_LOCAL）**只查指定文件**。
+STALE_CI_CLAIMS = (
+    "没有自己的 CI job",
+    "没有候选的 CI job",
+    "没有 CI job",
+    "尚未加那个 job",
+    "本轮未加",
+)
+
+#: 措辞太泛 ⇒ **只**在 CI_STATUS_FILES 里查（全仓扫会误报别的意思）。
+STALE_CI_CLAIMS_LOCAL = (
+    "从未在 CI 里跑过",
+    "从未在 CI 跑过",
+    "一次都没在 CI 里跑过",
+    "只靠本地构建",
+    "尚未闭合",
+    "目前只在本地跑过",
+)
+
+#: 带着「候选进 CI」这件事的文件（= 收窄扫描的域）。
+CI_STATUS_FILES = (
+    "AGENTS.md",
+    "apps/ui-candidates/Cargo.toml",
+    "docs/design/stage1-ui-hard-gates.md",
+    "docs/design/stage0-support-matrix.md",
+    "docs/design/stage1-ui-shells.md",
+    "docs/design/stage1-release-adr.md",
+)
+
+#: 闭合标记。**唯一**被机器校验的地方是 §3.1；其余副本只**指向**它
+#: （本仓铁律：同一事实多处复述 ⇒ 只有机器校验的那一处是契约值）。
+CI_CLOSED_MARKER = "候选进 CI 已闭合"
+
+#: 扫描域：哪些后缀算「文档副本」。
+CI_SCAN_SUFFIXES = (".md", ".toml")
+
+#: 扫描时跳过的目录（.workbuddy 是入库的 agent 记忆目录 ⇒ 散文不受管辖）。
+CI_SCAN_SKIP_DIRS = frozenset({".git", "target", "node_modules", ".workbuddy"})
+
+#: 被守文档（相对仓库根）—— 闭合标记的**唯一**权威处。
+DOC_REL = os.path.relpath(DOC, ROOT).replace(os.sep, "/")
+
+#: 「还没进 CI」的**断言形状**（正则 ⇒ 覆盖各种说法，**不靠固定词表**）。
+#:
+#: ⚠️ **为什么不用固定词表**（第四十轮独立核验 High-2 实测）：
+#:    固定词表 ⇒ 「候选尚未有 CI job」「CI job 还没有加」「守卫没有进 CI」
+#:    这类**同义改写**全部漏报（实测 5 个变体全漏）⇒ 副本腐烂照样没人发现。
+#:    ⇒ 改成**形状匹配**：同一句内「否定词」与「CI 语境词」相邻（距离受限）。
+#:
+#: ⚠️ **距离受限是刻意的**：「候选不在主仓 workspace 覆盖范围内（但走自己的 CI job）」
+#:    是**两件不同的事**同句 ⇒ 距离一远就不该判红。
+_NL = chr(10)
+#: **否定词**：**裸「没」也收**（第四十轮独立核验 H-1 实测：「两个候选**都没接进 CI**」
+#:   里没有「没有 / 还没」这类词 ⇒ 旧表漏报）⇒ 但排除「没什么 / 没问题」这类
+#:   **根本不是断言**的用法。
+_STALE_NEG = (
+    "(?:没有|未|还没|尚未|仍无|尚|待加|缺"
+    "|没(?!什么|问题|关系|影响|必要|区别|关|用))"
+)
+#: **CI 语境词**：描述「参与 CI」这件事的**动作 / 名物**。
+#:   「上 CI」「接 CI」「接入 CI」也收（同上实测的另两处漏报）。
+_STALE_CI = (
+    "(?:CI[ \t]*job|候选[ \t]*job|进[ \t]*CI|接到[ \t]*CI"
+    "|接线进[ \t]*CI|接入[ \t]*CI|上[ \t]*CI|接[ \t]*CI"
+    "|在[ \t]*CI[ \t]*里跑|在[ \t]*CI[ \t]*跑|没进[ \t]*CI)"
+)
+#: **CI 位置词**：「CI 里 / 中 / 上」⇒ 指**在 CI 里的那个位置**（≠「在 CI 里跑」）。
+_CI_LOCATION = "CI[ \t]*(?:里|中|上|内|当中)"
+#: ⚠️ **「不再」豁免在两条路径上对称**（第四十轮独立核验 Info-2 实测）：
+#:    固定词表那条路径早就豁免「不再」⇒ 形状这条路径若不豁免
+#:    ⇒「不再没有 CI job」这类**双重否定**被误当成陈旧断言。
+STALE_CI_ASSERTION = re.compile(
+    "(?<!不再)" + _STALE_NEG + "[^。；" + _NL + "]{0,20}" + _STALE_CI
+    + "|"
+    + _STALE_CI + "[^。；" + _NL + "]{0,20}" + "(?<!不再)" + _STALE_NEG
+    + "|"
+    + "(?<!不再)(?:不进|不在|没进)[^。；" + _NL + "]{0,6}CI"
+)
+#: **第二条规则（窄）**：句子里把候选**放在 CI 的位置**上说
+#:   （⇒「CI 里还没有候选的位置」这类**主语带「的」**的说法）。
+#:   ⚠️ **为什么单列**：主语规则刻意放过「候选**的** X」（那是**子项**，不是候选本身）
+#:     ⇒ 而「CI 里还没有候选的位置」里的「候选的」指的是**位置**⇒ 得另有一条。
+#:   ⚠️ **它为什么不会误伤真话**：「候选侧那几个数仍未在 CI 里校验」——
+#:     那句里「CI 里」后面**没有**候选（主语在前）⇒ 这条窄规则**不成立**⇒ 放过。
+_SLOT_SUBJECT = re.compile(_CI_LOCATION + "[^。；" + _NL + "]{0,12}候选")
+STALE_CI_ASSERTION_LOCATION = re.compile(
+    "(?<!不再)" + _CI_LOCATION + "[^。；" + _NL + "]{0,20}" + _STALE_NEG
+    + "|"
+    + "(?<!不再)" + _STALE_NEG + "[^。；" + _NL + "]{0,20}" + _CI_LOCATION
+)
+
+
+#: **主语**：只有「候选」或「这些守卫」相关的句子才归这条断言管。
+#:
+#: ⚠️ **为什么要有主语**（第四十轮独立核验 High-2 实测）：全仓试跑时，
+#:    「退出码自测的 **Swift 部分暂未进 CI**」这类**别的**东西会被误伤
+#:    ⇒ 断言必须**限定主语**，否则守卫就成了「到处报错」。
+#: **主语正则**：必须是「候选 / 守卫**本身**」。
+#:
+#: ⚠️ **为什么「候选的 X」不算主语**（第四十轮独立核验 High-2 的误报实测）：
+#:    「候选的 **fmt / clippy 不在 CI**」是**真话**（子项的 CI 覆盖 ≠ 候选 job 的存在）
+#:    ⇒ 若把「候选的」也算主语 ⇒ 守卫会把**真话**判成腐烂 ⇒ 规则就废了。
+#:    ⇒ 故：主语后面**不能紧跟「的」**（那说明说的是它的某个子项）。
+_STALE_SUBJECT = re.compile(
+    r"候选(?!\**的)|守卫(?!\**的)|CI[ \t]*job|候选[ \t]*job"
+    r"|check-ui-hard-gates|collect-ui-hard-gates"
+    r"|check-slint-motion-reachability|check-ui-token-uniqueness|parity"
+)
+
+
+#: **执行状态的说法**（「从未跑过」「还没执行过」「被观察跑过」）
+#:   ⇒ 它们说的是「job 存在但**没跑过**」，**不是**「job 不存在」⇒ 属于**另一件事**。
+#:
+#: ⚠️ **为什么必须分开**（第四十轮实测）：形状规则只看「否定词 + CI 词」⇒
+#:   「候选那两个流水线 job **从未**在 GitHub 上被观察跑过」这种**真话**
+#:   （job 确实在 workflow 里，只是从没在 runner 上执行过）
+#:   会被当成陈旧断言 ⇒ ⇒ **连自己写的诚实登记都会被守卫打回来**。
+#:
+#: ⚠️ **是「摘掉」而不是「整行放过」**（第四十轮牙齿电池实测）：
+#:   整行放过 ⇒ 「这两个守卫**尚未接线进 CI**（候选也仍无自己的 CI job）
+#:   ⇒ 全部只在本地**跑过**」这种**存在性断言**被一起放过 ⇒ 闸门漏网。
+#:   ⇒ 现在只把**执行状态那半句**摘掉，剩下半句照样判红。
+#:   ⚠️ **窗口遇到逗号 / 括号就停**（第四十轮第二轮独立核验 N-1 实测）：
+#:     原来的窗口会把「候选没自己的 CI job，只在本地跑过。」整段吞掉
+#:     ⇒ **存在性断言被一起放过**（说「没有 CI job」而不报红）
+#:     ⇒ 现在**逗号与括号是硬边界** ⇒ 两件不同的事不会被合并成一件事。
+#:   ⚠️ **常见连接词也是硬边界**（第三轮独立核验 P-1 实测）：
+#:     「候选没有 CI job **也**没跑过。」这种**无标点**的写法
+#:     ⇒ 整段会被摘掉 ⇒ 存在性断言漏网 ⇒ 连接词（而/但/却/且/则/也）一并挡住。
+#:   ⚠️ **硬边界字符集**（第四十轮第四轮独立核验 P-1' 实测 ⇒ 逐个补齐）：
+#:     标点（：—…/）与「都」原先**不在**边界里 ⇒ 「候选没有 CI job：只在本地跑过。」
+#:     这类会被一起摘掉 ⇒ 存在性断言漏网 ⇒ 现在**全部**当硬边界。
+_EXECUTION_PHRASE = re.compile(
+    "(?:从未|未曾|还没|尚未|没|未)"
+    "[^。；" + chr(10) + "，、（()而但却且则也都：—…/]{0,16}"
+    "(?:跑过|执行过|被观察|运行过)"
+)
+
+
+def _stale_ci_assertion(line: str) -> bool:
+    """这句是不是在断言「**还没进 CI**」（形状匹配 ⇒ 不依赖固定词表）。
+
+    ⚠️ **划掉的历史记录不算**（本仓 §8 用 ~~…~~ 记已关闭项）
+    ⇒ 那不是「现况断言」⇒ 不该报红。
+    """
+    if "~~" in line:
+        return False
+    text = _strip_quoted(line)
+    # ⚠️ **先把「执行状态」那半句摘掉**（⇒ 剩下的存在性断言照样会被抓）
+    text = _EXECUTION_PHRASE.sub("", text)
+    slot = _SLOT_SUBJECT.search(text)
+    if _STALE_SUBJECT.search(text) is None and slot is None:
+        return False
+    if STALE_CI_ASSERTION.search(text) is not None:
+        return True
+    # —— 第二条规则（窄）：只有在**真的把候选放在 CI 的位置上说**时才生效 ——
+    if slot is not None and STALE_CI_ASSERTION_LOCATION.search(text) is not None:
+        return True
+    return False
+
+
+def _iter_scan_files(root: str):
+    """扫域内所有候选文档（**发现式** ⇒ 新增副本自动被覆盖）。"""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in CI_SCAN_SKIP_DIRS)
+        for name in sorted(filenames):
+            if name.endswith(CI_SCAN_SUFFIXES):
+                yield os.path.join(dirpath, name)
+
+
+def _read_lines(path: str):
+    """读出来是行列表；**读不出来返回 None**（不许静默跳过 ⇒ fail-closed）。"""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+#: **引文**（本仓用「…」引措辞）⇒ 引文里的触发短语是**引用**，不是断言。
+_QUOTED = re.compile(r"「[^」]*」")
+
+
+def _strip_quoted(line: str) -> str:
+    """把「…」引文剥掉（⇒ 引文里的触发短语不算断言）。"""
+    return _QUOTED.sub("", line)
+
+
+def _hit_claim(line: str, claim: str) -> bool:
+    """这句里有没有**正面的陈旧断言**。
+
+    ⚠️ **否定式不算**（「不再只靠本地构建」是**正确**的说法 ⇒ 不该报红）
+    ⇒ 只认正面断言；否定回顾断言「不再」直接豁免。
+
+    ⚠️ **执行状态的说法也豁免**（第四十轮第二轮独立核验 N-5 实测）：
+       「候选从未在 CI 里跑过」说的是「job 存在但**没跑过**」
+       ⇒ 不是「job 不存在」⇒ 不该报红 ⇒ 与形状路径**保持一致**。
+    """
+    if _EXECUTION_PHRASE.search(line) is not None:
+        return False
+    return re.search(r"(?<!不再)" + re.escape(claim), line) is not None
+
+
+def scan_ci_status_claims(root: str = ROOT, require_all_files: bool = False) -> list[str]:
+    """**「候选有没有进 CI」这件事的副本 ↔ 机器算出来的现状**，逐处对账。
+
+    ⚠️ **为什么要它**（第四十轮实测的病）：本仓铁律「同一事实多处复述 ⇒
+       只有机器校验的那一处是契约值 ⇒ 其余复述处只指向它」。
+       「仓里有没有候选的 CI job」**机器算得出来**（直接看 .github/workflows/）⇒
+       文档里那些手写副本一旦与它不一致 ⇒ 副本腐烂**且没有任何守卫会红**
+       （第四十轮真的腐烂了一次：CI job 加上了，**多处**副本还在说「没有」）。
+       ⇒ 这里做**发现式**扫描：全仓找陈旧措辞，**逐行报出来**（带文件与行号）。
+
+    ⚠️ **两个方向都查**：
+       · job **存在** ⇒ 任何地方都不许再说「没有」；被守文档必须写闭合标记；
+       · job **不存在** ⇒ 任何地方都不许说「已闭合」（否则是说反了）。
+    """
+    problems: list[str] = []
+    job_exists = candidate_ci_job_exists(root)
+    doc_rel = DOC_REL
+
+    # —— ① 发现式：陈旧措辞（高信号）全仓扫 ——
+    for path in _iter_scan_files(root):
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        lines = _read_lines(path)
+        if lines is None:
+            problems.append(rel + " 读不出来 ⇒ 不许静默跳过（fail-closed）")
+            continue
+        for lineno, line in enumerate(lines, start=1):
+            # ⚠️ **划掉的历史记录不是现况断言**（本仓 §8 用 ~~…~~ 记已关闭项）⇒ 跳过
+            if "~~" in line:
+                continue
+            plain = _strip_quoted(line)
+            hit = next((c for c in STALE_CI_CLAIMS if _hit_claim(plain, c)), None)
+            if hit is None and _stale_ci_assertion(line):
+                hit = "（还在断言「还没进 CI」）"
+            if hit and job_exists:
+                problems.append(
+                    rel + ":" + str(lineno) + " 仍写着「" + hit + "」"
+                    " ⇒ 但机器算出仓里**已有**候选的 CI job ⇒ 副本已腐烂"
+                )
+
+    # —— ② 收窄扫描：措辞更泛的那批，只查指定文件 ——
+    if job_exists:
+        for rel in CI_STATUS_FILES:
+            path = os.path.join(root, rel)
+            if not os.path.isfile(path):
+                if require_all_files:
+                    problems.append(
+                        "受管文件不存在：" + rel
+                        + " ⇒ 副本清单与仓库失配 ⇒ 报红（不许 SKIP）"
+                    )
+                continue
+            lines = _read_lines(path)
+            if lines is None:
+                problems.append(rel + " 读不出来 ⇒ 不许静默跳过（fail-closed）")
+                continue
+            for lineno, line in enumerate(lines, start=1):
+                if "~~" in line:
+                    continue
+                plain = _strip_quoted(line)
+                hit = next((c for c in STALE_CI_CLAIMS_LOCAL if _hit_claim(plain, c)), None)
+                if hit:
+                    problems.append(
+                        rel + ":" + str(lineno) + " 仍写着「" + hit + "」"
+                        " ⇒ 但机器算出仓里**已有**候选的 CI job ⇒ 副本已腐烂"
+                    )
+
+    # —— ③ 闭合标记：与现状必须一致 ——
+    doc_path = os.path.join(root, doc_rel)
+    if job_exists:
+        lines = _read_lines(doc_path) if os.path.isfile(doc_path) else None
+        if lines is None:
+            problems.append(doc_rel + " 不存在或读不出来 ⇒ 不许静默跳过")
+        elif CI_CLOSED_MARKER not in chr(10).join(lines):
+            problems.append(
+                doc_rel + " 里没有闭合标记「" + CI_CLOSED_MARKER + "」"
+                " ⇒ 但机器算出仓里**已有**候选的 CI job ⇒ 文档与现状不一致"
+            )
+    else:
+        for path in _iter_scan_files(root):
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            lines = _read_lines(path)
+            if lines is None:
+                problems.append(rel + " 读不出来 ⇒ 不许静默跳过（fail-closed）")
+                continue
+            for lineno, line in enumerate(lines, start=1):
+                if CI_CLOSED_MARKER in line:
+                    problems.append(
+                        rel + ":" + str(lineno) + " 写着「" + CI_CLOSED_MARKER + "」"
+                        " ⇒ 但机器算出仓里**没有**候选的 CI job ⇒ 文档说反了"
+                    )
+    return problems
 
 
 def check_doc(
@@ -547,6 +943,7 @@ def self_test() -> int:
         print("OK: 未改动的 ADR 副本通过（基准）")
 
         cases = []
+        negative_cases = []
 
         # ① 把某一行判定改成别的 ⇒ 必须报「与证据不一致」
         text = open(doc_copy, encoding="utf-8").read()
@@ -768,6 +1165,296 @@ def self_test() -> int:
              check_adr_table(adr_copy, json_copy))
         )
 
+        # ⑱⑲⑳ **「候选进 CI」的状态副本 ↔ 机器现状**这条对账**必须有牙齿**
+        #   （第四十轮实测的病：加了 CI job 之后，十三处副本仍在说「没有」
+        #     ⇒ **没有任何守卫会红** ⇒ 这条对账就是本轮的牙齿本身）
+        fake = os.path.join(work, "fake-root")
+        os.makedirs(os.path.join(fake, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake, ".github", "workflows", "stage0.yml"), "w", encoding="utf-8"
+        ) as handle:
+            # ⚠️ **假 workflow 必须带上那两个步骤标记**（第四十轮独立核验 High-1
+            #    的修法把判定改成了 **job 级** ⇒ 只写 job 名会被判成「仓里没有该 job」）
+            #    ⇒ 基准反而报红 ⇒ **基准就没有基准的意义了**（自测会直接中止）。
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-candidates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: cargo build --locked" + chr(10)
+                + "      - run: python3 Scripts/check-ui-candidates-parity.py" + chr(10)
+            )
+        fake_doc = os.path.join(fake, "docs", "design", "stage1-ui-hard-gates.md")
+        fake_shells = os.path.join(fake, "docs", "design", "stage1-ui-shells.md")
+        shutil.copyfile(DOC, fake_doc)
+        shutil.copyfile(
+            os.path.join(ROOT, "docs", "design", "stage1-ui-shells.md"), fake_shells
+        )
+        base_scan = scan_ci_status_claims(fake)
+        if base_scan:
+            print("FAIL: 伪造根目录的基准就有问题 ⇒ 对账逻辑不对：" + str(base_scan))
+            return 1
+        print("OK: 伪造根目录的基准通过（状态副本与现状一致）")
+
+        # ⑱ 把陈旧措辞塞回一个副本 ⇒ 必须报
+        text = open(fake_shells, encoding="utf-8").read()
+        with open(fake_shells, "w", encoding="utf-8") as handle:
+            handle.write(text + chr(10) + "候选没有自己的 CI job。" + chr(10))
+        cases.append(
+            ("状态副本说「没有 CI job」（而机器算出有）", scan_ci_status_claims(fake))
+        )
+        shutil.copyfile(os.path.join(ROOT, "docs", "design", "stage1-ui-shells.md"), fake_shells)
+
+        # ⑲ 闭合标记被删（而机器算出有该 job）⇒ 必须报
+        text = open(fake_doc, encoding="utf-8").read()
+        with open(fake_doc, "w", encoding="utf-8") as handle:
+            handle.write(text.replace(CI_CLOSED_MARKER, "候选进 CI（措辞被换掉）"))
+        cases.append(
+            ("闭合标记被删（而机器算出有该 job）", scan_ci_status_claims(fake))
+        )
+        shutil.copyfile(DOC, fake_doc)
+
+        # ⑳ 仓里其实**没有**该 job，却写着已闭合 ⇒ 必须报（反向）
+        fake_no_job = os.path.join(work, "fake-root-no-job")
+        os.makedirs(os.path.join(fake_no_job, "docs", "design"), exist_ok=True)
+        shutil.copyfile(
+            DOC, os.path.join(fake_no_job, "docs", "design", "stage1-ui-hard-gates.md")
+        )
+        cases.append(
+            (
+                "仓里其实没有该 job，却写着已闭合（反向）",
+                scan_ci_status_claims(fake_no_job),
+            )
+        )
+
+        # ⑳ **只有守卫 job、没有候选 job** ⇒ 必须报红
+        #   （第四十轮独立核验 High-1 实测：needle 是 OR 子串 ⇒ 删掉整个
+        #     候选 job 之后仍命中守卫 job 的 collect-ui-hard-gates
+        #     ⇒ 闸门在**反向方向上是假的** ⇒ 这条用例是它的牙齿）
+        fake_guard_only = os.path.join(work, "fake-root-guard-only")
+        os.makedirs(os.path.join(fake_guard_only, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake_guard_only, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake_guard_only, ".github", "workflows", "stage0.yml"),
+            "w", encoding="utf-8",
+        ) as handle:
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-hard-gates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: python3 Scripts/collect-ui-hard-gates.py --self-test" + chr(10)
+            )
+        shutil.copyfile(
+            DOC, os.path.join(fake_guard_only, "docs", "design", "stage1-ui-hard-gates.md")
+        )
+        cases.append(
+            (
+                "只有守卫 job、没有候选 job（反向）",
+                scan_ci_status_claims(fake_guard_only),
+            )
+        )
+
+        # ㉑ **同义改写**（固定词表抓不到的那种）⇒ 必须报红
+        #   （第四十轮独立核验 High-2 实测：7 个同义改写里 5 个漏报
+        #     ⇒ 固定词表是**无效**的 ⇒ 换成形状匹配）
+        fake_paraphrase = os.path.join(work, "fake-root-paraphrase")
+        os.makedirs(os.path.join(fake_paraphrase, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake_paraphrase, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake_paraphrase, ".github", "workflows", "stage0.yml"),
+            "w", encoding="utf-8",
+        ) as handle:
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-candidates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: cargo build --locked" + chr(10)
+                + "      - run: python3 Scripts/check-ui-candidates-parity.py" + chr(10)
+            )
+        shutil.copyfile(
+            DOC, os.path.join(fake_paraphrase, "docs", "design", "stage1-ui-hard-gates.md")
+        )
+        with open(
+            os.path.join(fake_paraphrase, "docs", "design", "brand-new.md"),
+            "w", encoding="utf-8",
+        ) as handle:
+            handle.write("候选尚未有 CI job。" + chr(10))
+        cases.append(
+            (
+                "同义改写（候选尚未有 CI job）",
+                scan_ci_status_claims(fake_paraphrase),
+            )
+        )
+
+        # —— 第四十轮独立核验 H-1 实测的漏报（裸「没」/「上 CI」/「接入 CI」/
+        #    「主语带『的』的那一种」）⇒ 各固化成一条阳性用例（必须咬着）。
+        for label, sentence in (
+            ("裸「没」+ 进 CI（两个候选都没接进 CI）", "两个候选都没接进 CI。"),
+            ("「上 CI」（候选还没上 CI）", "候选还没上 CI。"),
+            ("「接入 CI」（候选尚未接入 CI）", "候选尚未接入 CI。"),
+            ("主语带「的」（CI 里还没有候选的位置）", "CI 里还没有候选的位置。"),
+        ):
+            probe_path = os.path.join(fake, "docs", "design", "zz-probe.md")
+            with open(probe_path, "w", encoding="utf-8") as handle:
+                handle.write(sentence + chr(10))
+            cases.append((label, scan_ci_status_claims(fake)))
+
+        # —— **阴性对照**：**真话必须不被误报**（放宽规则时最容易踩的坑）
+        #   ⇒ 「候选的 fmt / clippy 不在 CI」是**子项**（不是候选 job）
+        #   ⇒ 「候选侧那几个数仍未在 CI 里校验」是**局部**（主语在前）
+        #   ⇒ 两条都必须**原样放过** ⇒ 否则守卫就是「到处报错」。
+        fake_neg = os.path.join(work, "fake-root-negative")
+        os.makedirs(os.path.join(fake_neg, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake_neg, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake_neg, ".github", "workflows", "stage0.yml"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-candidates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: cargo build --locked" + chr(10)
+                + "      - run: python3 Scripts/check-ui-candidates-parity.py" + chr(10)
+            )
+        shutil.copyfile(
+            DOC, os.path.join(fake_neg, "docs", "design", "stage1-ui-hard-gates.md")
+        )
+        with open(
+            os.path.join(fake_neg, "docs", "design", "zz-true.md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "候选的 fmt / clippy 不在 CI。" + chr(10)
+                + "候选侧那几个数仍未在 CI 里校验。" + chr(10)
+            )
+        # ⚠️ **这句必须放在受管文件里**（第三轮独立核验 P-2 实测）：
+        #   受管文件会额外走**固定词表那条路径**（STALE_CI_CLAIMS_LOCAL）
+        #   ⇒ 只在 docs/design/zz-*.md 里写，**走不到那条路径**
+        #   ⇒ 那条路径上的执行状态豁免就**没有任何用例守着**。
+        with open(os.path.join(fake_neg, "AGENTS.md"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "候选从未在 CI 里跑过。" + chr(10)
+                + "候选一次都没在 CI 里跑过。" + chr(10)
+            )
+        negative_cases.append(
+            ("真话不被误报（子项 / 局部校验）", scan_ci_status_claims(fake_neg))
+        )
+
+        # —— **执行状态 vs 存在性**这条边界必须被钉住（第四十轮牙齿电池实测）：
+        #   · 纯**执行状态**（「从没跑过」）⇒ **不是**「job 不存在」⇒ 放过
+        #   · 同一句里**另有存在性断言** ⇒ 那半句**照样**要被抓
+        #   ⇒ 否则「整行放过」这种实现会把存在性断言一起放过（闸门漏网）。
+        fake_exec = os.path.join(work, "fake-root-execution")
+        os.makedirs(os.path.join(fake_exec, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake_exec, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake_exec, ".github", "workflows", "stage0.yml"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-candidates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: cargo build --locked" + chr(10)
+                + "      - run: python3 Scripts/check-ui-candidates-parity.py" + chr(10)
+            )
+        shutil.copyfile(
+            DOC, os.path.join(fake_exec, "docs", "design", "stage1-ui-hard-gates.md")
+        )
+        with open(
+            os.path.join(fake_exec, "docs", "design", "zz-exec.md"), "w", encoding="utf-8"
+        ) as handle:
+            # ⚠️ **这句必须带 CI 语境词**（第二轮独立核验 N-2 实测：
+            #   原来那句「候选那两个流水线 job 从未…跑过」里**根本没有 CI 语境词**
+            #   ⇒ 摘除逻辑坏掉它也不变红 ⇒ 那条用例**空转**）。
+            handle.write(
+                "候选 " + BT + "CI job" + BT + " 从未在 GitHub 上被观察跑过。" + chr(10)
+            )
+        negative_cases.append(
+            ("执行状态的说法不被误报（job 存在但没跑过）",
+             scan_ci_status_claims(fake_exec))
+        )
+
+        # —— 「摘除式」与「整行放过」**必须可区分**（第二轮独立核验 N-2 实测：
+        #   原来的用例区分不了 ⇒ 把实现改成整行放过也不会红）。
+        #   合成样本：前半句是执行状态、后半句（逗号分隔）是存在性断言
+        #   ⇒ 摘除式 ⇒ 只摘前半句 ⇒ 后半句照样被抓；
+        #   整行放过 ⇒ 整句豁免 ⇒ 后半句被放过 ⇒ 用例变红 ⇒ **有牙齿**。
+        with open(
+            os.path.join(fake_exec, "docs", "design", "zz-exec.md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "候选从未跑过 CI，候选也没有自己的 CI job。" + chr(10)
+            )
+        cases.append(
+            ("同一句里前半句是执行状态、后半句是存在性断言（后半句仍被抓）",
+             scan_ci_status_claims(fake_exec))
+        )
+
+        # —— 存在性断言**落在摘除窗口内**时也必须被抓
+        #   （第二轮独立核验 N-1 的复现句）⇒ 逗号是硬边界的直接证据。
+        with open(
+            os.path.join(fake_exec, "docs", "design", "zz-exec.md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "候选没自己的 CI job，只在本地跑过。" + chr(10)
+            )
+        cases.append(
+            ("存在性断言落在摘除窗口内（逗号前）仍被抓",
+             scan_ci_status_claims(fake_exec))
+        )
+
+        # —— 「不再」豁免（两条路径对称）必须被钉住
+        #   （第二轮独立核验 N-3 实测：删掉那个前瞻，自测**不会红**）。
+        with open(
+            os.path.join(fake_exec, "docs", "design", "zz-exec.md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write("候选不再没有 CI job。" + chr(10))
+        negative_cases.append(
+            ("「不再」双重否定不被误报（豁免两条路径对称）",
+             scan_ci_status_claims(fake_exec))
+        )
+
+        with open(
+            os.path.join(fake_exec, "docs", "design", "zz-exec.md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "这两个守卫**尚未接线进 CI**（候选也仍无自己的 CI job）"
+                + "⇒ 全部只在本地跑过。" + chr(10)
+            )
+        cases.append(
+            ("同一句里既有执行状态又有存在性断言（存在性那半句仍被抓）",
+             scan_ci_status_claims(fake_exec))
+        )
+
+        # —— **M-2**：把两个步骤**注释掉** ⇒ 那个 job 在 CI 上**什么都不做且必绿**
+        #   ⇒ 必须判为「仓里没有该 job」（否则闸门在**反向方向上是假的**）。
+        fake_commented = os.path.join(work, "fake-root-commented")
+        os.makedirs(os.path.join(fake_commented, ".github", "workflows"), exist_ok=True)
+        os.makedirs(os.path.join(fake_commented, "docs", "design"), exist_ok=True)
+        with open(
+            os.path.join(fake_commented, ".github", "workflows", "stage0.yml"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write(
+                "jobs:" + chr(10)
+                + "  ui-candidates:" + chr(10)
+                + "    steps:" + chr(10)
+                + "      - run: |" + chr(10)
+                + "          # cargo build --locked" + chr(10)
+                + "      - run: |" + chr(10)
+                + "          # python3 Scripts/check-ui-candidates-parity.py" + chr(10)
+            )
+        shutil.copyfile(
+            DOC,
+            os.path.join(fake_commented, "docs", "design", "stage1-ui-hard-gates.md"),
+        )
+        cases.append(
+            (
+                "两个步骤被注释掉（job 在 CI 上什么都不做）",
+                scan_ci_status_claims(fake_commented),
+            )
+        )
+
         failed = False
         for label, problems in cases:
             if problems:
@@ -775,6 +1462,12 @@ def self_test() -> int:
             else:
                 print(f"FAIL: {label} ⇒ **没被抓** ⇒ 守卫没有牙齿")
                 failed = True
+        for label, problems in negative_cases:
+            if problems:
+                print(f"FAIL: {label} ⇒ **被误报** ⇒ 守卫误伤：{problems[0]}")
+                failed = True
+            else:
+                print(f"OK: {label} ⇒ 正确放过")
         return 1 if failed else 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -867,6 +1560,8 @@ def main() -> int:
     problems = check_doc(args.doc, evidence)
     # —— 放行判定 ADR 的判定表**也要**能现算对账（否则它是一份无人看守的复制品）——
     problems += check_adr_table(ADR, evidence)
+    # —— 「候选有没有进 CI」的状态副本 ↔ 机器现状（发现式 ⇒ 新增副本自动被覆盖）——
+    problems += scan_ci_status_claims(ROOT, require_all_files=True)
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}")

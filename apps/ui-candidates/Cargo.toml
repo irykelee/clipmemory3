@@ -13,9 +13,13 @@
 #   ⇒ 候选的依赖树**不该**绑在核心仓的 MSRV / 依赖链契约上。
 #
 #   ⇒ 代价（如实登记）：候选**不在主仓的 workspace 级测试覆盖范围内**
-#   ⇒ 候选**应当**走**自己的 CI job**（.github/workflows/stage0.yml 的 ui-candidates job）
-#   ⇒ ⚠️ **本轮尚未加那个 job**（待办，见 docs/design/stage1-ui-shells.md §8 第 1 条）
-#   ⇒ ⇒ 当前候选的构建 / 对比 / 令牌守卫**一次都没在 CI 里跑过**。
+#   ⇒ 候选走**自己的 CI job**（.github/workflows/stage0.yml 的 ui-candidates job）
+#   ⇒ ✅ **第四十轮已加那个 job** ⇒ 候选的构建 / 同链路对比 / 可达性实测**在 CI 里跑**。
+#   ⇒ ⇒ 令牌唯一性与硬门守卫在另一个 job（ui-hard-gates，纯标准库）⇒ **也在 CI 里跑**。
+#   ⇒ ⇒ **候选进 CI 已闭合**（机器校验：Scripts/check-ui-hard-gates-doc.py 拿仓里的
+#   workflow 与这句话对账 ⇒ 说反了就报红）
+#   ⇒ ⚠️ **还没进 CI 的只有视觉回归**（基线按渲染器分文件 ⇒ 跨平台像素不可比）
+#   ⇒ ⇒ 登记为待办，见 docs/design/stage1-release-adr.md §9。
 [workspace]
 resolver = "2"
 members = [

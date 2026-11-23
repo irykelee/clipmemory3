@@ -332,7 +332,7 @@
     ⇒ ⚠️ **两个候选在独立 workspace**（`apps/ui-candidates/`，**不进主 workspace**）：
       **实测**两候选依赖树都**有声明 MSRV > 1.85 的包**（个数见下一行的机器校验）⇒ 进主 workspace 会打爆 msrv job
       ⇒ 候选依赖树：Tauri 外部包 **466** 个、声明 MSRV > 1.85 的 **30** 个；Slint 外部包 **592** 个、声明 MSRV > 1.85 的 **24** 个（**机器校验**：`check-stage0-doc-contracts.py` 的 `cand_deps` 契约族）
-      ⇒ 代价：候选**不在主仓 `cargo test --workspace` 覆盖范围内**（待加自己的 CI job）
+      ⇒ 代价：候选**不在主仓 `cargo test --workspace` 覆盖范围内**（⇒ 走自己的 CI job：`ui-candidates`）
     ⇒ 对比守卫：`Scripts/check-ui-candidates-parity.py`（**状态层**（视图 JSON）+ **渲染层**（规范化文本）
       两层逐字节比对 + **反向对照**（**真的再跑一遍比对逻辑**）+ 令牌 41 角色逐项比对）、
       `Scripts/check-ui-token-uniqueness.py`（候选源码零颜色字面量）
@@ -422,7 +422,8 @@ python3 Scripts/check-count-contracts-self-test.py        # 守卫自带自测�
 python3 Scripts/check-count-contracts-mutation-runner.py  # 守卫的变异套件（独立文件，证明它有牙齿）
 
 # 阶段 1 G1-2：**硬门证据采集** ＋ **判定表 ↔ 证据同步守卫**
-#   ⚠️ 这两个守卫**尚未接线进 CI**（候选也仍无自己的 CI job）⇒ **全部只在本地跑过**
+#   ⚠️ **重采证据这一步仍只在本机跑**（要浏览器 ＋ 真实窗口 ⇒ 进不了 CI）；
+#   ⇒ 判定表 ↔ 证据的对账（check-ui-hard-gates-doc.py）**已在 CI 里跑**
 ~/.venv/bin/python Scripts/collect-ui-hard-gates.py \
   --slint-bin <候选产物>/debug/clipmem-slint \
   --tauri-bin <候选产物>/debug/clipmem-tauri \
@@ -430,7 +431,7 @@ python3 Scripts/check-count-contracts-mutation-runner.py  # 守卫的变异套�
 python3 Scripts/check-ui-hard-gates-doc.py             # 判定表 ↔ 证据 JSON 同步契约（**外加散文口径 pin**：判据实测能力 ↔ 文档措辞双向对账）
 python3 Scripts/check-ui-hard-gates-doc.py --self-test # 守卫自带自测（改坏判定 / 塞实测数字 / 假 check id / 删口径句 / 过度声明 / **模拟判据回归** ⇒ 都必须被抓）
 python3 Scripts/collect-ui-hard-gates.py --self-test    # 采集器自带自测（源码级判据有没有牙齿 ⇒ 注释骗不过它）
-python3 Scripts/check-slint-motion-reachability.py   # 残余失明区可达性实测（真编译 Slint 编译器 ⇒ **重**，不进 CI）
+python3 Scripts/check-slint-motion-reachability.py   # 残余失明区可达性实测（真编译 Slint 编译器 ⇒ **重**；**已在 CI 里跑**）
 
 # 明文扫描的两条判据（**不同源**：harness 自带的是 Rust 实现，这条是 Python 独立实现）
 python3 Scripts/check-stage0-plaintext-scan.py --self-test   # 独立扫描器自测（CI 的 stage1-harness-budget job 跑）
@@ -457,14 +458,18 @@ bash Scripts/stage0/build.sh            # → ${TMPDIR:-/tmp}/clipmemory3-helper
 CARGO_TARGET_DIR=/tmp/cm3-main-target cargo run --features platform-common/wayland-data-control --bin stage0-wayland-probe
 ```
 
-CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `stage1-harness-budget` / `wayland-feature-check` / `probe` 三平台）
+CI：`.github/workflows/stage0.yml`（`lint` / `msrv` / `corpus-verify` / `perf-evidence` / `doc-contracts` / `ui-hard-gates` / `ui-candidates` / `stage1-harness-budget` / `wayland-feature-check` / `probe` 三平台）
 ＋ `.github/workflows/design-guard.yml`（job `main-window-layout` 版式守卫 ＋ job `token-contrast` 令牌守卫）。
 
-> ⚠️ **两个 UI 候选（`apps/ui-candidates/`）至今没有自己的 CI job**
-> ⇒ 候选的构建 / 同链路对比 / **硬门证据采集** / 本轮新增的两个守卫
->   **从未在 CI 跑过** ⇒ 「CI 全绿」**不覆盖**候选层
-> ⇒ ⇒ 候选的**源码与二进制漂移**无人发现（比价脚本不校验二进制新鲜度）
-> ⇒ 关闭条件：加 `ui-candidates` job（需要高于 MSRV 的 Rust ＋ playwright / chromium）。
+> ✅ **两个 UI 候选（`apps/ui-candidates/`）进 CI 了**（第四十轮）
+> ⇒ 候选的构建 / 同链路对比 / Slint 判据的可达性实测 **在 CI 里跑**（job `ui-candidates`）
+> ⇒ ⇒ 硬门判定表 ↔ 证据 JSON 的对账在 job `ui-hard-gates`（纯标准库 ⇒ 不依赖候选构建）
+> ⇒ ⇒ 「CI 全绿」**覆盖**候选层（⚠️ **该 job 尚未在 GitHub 上被观察跑过**
+>   ⇒ Linux 构建成功与否待首次运行确认）⇒ 候选的**源码与二进制漂移**有了发现者
+> ⇒ ⇒ **候选进 CI 已闭合**（机器校验：`Scripts/check-ui-hard-gates-doc.py`
+>   拿仓里的 workflow 与这句话对账 ⇒ 说反了就报红）
+> ⇒ ⚠️ **仍未进 CI**：**视觉回归**（基线按渲染器分文件 ⇒ 跨平台像素不可比）
+>   ⇒ 登记为待办，见 `docs/design/stage1-release-adr.md` §9。
 
 > ⚠️ **性能语料是契约，不是临时产物**：入库的只有 `fixtures/perf-10k/manifest.json`
 > ＋ `files.sha256`；语料本体由固定种子重建（自带 SplitMix64 + 自写 stored-deflate PNG
