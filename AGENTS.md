@@ -484,7 +484,7 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 门禁强度取决于流程，不取决于平台。
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（24 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=24 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（25 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=25 -->
 
 > ✅ **两个 UI 候选（`apps/ui-candidates/`）进 CI 了**（第四十轮）
 > ⇒ 候选的构建 / 同链路对比 / Slint 判据的可达性实测 **在 CI 里跑**（job `ui-candidates`）

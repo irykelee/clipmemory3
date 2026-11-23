@@ -257,23 +257,6 @@ def _job_if(block: list[str]) -> str:
     return ""
 
 
-def _is_false_condition(value: str) -> bool:
-    """这个 `if:` 条件是不是**恒假**（⇒ 那一步根本不会执行）。
-
-    ⚠️ **只判能确定的常量**（第四十一轮独立核验 Medium-1 实测）：
-       只认 `false` / `${{ false }}` 这类**字面恒假** ⇒ 不猜复杂表达式
-       （猜错会把真条件误判成假 ⇒ 假红）。
-    """
-    text = value.strip().strip("'").strip('"')
-    if text in ("false", "False", "FALSE"):
-        return True
-    if text.startswith("${{") and text.endswith("}}"):
-        inner = text[3:-2].strip()
-        if inner in ("false", "False", "FALSE"):
-            return True
-    return False
-
-
 def _job_steps(block: list[str]) -> list[dict]:
     """把 job 的 steps 解析成 [{'uses':…, 'if':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
 
@@ -291,13 +274,15 @@ def _job_steps(block: list[str]) -> list[dict]:
         indent = len(line) - len(line.lstrip())
         item = _STEP_ITEM_RE.match(stripped)
         if item:
-            current = {"indent": len(item.group(1)), "uses": "", "if": ""}
+            current = {"indent": len(item.group(1)), "uses": "", "if": "", "run": ""}
             steps.append(current)
             key = item.group("key")
             if key == "uses":
                 current["uses"] = item.group("val").strip()
             elif key == "if":
                 current["if"] = item.group("val").strip()
+            elif key == "run":
+                current["run"] = item.group("val").strip()
             continue
         if current is None:
             continue
@@ -311,6 +296,8 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["if"] = kv.group("val").strip()
             elif key == "uses":
                 current["uses"] = kv.group("val").strip()
+            elif key == "run":
+                current["run"] = kv.group("val").strip()
     return steps
 
 
@@ -439,10 +426,13 @@ def check_world(world: dict) -> list[str]:
                 continue
             for idx in corpus_indexes:
                 condition = steps[idx]["if"]
-                if _is_false_condition(condition):
+                if condition:
+                    # ⚠️ **fail-closed**：判据步骤**一律不许带条件**。
+                    #   只认「字面恒假」是不够的（复杂表达式也可能是恒假 ⇒ 静默跳过）
+                    #   ⇒ 与其猜表达式，**不许它带条件**。
                     problems.append(
-                        name + " 的 job「" + job_id + "」的语料判据步骤被「if: "
-                        + condition + "」**恒假跳过**⇒ 该 job 实际没跑判据"
+                        name + " 的 job「" + job_id + "」的语料判据步骤带了条件「"
+                        + condition + "」⇒ 判据必须**无条件**执行（不许被跳过）"
                     )
             checkout_index = next(
                 (idx for idx, step in enumerate(steps)
@@ -489,6 +479,13 @@ def check_world(world: dict) -> list[str]:
                 name + " 的聚合门禁 job 的可执行命令行里没有「" + GATE_RUN_MARKER + "」"
                 + " ⇒ 它没有走 --gate 分支 ⇒ 上游失败时这盏红灯**永远不会亮**"
             )
+        else:
+            for step in _job_steps(gate_block):
+                if GATE_RUN_MARKER in step["run"] and step["if"]:
+                    problems.append(
+                        name + " 的聚合门禁 job 的断言步骤带了条件「" + step["if"] + "」"
+                        + " ⇒ 它可能被跳过 ⇒ 那盏红灯**永远不会亮**"
+                    )
         gate_env_keys = _job_env_keys(gate_block)
         for var in GATE_ENV_VARS:
             if var not in gate_env_keys:
@@ -622,8 +619,8 @@ _GITATTRS_TEXT = (
 def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
              gate_if: str = "always()", gate_run: str | None = None,
              gate_env: tuple[str, ...] = GATE_ENV_VARS,
-             corpus_if: str = "", corpus_first: bool = False,
-             duplicate_gate: bool = False) -> str:
+             gate_run_if: str = "", corpus_if: str = "",
+             corpus_first: bool = False, duplicate_gate: bool = False) -> str:
     """造一份合成的 workflow 文本（自测用 ⇒ **不依赖真实仓库文件**）。"""
     lines = [
         "name: synthetic",
@@ -662,6 +659,8 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
                     for var in gate_env:
                         lines.append("          " + var + ": x")
                 run = gate_run if gate_run is not None else "python3 " + GUARD_REL + " --gate"
+                if gate_run_if:
+                    lines.append("        if: " + gate_run_if)
                 lines.append("        run: " + run)
             else:
                 lines.append("      - run: python3 " + GUARD_REL)
@@ -888,7 +887,15 @@ def _build_specs() -> tuple:
         {"id": "corpus-verify"},
         {"id": GATE_JOB_ID},
     ], corpus_if="false")
-    specs.append(("语料判据步骤被 if: false 跳过 ⇒ 报红", world, True, "恒假跳过"))
+    specs.append(("语料判据步骤被 if: false 跳过 ⇒ 报红", world, True, "不许被跳过"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_run_if="false")
+    specs.append(("聚合门禁的断言步骤被 if: false 跳过 ⇒ 报红", world, True, "那盏红灯"))
 
     world = _clone_world(_base_world())
     world["workflows"]["stage0.yml"] = _wf_text([
