@@ -17,7 +17,7 @@
 | **键盘 / 交互契约**（两个 UI 候选共用，G1-7 已定稿） | [`design/interaction.md`](design/interaction.md) |
 | **主窗口形态定稿**（G1-8 / ID-V3-0011：双形态 + 手动切换 + 零预留，含实测与遗留项） | [`docs/design/v3-main-window-form.md`](docs/design/v3-main-window-form.md) |
 | 主窗口形态样稿（自带运行时量测读数） | [`docs/design/v3-main-window-preview/index.html`](docs/design/v3-main-window-preview/index.html) |
-| 主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 **七条**静态判据，CI job `design-guard`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
+| 主窗口版式守卫（G1-8-R1 / R1b / R2 / R3 / R4 / R5 / R6 **七条**静态判据，CI workflow `design-guard.yml` 的 job `main-window-layout`） | [`Scripts/lint-main-window-layout.py`](Scripts/lint-main-window-layout.py) |
 | 阶段 1 前的仓库整理清单（9 项体检，带状态） | [`docs/design/stage0-pre-stage1-cleanup.md`](docs/design/stage0-pre-stage1-cleanup.md) |
 | 项目审查报告（2026-11-13 冻结快照） | [`docs/PROJECT_REVIEW_2026-11-13.md`](docs/PROJECT_REVIEW_2026-11-13.md) |
 | 2.x 生产仓（历史资产、缺陷知识、加密格式） | 仓库 `irykelee/clipmemory`（见下方「与 2.x 仓的关系」） |

@@ -483,8 +483,23 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ ⚠️ **残余缺口（如实登记）**：平台强制仍然不可用 ⇒ **那盏红灯仍靠人看**
 > ⇒ 门禁强度取决于流程，不取决于平台。
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
->    文档清单 ↔ workflow 实际 job 集合）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（25 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=25 -->
+>    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
+>    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（35 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=35 -->
+>
+> ⚠️ **二轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
+>   ① `continue-on-error: true` 与 `|| true`（判据步骤 / 门禁断言 / 门禁 job 级 / action 内）⇒ 一律报红；
+>   ② 非门禁 job 的 **job 级** `if:` ⇒ 报红（整个 job 可能被跳过 ⇒ 它的判据永不执行）；
+>   ③ 门禁 job 的 `if:` 必须**恰好**是 `always()`（多一个条件也报红）；
+>   ④ 根 `.gitattributes` 里的 `!text`（会把 `-text` 取反）⇒ 报红；
+>   ⑤ 受保护目录下出现**第二个** `.gitattributes` ⇒ 报红；
+>   ⑥ 换行保护**问 git**（`git check-attr text` 必须是 `unset`）⇒ 权威判据；
+>   ⑦ CI 上只剩 `--self-test` 调用（静态验收从未在 CI 执行）⇒ 报红。
+> ⇒ ⚠️ **残余缺口（如实登记）**：
+>   · **非 git 工作树**的纯文件副本里，⑥ 跑不了 ⇒ 退化为文本判据（④⑤ 仍在）
+>     ⇒ 权威核对只在 CI（永远是 git 检出）里发生；
+>   · 文档里复述的**语料实测数字**（`corpus_sha256` 等）与 **README 正文里的 job id**
+>     **仍未被机器对账**（前轮遗留；机器绑定的只有上面那两块 `cm3-ci-jobs:*` 清单块）。
 
 > ✅ **两个 UI 候选（`apps/ui-candidates/`）进 CI 了**（第四十轮）
 > ⇒ 候选的构建 / 同链路对比 / Slint 判据的可达性实测 **在 CI 里跑**（job `ui-candidates`）

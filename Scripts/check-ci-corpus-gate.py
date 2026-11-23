@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -79,6 +80,21 @@ GATE_RUN_MARKER = GUARD_REL + " --gate"
 #: 聚合门禁 job 必须注入的环境变量（⇒ 它真的知道上游 job 的结果）。
 GATE_ENV_VARS = ("CM3_NEEDS_JSON", "CM3_WORKFLOW_FILE")
 
+#: 聚合门禁 job 的 job 级 `if:` **必须恰好**是它。
+#: ⚠️ **为什么不能只做子串判定**（第四十一轮独立核验 Low-2 实测）：
+#:    子串判定放行了「always() && !cancelled()」⇒ 与本仓 fail-closed 口径不一致
+#:    ⇒ 现在要求**逐字等于**它（多一个条件 ⇒ 报红）。
+GATE_JOB_IF_EXACT = "always()"
+
+#: 守卫的**自测**开关（只跑合成 world ⇒ **不算** CI 上的真实验收）。
+GUARD_SELF_TEST_FLAG = "--self-test"
+
+#: 吞掉退出码的写法（判据 / 门禁上都不许出现 ⇒ 否则那盏红灯「永远绿」）。
+FAILURE_SWALLOW_RE = re.compile(r"\|\|\s*true")
+
+#: 受保护语料契约文件所在目录前缀（**不许有嵌套的 .gitattributes**）。
+PROTECTED_DIR_PREFIX = "fixtures/"
+
 #: workflow 目录。
 WORKFLOW_DIR = ".github/workflows"
 
@@ -92,6 +108,7 @@ _NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
 _STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 _KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 _IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
+_CONTINUE_RE = re.compile(r"^    continue-on-error:[ \t]*(?P<value>.*)$")
 
 
 def _strip_comment(line: str) -> str:
@@ -257,6 +274,25 @@ def _job_if(block: list[str]) -> str:
     return ""
 
 
+def _job_continue_on_error(block: list[str]) -> str:
+    """job 级 `continue-on-error:` 的取值（**只认缩进四格的键**）。"""
+    for line in block:
+        match = _CONTINUE_RE.match(_strip_comment(line))
+        if match:
+            return match.group("value").strip()
+    return ""
+
+
+def _is_true(value: str) -> bool:
+    """YAML 布尔真（大小写不敏感；引号包着也算）。"""
+    return value.strip().strip("'\"").strip().lower() == "true"
+
+
+def _swallows_failure(text: str) -> bool:
+    """这段命令行会不会把退出码吞掉（`|| true`）⇒ 失败也不报错。"""
+    return bool(FAILURE_SWALLOW_RE.search(text))
+
+
 def _job_steps(block: list[str]) -> list[dict]:
     """把 job 的 steps 解析成 [{'uses':…, 'if':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
 
@@ -274,7 +310,10 @@ def _job_steps(block: list[str]) -> list[dict]:
         indent = len(line) - len(line.lstrip())
         item = _STEP_ITEM_RE.match(stripped)
         if item:
-            current = {"indent": len(item.group(1)), "uses": "", "if": "", "run": ""}
+            current = {
+                "indent": len(item.group(1)), "uses": "", "if": "", "run": "",
+                "continue-on-error": "",
+            }
             steps.append(current)
             key = item.group("key")
             if key == "uses":
@@ -283,6 +322,8 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["if"] = item.group("val").strip()
             elif key == "run":
                 current["run"] = item.group("val").strip()
+            elif key == "continue-on-error":
+                current["continue-on-error"] = item.group("val").strip()
             continue
         if current is None:
             continue
@@ -298,6 +339,8 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["uses"] = kv.group("val").strip()
             elif key == "run":
                 current["run"] = kv.group("val").strip()
+            elif key == "continue-on-error":
+                current["continue-on-error"] = kv.group("val").strip()
     return steps
 
 
@@ -344,6 +387,24 @@ def _gitattributes_protects(text: str, rel: str) -> bool:
     return False
 
 
+def _gitattributes_cancels(text: str) -> bool:
+    """`.gitattributes` 里有没有 `!text`（⇒ 它会把前面的 `-text` **取反**）。
+
+    ⚠️ **为什么必须单独查**（第四十一轮独立核验 Medium-3 实测，**用真实 git 证过**）：
+       gitattributes 的语义是「多行累积、后行覆盖」⇒ 根文件里追加一行 `!text`
+       就会把前面的 `-text` **取消** ⇒ 换行转换重新打开 ⇒ Windows 检出字节又变了
+       ⇒ 而只查「有没有 -text 属性行」的守卫**照样绿** ⇒ 这条防线可被无声拆掉。
+    """
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        if len(parts) >= 2 and "!text" in parts[1:]:
+            return True
+    return False
+
+
 def _action_executable_text(text: str) -> str:
     """action 里**真正会被执行**的行（剔掉整行注释）。
 
@@ -384,6 +445,21 @@ def check_world(world: dict) -> list[str]:
                 )
         if "using: composite" not in action_text:
             problems.append("复合 action 没有声明「using: composite」⇒ 它不是一个可被 uses 的复合 action")
+        # ⚠️ **失败不许被吞掉**（第四十一轮独立核验 Medium-2 实测）：
+        #   `|| true` / `continue-on-error: true` ⇒ 判据失败也不会让 job 变红
+        #   ⇒ 全部 job 静默停止校验语料 ⇒ 而守卫全绿。
+        if _swallows_failure(executable):
+            problems.append(
+                "复合 action 的命令行里有「|| true」⇒ 退出码被吞掉"
+                + " ⇒ 语料判据**永远不会**让 job 变红"
+            )
+        for line in executable.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("continue-on-error:") and _is_true(stripped.split(":", 1)[1]):
+                problems.append(
+                    "复合 action 的步骤带了 continue-on-error: true"
+                    + " ⇒ 判据失败不会让 job 变红 ⇒ 它等于没跑"
+                )
 
     # ② 语料契约文件的换行属性
     if gitattributes is None:
@@ -395,6 +471,11 @@ def check_world(world: dict) -> list[str]:
                     GITATTRS_REL + " 里没有把「" + rel + "」标成 -text 的**属性行**"
                     + " ⇒ Windows 检出会把语料契约的字节改掉（LF → CRLF）⇒ 校验假红"
                 )
+        if _gitattributes_cancels(gitattributes):
+            problems.append(
+                GITATTRS_REL + " 里有「!text」⇒ 它会把前面的 -text **取反**"
+                + " ⇒ 换行转换重新打开 ⇒ Windows 检出字节又变了 ⇒ 校验假红"
+            )
 
     # ③ 每个 workflow：每个 job 都接判据 ＋ 聚合门禁覆盖全部上游
     for name in sorted(workflows):
@@ -434,6 +515,20 @@ def check_world(world: dict) -> list[str]:
                         name + " 的 job「" + job_id + "」的语料判据步骤带了条件「"
                         + condition + "」⇒ 判据必须**无条件**执行（不许被跳过）"
                     )
+                if _is_true(steps[idx].get("continue-on-error", "")):
+                    problems.append(
+                        name + " 的 job「" + job_id + "」的语料判据步骤带了 continue-on-error: true"
+                        + " ⇒ 判据失败不会让 job 变红 ⇒ 它等于没跑"
+                    )
+            # ⚠️ **job 级条件会把整个 job 跳过**（第四十一轮独立核验 Info-1 实测）：
+            #   `if: false` 挂在 job 上 ⇒ 该 job 整体不跑 ⇒ 它的判据永不执行
+            #   ⇒ 而守卫只查**步骤级**条件时看不见这一层。
+            job_if = _job_if(block)
+            if job_id != GATE_JOB_ID and job_if:
+                problems.append(
+                    name + " 的 job「" + job_id + "」带了 job 级条件「" + job_if + "」"
+                    + " ⇒ 整个 job 可能被跳过 ⇒ 它的语料判据永不执行"
+                )
             checkout_index = next(
                 (idx for idx, step in enumerate(steps)
                  if step["uses"].startswith("actions/checkout")),
@@ -452,10 +547,16 @@ def check_world(world: dict) -> list[str]:
             continue
         gate_block = _job_block(text, GATE_JOB_ID)
         gate_if = _job_if(gate_block)
-        if "always()" not in gate_if:
+        if gate_if.strip().strip("'\"").strip() != GATE_JOB_IF_EXACT:
             problems.append(
-                name + " 的聚合门禁 job 没有「if: always()」（实际：" + (gate_if or "（缺）") + "）"
+                name + " 的聚合门禁 job 的 job 级条件必须**恰好**是 " + GATE_JOB_IF_EXACT
+                + "（实际：" + (gate_if or "（缺）") + "）"
                 + " ⇒ 上游一失败，本 job 会被**跳过**（skipped）⇒ 门禁不会红"
+            )
+        if _is_true(_job_continue_on_error(gate_block)):
+            problems.append(
+                name + " 的聚合门禁 job 带了 job 级 continue-on-error: true"
+                + " ⇒ 门禁红也不算失败 ⇒ 那盏红灯拦不住任何人"
             )
         needs = _job_needs(gate_block)
         expected = set(jobs) - {GATE_JOB_ID}
@@ -481,10 +582,22 @@ def check_world(world: dict) -> list[str]:
             )
         else:
             for step in _job_steps(gate_block):
-                if GATE_RUN_MARKER in step["run"] and step["if"]:
+                if GATE_RUN_MARKER not in step["run"]:
+                    continue
+                if step["if"]:
                     problems.append(
                         name + " 的聚合门禁 job 的断言步骤带了条件「" + step["if"] + "」"
                         + " ⇒ 它可能被跳过 ⇒ 那盏红灯**永远不会亮**"
+                    )
+                if _is_true(step.get("continue-on-error", "")):
+                    problems.append(
+                        name + " 的聚合门禁 job 的断言步骤带了 continue-on-error: true"
+                        + " ⇒ 门禁红也不算失败 ⇒ 那盏红灯拦不住任何人"
+                    )
+                if _swallows_failure(step["run"]):
+                    problems.append(
+                        name + " 的聚合门禁 job 的断言命令里有「|| true」"
+                        + " ⇒ 退出码被吞掉 ⇒ 那盏红灯**永远不会亮**"
                     )
         gate_env_keys = _job_env_keys(gate_block)
         for var in GATE_ENV_VARS:
@@ -499,12 +612,18 @@ def check_world(world: dict) -> list[str]:
     for name in sorted(workflows):
         text = workflows[name]
         for job_id in _workflow_jobs(text):
-            if GUARD_REL in _job_run_text(_job_block(text, job_id)):
-                invoked = True
+            for step in _job_steps(_job_block(text, job_id)):
+                command = step["run"]
+                # ⚠️ **只有 --self-test 不算**（第四十一轮独立核验 Medium-1 实测）：
+                #   自测只跑**合成 world** ⇒ CI 上真被验收的那次调用必须是
+                #   「不带 --self-test」的形态（静态验收 / --gate 都算）。
+                if GUARD_REL in command and GUARD_SELF_TEST_FLAG not in command:
+                    invoked = True
     if not invoked:
         problems.append(
-            "没有任何 CI job 调用「" + GUARD_REL + "」"
-            + " ⇒ 本守卫只在本地跑 ⇒ CI 上没人盯"
+            "没有任何 CI job 调用「" + GUARD_REL + "」的**验收模式**"
+            + "（只有 " + GUARD_SELF_TEST_FLAG + " 不算 ⇒ 它只跑合成 world）"
+            + " ⇒ 本守卫的静态验收在 CI 上从未执行 ⇒ CI 上没人盯"
         )
 
     # ⑤ 文档里的 job 清单 ↔ workflow 实际 job 集合
@@ -620,7 +739,13 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
              gate_if: str = "always()", gate_run: str | None = None,
              gate_env: tuple[str, ...] = GATE_ENV_VARS,
              gate_run_if: str = "", corpus_if: str = "",
-             corpus_first: bool = False, duplicate_gate: bool = False) -> str:
+             corpus_first: bool = False, duplicate_gate: bool = False,
+             corpus_continue_on_error: bool = False,
+             gate_job_continue_on_error: bool = False,
+             gate_run_continue_on_error: bool = False,
+             gate_run_suffix: str = "",
+             job_if: dict[str, str] | None = None,
+             guard_self_test_only: bool = False) -> str:
     """造一份合成的 workflow 文本（自测用 ⇒ **不依赖真实仓库文件**）。"""
     lines = [
         "name: synthetic",
@@ -634,6 +759,8 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
         lines.append("  " + job_id + ":")
         lines.append("    name: " + job_id)
         lines.append("    runs-on: ubuntu-latest")
+        if job_if and job_id in job_if and job_id != GATE_JOB_ID:
+            lines.append("    if: " + job_if[job_id])
         if job_id == GATE_JOB_ID:
             lines.append("    if: " + gate_if)
             lines.append("    needs:")
@@ -642,10 +769,14 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
             ]
             for need in needs:
                 lines.append("      - " + need)
+            if gate_job_continue_on_error:
+                lines.append("    continue-on-error: true")
         lines.append("    steps:")
         corpus_lines = ["      - uses: " + ACTION_USES]
         if corpus_if:
             corpus_lines.append("        if: " + corpus_if)
+        if corpus_continue_on_error:
+            corpus_lines.append("        continue-on-error: true")
         if corpus_first:
             lines.extend(corpus_lines)
             lines.append("      - uses: actions/checkout@v4")
@@ -659,11 +790,19 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
                     for var in gate_env:
                         lines.append("          " + var + ": x")
                 run = gate_run if gate_run is not None else "python3 " + GUARD_REL + " --gate"
+                if guard_self_test_only:
+                    run = run + " " + GUARD_SELF_TEST_FLAG
+                run = run + gate_run_suffix
                 if gate_run_if:
                     lines.append("        if: " + gate_run_if)
+                if gate_run_continue_on_error:
+                    lines.append("        continue-on-error: true")
                 lines.append("        run: " + run)
             else:
-                lines.append("      - run: python3 " + GUARD_REL)
+                if guard_self_test_only:
+                    lines.append("      - run: python3 " + GUARD_REL + " " + GUARD_SELF_TEST_FLAG)
+                else:
+                    lines.append("      - run: python3 " + GUARD_REL)
     if duplicate_gate:
         lines.append("  " + GATE_JOB_ID + ":")
         lines.append("    name: duplicate")
@@ -913,6 +1052,84 @@ def _build_specs() -> tuple:
     ], corpus_first=True)
     specs.append(("语料判据排在 checkout 之前 ⇒ 报红", world, True, "checkout 之前"))
 
+    # ⚠️ 以下每一条都对应**第四十一轮独立核验二轮实测过的绕过形态**
+    #   （核验员在**仓库外副本**上做过 ⇒ 原实现确实漏 ⇒ 这里逐条钉住）。
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        corpus_continue_on_error=True,
+    )
+    specs.append(("语料判据步骤带 continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_continue_on_error=True,
+    )
+    specs.append(("门禁断言步骤带 continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_job_continue_on_error=True,
+    )
+    specs.append(("门禁 job 级 continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_suffix=" || true",
+    )
+    specs.append(("门禁断言命令用 || true 吞退出码 ⇒ 报红", world, True, "|| true"))
+
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "python3 Scripts/stage0-corpus.py verify",
+        "python3 Scripts/stage0-corpus.py verify || true",
+    )
+    specs.append(("复合 action 的判据用 || true 吞退出码 ⇒ 报红", world, True, "|| true"))
+
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "    - name: 重建语料并与入库契约逐文件比对",
+        "    - name: 重建语料并与入库契约逐文件比对" + chr(10)
+        + "      continue-on-error: true",
+    )
+    specs.append(("复合 action 的步骤带 continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_if="always() && !cancelled()",
+    )
+    specs.append(("门禁的 job 级条件不是恰好 always() ⇒ 报红", world, True, "必须**恰好**"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        job_if={"lint": "false"},
+    )
+    specs.append(("非门禁 job 带 job 级条件 ⇒ 报红", world, True, "job 级条件"))
+
+    world = _clone_world(_base_world())
+    world["gitattributes"] = _GITATTRS_TEXT + (
+        "fixtures/perf-10k/files.sha256 !text" + chr(10)
+    )
+    specs.append(("根 .gitattributes 用 !text 取反 ⇒ 报红", world, True, "!text"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        guard_self_test_only=True,
+    )
+    world["workflows"]["design-guard.yml"] = _wf_text(
+        [{"id": "main-window-layout"}, {"id": "token-contrast"}, {"id": GATE_JOB_ID}],
+        guard_self_test_only=True,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append(("CI 上只剩 --self-test 调用 ⇒ 报红", world, True, "验收模式"))
+
     return tuple(specs)
 
 
@@ -975,6 +1192,54 @@ def _discover_workflow_files(workflow_dir: Path) -> list[Path]:
     return sorted(out)
 
 
+def _check_line_ending_protection_on_disk(root: Path) -> list[str]:
+    """**问 git**：受保护文件的 `text` 属性必须被显式关掉（`unset`）。
+
+    ⚠️ **为什么文本判据不够**（第四十一轮独立核验 Medium-3 实测，**用真实 git 证过**）：
+       gitattributes 的语义是「多行累积、后行覆盖」⇒ 根文件里追加一行 `!text`
+       就会把前面的 `-text` **取消**；子目录里再放一个 `.gitattributes` 也能重新
+       开启换行转换 ⇒ 两种写法都能让 Windows 检出字节变掉，而只查「有没有
+       `-text` 属性行」的守卫**照样绿** ⇒ 这条唯一防线可被无声拆掉。
+    ⇒ 这里直接问 git：`git check-attr text -- <路径>` 必须回 `unset`。
+
+    ⚠️ **不是 git 工作树时**（纯文件副本）⇒ 这条**跑不了** ⇒ 退化为文本判据
+       （根属性行 + 无 `!text` + 受保护目录下无嵌套 `.gitattributes`）
+       ⇒ **残余缺口（如实登记）**：权威核对只在 CI（永远是 git 检出）里发生。
+    """
+    problems: list[str] = []
+    for rel in GITATTRS_PROTECTED:
+        # ① 受保护目录树里不许有第二个 .gitattributes
+        for path in sorted(root.rglob(".gitattributes")):
+            other = path.relative_to(root).as_posix()
+            if other == GITATTRS_REL:
+                continue
+            if other.startswith(PROTECTED_DIR_PREFIX):
+                problems.append(
+                    "受保护的语料契约目录里出现了另一个 .gitattributes（" + other + "）"
+                    + " ⇒ 它可能重新开启换行转换 ⇒ 检出的字节会变"
+                )
+        # ② 问 git（只有在 git 工作树里才问得到）
+        if not (root / ".git").exists():
+            continue
+        proc = subprocess.run(
+            ["git", "-C", str(root), "check-attr", "text", "--", rel],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            problems.append(
+                "git check-attr 失败（无法核对「" + rel + "」的换行属性）"
+                + " ⇒ 报红（fail-closed）：" + (proc.stderr.strip()[:200] or "（无 stderr）")
+            )
+            continue
+        value = proc.stdout.strip().split(":")[-1].strip()
+        if value != "unset":
+            problems.append(
+                "git 报告「" + rel + "」的 text 属性是 " + value
+                + "（必须 unset ⇒ 也就是 `-text`）⇒ 检出时会被做换行转换 ⇒ Windows 腿会假红"
+            )
+    return problems
+
+
 def check_repo(root: Path) -> list[str]:
     """从磁盘收集 world 并跑判定。"""
 
@@ -998,7 +1263,9 @@ def check_repo(root: Path) -> list[str]:
         "workflows": workflows,
         "doc": _read(DOC_REL),
     }
-    return check_world(world)
+    problems = check_world(world)
+    problems.extend(_check_line_ending_protection_on_disk(root))
+    return problems
 
 
 def main(argv: list[str] | None = None) -> int:

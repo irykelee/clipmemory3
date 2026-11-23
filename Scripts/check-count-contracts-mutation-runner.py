@@ -166,7 +166,7 @@ REPO = pathlib.Path(
 #:   ⇒ 锚点必然不符 ⇒ 入口会**响亮报红**
 #:   ⇒ 跑 `python3 Scripts/check-count-contracts-mutation-runner.py --print-anchor`
 #:   拿到新摘要并回填本常量 ⇒ **改一处必然要改两处**（这是「锚点」的代价，也是它的价值）。
-PINNED_IMPL_SHA256 = "9f232a88323cfab3b0735e36f3b34ac9720374ba50c606cfdb73865e11853d5e"
+PINNED_IMPL_SHA256 = "54e702bba0f25be7b4f4e91985d4a5322aa71e7d3449e04948aefc4cbbd0f617"
 
 #: 规范摘要的**前缀**（第三十三轮提成常量）：
 #:   ⇒ 变异 **M51**（导入期反制锚点）按它**精准**地伪造摘要 ⇒
