@@ -89,8 +89,17 @@ GATE_JOB_IF_EXACT = "always()"
 #: 守卫的**自测**开关（只跑合成 world ⇒ **不算** CI 上的真实验收）。
 GUARD_SELF_TEST_FLAG = "--self-test"
 
-#: 吞掉退出码的写法（判据 / 门禁上都不许出现 ⇒ 否则那盏红灯「永远绿」）。
-FAILURE_SWALLOW_RE = re.compile(r"\|\|\s*true")
+#: 会让退出码被别的命令盖掉的 **shell 控制运算符**（门禁 / 判据命令里一律不许出现）。
+#: ⚠️ **不能只认某一个拼法**（第四十一轮独立核验二轮 Medium-1 实测）：
+#:    `|| true` / `; true` / `|| :` / `|| exit 0` / `; exit 0` 一样会把退出码吞成 0
+#:    ⇒ 只匹配一个字面量 ⇒ 等价吞码写法**全部逃逸** ⇒ 门禁那盏红灯永远不亮而守卫全绿。
+CONTROL_OPERATOR_RE = re.compile(r"[|;&]")
+
+#: 显式假值（YAML 1.1：false / no / off）。
+FALSE_TOKENS = ("false", "no", "off")
+
+#: 块标量标记（`run: |` / `run: >` 及其带 chomping 指示的变体）。
+BLOCK_SCALAR_MARKERS = ("|", ">", "|-", ">-", "|+", ">+")
 
 #: 受保护语料契约文件所在目录前缀（**不许有嵌套的 .gitattributes**）。
 PROTECTED_DIR_PREFIX = "fixtures/"
@@ -284,28 +293,114 @@ def _job_continue_on_error(block: list[str]) -> str:
 
 
 def _is_true(value: str) -> bool:
-    """YAML 布尔真（大小写不敏感；引号包着也算）。"""
-    return value.strip().strip("'\"").strip().lower() == "true"
+    """这个值是不是「真」（**YAML 1.1 写法**：true / yes / on 都算）。
+
+    ⚠️ **fail-closed**：不是显式假值（false / no / off / 空）的**非空值一律当真**
+       ⇒ `continue-on-error: yes`（YAML 1.1 布尔）与表达式（`${{ … }}`）
+       都会被认成「可能吞掉失败」⇒ 守卫不许放过「不知道是不是真」的写法。
+    """
+    token = value.strip().strip("'\"").strip().lower()
+    if not token:
+        return False
+    return token not in FALSE_TOKENS
 
 
-def _swallows_failure(text: str) -> bool:
-    """这段命令行会不会把退出码吞掉（`|| true`）⇒ 失败也不报错。"""
-    return bool(FAILURE_SWALLOW_RE.search(text))
+def _has_control_operator(text: str) -> bool:
+    """命令里有没有 shell 控制运算符（`|` / `;` / `&`）⇒ 退出码可能被吞掉。
+
+    ⚠️ **按运算符判，不按某个拼法判**（第四十一轮独立核验二轮 Medium-1 实测）：
+       `|| true` / `; true` / `|| :` / `|| exit 0` / `; exit 0` 语义**完全一样**
+       （退出码被后面的恒真命令盖掉）⇒ 只认一个字面量 ⇒ 整类逃逸。
+    """
+    return bool(CONTROL_OPERATOR_RE.search(text))
+
+
+def _block_scalar_body(lines: list[str], start: int) -> tuple[str, int]:
+    """块标量（`|` / `>`）的**正文**（按缩进判定 ⇒ 与 YAML 的跳出时机一致）。
+
+    ⚠️ **为什么必须收正文**（第四十一轮独立核验二轮 Medium-2 实测）：
+       只记 `run:` 那一行的值（就是 `"|"`）⇒ 步骤级检查（`if:` /
+       `continue-on-error:` / 退出码吞码）**整段看不见这个步骤**
+       ⇒ 把判据或门禁写成块标量就能绕过（而守卫自认为门禁完好）。
+       ⇒ 这里把正文收进来 ⇒ 步骤级检查与命令行检查看到的是**同一段命令**。
+
+    返回 (正文, 下一个待处理行的下标)。
+    """
+    base = len(lines[start]) - len(lines[start].lstrip())
+    body: list[str] = []
+    j = start + 1
+    while j < len(lines):
+        line = lines[j]
+        if not line.strip():
+            body.append("")
+            j += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent <= base:
+            break
+        if not line.lstrip().startswith("#"):
+            body.append(line)
+        j += 1
+    return chr(10).join(body), j
+
+
+def _action_run_commands(text: str) -> list[str]:
+    """复合 action 里每个 run 步骤的**命令正文**（块标量感知）。
+
+    ⚠️ 为什么要单独收：action 里的判据命令写成块标量时，`run: |` 那一行
+       **本身不含命令** ⇒ 只看那一行 ⇒ 退出码吞码检查会以为「这里没有命令」。
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        match = _RUN_RE.match(_strip_comment(lines[idx]))
+        if match:
+            value = match.group("cmd").strip()
+            if value in BLOCK_SCALAR_MARKERS:
+                body, idx = _block_scalar_body(lines, idx)
+                out.append(body)
+                continue
+            if value:
+                out.append(value)
+        idx += 1
+    return out
 
 
 def _job_steps(block: list[str]) -> list[dict]:
-    """把 job 的 steps 解析成 [{'uses':…, 'if':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
+    """把 job 的 steps 解析成 [{'uses':…, 'if':…, 'run':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
 
     ⚠️ **为什么必须按「步」解析**（第四十一轮独立核验 Medium-1 实测）：
        只看「有没有 `- uses: …` 这一行」⇒ 给那一步挂上 `if: false` ⇒
        步骤被跳过（那个 job 实际没跑判据）而守卫照样绿。
        ⇒ 必须把**同一步**的 `if:` 一起读出来。
+
+    ⚠️ **块标量必须收正文**（第四十一轮独立核验二轮 Medium-2 实测）：
+       `run: |` 那一行的值只是 `"|"` ⇒ 不收正文 ⇒ 步骤级检查（`if:` /
+       `continue-on-error:` / 退出码吞码）整段看不见这个步骤
+       ⇒ 把门禁断言写成块标量就能藏进去 ⇒ 而守卫自认为门禁完好。
+       ⇒ 这里把正文收进来 ⇒ 步骤级检查与命令行检查看到的是**同一段命令**。
     """
     steps: list[dict] = []
     current: dict | None = None
-    for line in block:
+    idx = 0
+
+    def _take_run(value: str) -> int:
+        """把 `run:` 的值写进当前步骤；**块标量**则收正文 ⇒ 返回下一个下标。"""
+        if current is None:
+            return idx + 1
+        if value in BLOCK_SCALAR_MARKERS:
+            body, nxt = _block_scalar_body(block, idx)
+            current["run"] = body
+            return nxt
+        current["run"] = value
+        return idx + 1
+
+    while idx < len(block):
+        line = block[idx]
         stripped = _strip_comment(line)
         if not stripped.strip():
+            idx += 1
             continue
         indent = len(line) - len(line.lstrip())
         item = _STEP_ITEM_RE.match(stripped)
@@ -321,14 +416,18 @@ def _job_steps(block: list[str]) -> list[dict]:
             elif key == "if":
                 current["if"] = item.group("val").strip()
             elif key == "run":
-                current["run"] = item.group("val").strip()
+                idx = _take_run(item.group("val").strip())
+                continue
             elif key == "continue-on-error":
                 current["continue-on-error"] = item.group("val").strip()
+            idx += 1
             continue
         if current is None:
+            idx += 1
             continue
         if indent <= current["indent"]:
             current = None
+            idx += 1
             continue
         kv = _KEY_RE.match(stripped)
         if kv:
@@ -338,9 +437,11 @@ def _job_steps(block: list[str]) -> list[dict]:
             elif key == "uses":
                 current["uses"] = kv.group("val").strip()
             elif key == "run":
-                current["run"] = kv.group("val").strip()
+                idx = _take_run(kv.group("val").strip())
+                continue
             elif key == "continue-on-error":
                 current["continue-on-error"] = kv.group("val").strip()
+        idx += 1
     return steps
 
 
@@ -448,11 +549,12 @@ def check_world(world: dict) -> list[str]:
         # ⚠️ **失败不许被吞掉**（第四十一轮独立核验 Medium-2 实测）：
         #   `|| true` / `continue-on-error: true` ⇒ 判据失败也不会让 job 变红
         #   ⇒ 全部 job 静默停止校验语料 ⇒ 而守卫全绿。
-        if _swallows_failure(executable):
-            problems.append(
-                "复合 action 的命令行里有「|| true」⇒ 退出码被吞掉"
-                + " ⇒ 语料判据**永远不会**让 job 变红"
-            )
+        for command in _action_run_commands(action_text):
+            if _has_control_operator(command):
+                problems.append(
+                    "复合 action 的判据命令里有 shell 控制运算符（`|` / `;` / `&`）"
+                    + " ⇒ 退出码可能被吞掉 ⇒ 语料判据**永远不会**让 job 变红"
+                )
         for line in executable.splitlines():
             stripped = line.strip()
             if stripped.startswith("continue-on-error:") and _is_true(stripped.split(":", 1)[1]):
@@ -594,10 +696,10 @@ def check_world(world: dict) -> list[str]:
                         name + " 的聚合门禁 job 的断言步骤带了 continue-on-error: true"
                         + " ⇒ 门禁红也不算失败 ⇒ 那盏红灯拦不住任何人"
                     )
-                if _swallows_failure(step["run"]):
+                if _has_control_operator(step["run"]):
                     problems.append(
-                        name + " 的聚合门禁 job 的断言命令里有「|| true」"
-                        + " ⇒ 退出码被吞掉 ⇒ 那盏红灯**永远不会亮**"
+                        name + " 的聚合门禁 job 的断言命令里有 shell 控制运算符（`|` / `;` / `&`）"
+                        + " ⇒ 退出码可能被吞掉 ⇒ 那盏红灯**永远不会亮**"
                     )
         gate_env_keys = _job_env_keys(gate_block)
         for var in GATE_ENV_VARS:
@@ -745,7 +847,9 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
              gate_run_continue_on_error: bool = False,
              gate_run_suffix: str = "",
              job_if: dict[str, str] | None = None,
-             guard_self_test_only: bool = False) -> str:
+             guard_self_test_only: bool = False,
+             gate_run_block: bool = False,
+             gate_run_continue_on_error_value: str | None = None) -> str:
     """造一份合成的 workflow 文本（自测用 ⇒ **不依赖真实仓库文件**）。"""
     lines = [
         "name: synthetic",
@@ -796,8 +900,15 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
                 if gate_run_if:
                     lines.append("        if: " + gate_run_if)
                 if gate_run_continue_on_error:
-                    lines.append("        continue-on-error: true")
-                lines.append("        run: " + run)
+                    value = (gate_run_continue_on_error_value
+                             if gate_run_continue_on_error_value is not None else "true")
+                    lines.append("        continue-on-error: " + value)
+                if gate_run_block:
+                    lines.append("        run: |")
+                    for cmd_line in run.split(chr(10)):
+                        lines.append("          " + cmd_line)
+                else:
+                    lines.append("        run: " + run)
             else:
                 if guard_self_test_only:
                     lines.append("      - run: python3 " + GUARD_REL + " " + GUARD_SELF_TEST_FLAG)
@@ -1081,14 +1192,14 @@ def _build_specs() -> tuple:
         [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
         gate_run_suffix=" || true",
     )
-    specs.append(("门禁断言命令用 || true 吞退出码 ⇒ 报红", world, True, "|| true"))
+    specs.append(("门禁断言命令用 || true 吞退出码 ⇒ 报红", world, True, "控制运算符"))
 
     world = _clone_world(_base_world())
     world["action"] = world["action"].replace(
         "python3 Scripts/stage0-corpus.py verify",
         "python3 Scripts/stage0-corpus.py verify || true",
     )
-    specs.append(("复合 action 的判据用 || true 吞退出码 ⇒ 报红", world, True, "|| true"))
+    specs.append(("复合 action 的判据用 || true 吞退出码 ⇒ 报红", world, True, "控制运算符"))
 
     world = _clone_world(_base_world())
     world["action"] = world["action"].replace(
@@ -1129,6 +1240,57 @@ def _build_specs() -> tuple:
     )
     world["doc"] = _doc_text(world["workflows"])
     specs.append(("CI 上只剩 --self-test 调用 ⇒ 报红", world, True, "验收模式"))
+
+    # ⚠️ 以下每一条对应**二轮独立核验实测过的绕过形态**（核验员在仓库外副本上做过）
+    #   ⇒ 原实现确实漏 ⇒ 这里逐条钉住。
+
+    for suffix, label in (("; true", "分号 + 恒真"), ("|| :", "或 + 空命令"),
+                          ("|| exit 0", "或 + 退出 0")):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = _wf_text(
+            [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+            gate_run_suffix=suffix,
+        )
+        specs.append(("门禁断言命令用「" + label + "」吞退出码 ⇒ 报红", world, True, "控制运算符"))
+
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "python3 Scripts/stage0-corpus.py verify",
+        "python3 Scripts/stage0-corpus.py verify ; true",
+    )
+    specs.append(("复合 action 的判据用「分号 + 恒真」吞退出码 ⇒ 报红", world, True, "控制运算符"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_block=True,
+        gate_run_if="false",
+    )
+    specs.append(("门禁断言写成块标量 + if: false ⇒ 报红", world, True, "那盏红灯"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_block=True,
+        gate_run_continue_on_error=True,
+    )
+    specs.append(("门禁断言写成块标量 + continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_continue_on_error=True,
+        gate_run_suffix=" || true",
+    )
+    specs.append(("门禁断言命令带 continue-on-error ⇒ 报红", world, True, "continue-on-error"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text(
+        [{"id": "lint"}, {"id": "corpus-verify"}, {"id": GATE_JOB_ID}],
+        gate_run_continue_on_error=True,
+        gate_run_continue_on_error_value="yes",
+    )
+    specs.append(("continue-on-error 用 YAML 1.1 的 yes 写法 ⇒ 报红", world, True, "continue-on-error"))
 
     return tuple(specs)
 
