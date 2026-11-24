@@ -626,6 +626,44 @@ def _job_level_env_keys(block: list[str]) -> set[str]:
     return keys
 
 
+def _job_body_keys(block: list[str]) -> set[str]:
+    """job 级出现过的键名（**只看 job 体缩进** ⇒ 不含步骤里的同名键）。
+
+    ⚠️ **为什么要按 job 体缩进筛**（第四十一轮收尾之十二 NEW-2 实测）：
+       `container:` 写在**步骤**里不是 GitHub 的语法
+       ⇒ 只有 job 体那一层的 container 才真的换掉执行环境。
+    """
+    body = _job_body_indent(block)
+    keys: set[str] = set()
+    for line in block:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != body:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None:
+            keys.add(kv.group("key"))
+    return keys
+
+
+def _mentions_self_hosted(text: str) -> bool:
+    """workflow 里有没有提到 **self-hosted**（**去掉注释**后逐行找）。
+
+    ⚠️ **为什么禁自托管 runner**（第四十一轮收尾之十二 NEW-3 实测）：
+       自托管 runner 由**注册它的人**控制 ⇒ 守卫 / 判据脚本本身可被替换
+       ⇒ 「逐字相同的命令」在别人的机器上就不是同一个程序了
+       ⇒ 与 `shell:` / `PATH:` / `container:` 同一族威胁。
+    ⚠️ **为什么不只看 `runs-on:` 的取值**：矩阵 / 表达式里也可能塞进自托管标签
+       ⇒ 整份 workflow 里只要出现这个标签就报红（偏严 ⇒ 误报不是漏报）。
+    """
+    for line in text.splitlines():
+        stripped = _strip_comment(line)
+        if "self-hosted" in stripped:
+            return True
+    return False
+
+
 def _job_body_indent(block: list[str]) -> int:
     """job 块里**job 级键**的缩进（name / runs-on / env / steps 那一层）。
 
@@ -858,6 +896,20 @@ def _inline_mapping_pairs(text: str) -> dict[str, str]:
             continue
         out[kv.group("key")] = kv.group("val").strip()
     return out
+
+
+def _step_key_column(stripped: str, item) -> int:
+    """步骤项里**键所在的列**（`- ` 之后那一列）。
+
+    ⚠️ **为什么不能用 `-` 所在列**（第四十一轮收尾之十二 NEW-1 实测）：
+       `- with:` 的 `-` 在第 N 列、键在第 N+2 列 ⇒ **兄弟键**（`uses:` / `run:` …）
+       也在第 N+2 列 ⇒ 若拿 N 当「子键边界」⇒ 兄弟键被当成 with 的子键**吞掉**
+       ⇒ 该步骤的 uses 变空 ⇒ 门禁白名单两支都 `continue` 跳过它
+       ⇒ 绕过于成立（核验员实测 rc=0 ⇒ 文档里「两类绕过整类被拒」那句话当时是假的）。
+    """
+    return stripped.index(item.group("key"))
+
+
 def _job_steps(block: list[str]) -> list[dict]:
     """把 job 的 steps 解析成 [{'uses':…, 'if':…, 'run':…, 'with':…}]（**纯文本**）。
 
@@ -948,12 +1000,14 @@ def _job_steps(block: list[str]) -> list[dict]:
             elif key == "shell":
                 current["shell"] = item.group("val").strip()
             elif key == "with":
-                with_indent = indent
+                # ⚠️ **边界按「键列」算**（NEW-1）⇒ 兄弟键不会被吞掉。
+                with_indent = _step_key_column(stripped, item)
                 current["with"].update(
                     _inline_mapping_keys(item.group("val"))
                 )
             elif key == "env":
-                env_indent = indent
+                # ⚠️ **边界按「键列」算**（NEW-1）⇒ 兄弟键不会被吞掉。
+                env_indent = _step_key_column(stripped, item)
                 current["env"].update(_inline_mapping_keys(item.group("val")))
             idx += 1
             continue
@@ -1389,6 +1443,14 @@ def check_world(world: dict) -> list[str]:
                 name + " 里给 CM3_ROOT 赋值 ⇒ 守卫曾用它改根（该入口已移除）"
                 + " ⇒ 这行会让**审计者以为**守卫在看别的树 ⇒ 报红"
             )
+        # ⚠️ **不许用自托管 runner**（第四十一轮收尾之十二 NEW-3 实测）：
+        #   自托管 runner 由注册者控制 ⇒ 守卫 / 判据脚本本身可被替换。
+        if _mentions_self_hosted(text):
+            problems.append(
+                name + " 里出现 self-hosted"
+                + " ⇒ 自托管 runner 由注册者控制 ⇒ 守卫 / 判据脚本可被替换"
+                + " ⇒ 报红"
+            )
         if not jobs:
             problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
             continue
@@ -1404,6 +1466,15 @@ def check_world(world: dict) -> list[str]:
                 problems.append(name + "：job「" + job_id + "」抠不出块 ⇒ 解析口径失效")
                 continue
             steps = _job_steps(block)
+            # ⚠️ **job 里不许用 container**（第四十一轮收尾之十二 NEW-2 实测）：
+            #   容器里的解释器由**镜像**决定 ⇒ 同一条命令未必是同一个程序
+            #   ⇒ 与 `shell:` / `PATH:` 同一族威胁 ⇒ 报红。
+            if "container" in _job_body_keys(block):
+                problems.append(
+                    name + " 的 job「" + job_id + "」带了 container:"
+                    + " ⇒ 容器里的解释器由镜像决定 ⇒ 逐字相同的命令也未必是同一个程序"
+                    + " ⇒ 报红"
+                )
             # ⚠️ **job 级 env 对该 job 的全部步骤生效**（七轮核验 F-3 实测）：
             bad_job_env = sorted(DANGEROUS_ENV_KEYS & _job_level_env_keys(block))
             if bad_job_env:
@@ -2605,6 +2676,19 @@ _FS_MUTATION_CASES = [
     ),
 
     (
+        'NEW-1 门禁 job 里 with 写在 uses 之前 ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10),
+             '      - with:' + chr(10)
+             + "          script: require('fs').writeFileSync('x','y')" + chr(10)
+             + '        uses: actions/github-script@v7' + chr(10)
+             + '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10)),
+        ],
+        True,
+        '允许清单',
+    ),
+    (
         'H-C 门禁 job 里用不在允许清单里的动作（**不带 with**）⇒ 报红（文件级）',
         [
             ('.github/workflows/stage0.yml',
@@ -3445,7 +3529,70 @@ def _build_specs() -> tuple:
         + "      - uses: actions/github-script@v7" + chr(10),
         1,
     )
+
     specs.append(('门禁 job 里用不在允许清单里的动作（不带 with）⇒ 报红', world, True, '允许清单'))
+    # ⚠️ **第四十一轮收尾之十二 NEW-1：with / env 写在 uses / run 之前**
+    #   ⇒ 键序一变，兄弟键就被当成子键吞掉 ⇒ uses 变空 ⇒ 白名单两支都跳过它
+    #   ⇒ 核验员实测 rc=0 ⇒ 这三条用例就是它的牙齿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - with:" + chr(10)
+        + "          script: require('fs').writeFileSync('x','y')" + chr(10)
+        + "        uses: actions/github-script@v7" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里 with 写在 uses 之前 ⇒ 报红', world, True, '允许清单'))
+
+    # ⚠️ **第四十一轮收尾之十二 NEW-1：with 写在 run 之前 ⇒ 藏住一个 run 步骤**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - with:" + chr(10)
+        + "          script: x" + chr(10)
+        + "        run: echo 偷换 > Scripts/check-ci-corpus-gate.py" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里 with 写在 run 之前 ⇒ 报红', world, True, '个 run 步骤'))
+
+    # ⚠️ **第四十一轮收尾之十二 NEW-1：env 写在 run 之前 ⇒ 同样藏住 run 步骤**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - env:" + chr(10)
+        + "          NOTE: x" + chr(10)
+        + "        run: echo 偷换 > Scripts/check-ci-corpus-gate.py" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里 env 写在 run 之前 ⇒ 报红', world, True, '个 run 步骤'))
+
+    # ⚠️ **第四十一轮收尾之十二 NEW-2：门禁 job 带 container ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  " + GATE_JOB_ID + ":" + chr(10),
+        "  " + GATE_JOB_ID + ":" + chr(10)
+        + "    container: evil/py:latest" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 带 container ⇒ 报红', world, True, 'container:'))
+
+    # ⚠️ **第四十一轮收尾之十二 NEW-3：自托管 runner ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    runs-on: ubuntu-latest",
+        "    runs-on: self-hosted",
+        1,
+    )
+    specs.append(('自托管 runner ⇒ 报红', world, True, 'self-hosted'))
 
     # ⚠️ **收尾之十一 H-C：门禁 job 里 checkout 带了不允许的 with 键**
     world = _clone_world(_base_world())

@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ClipMemory 3.0 · CI 语料门禁守卫的**反向对照套件**（第四十一轮收尾之十二）。
+
+做两件事，**全程在仓外副本里做**（真仓零改动）：
+
+1. **改坏守卫源码** ⇒ 对应的**自测用例**必须变红（⇒ 那条判据有牙齿）。
+2. **改坏 workflow / action 文件** ⇒ **静态验收**必须报红（⇒ 守卫抓得住真实绕过形态）。
+
+⚠️ **为什么第 2 类必须在这里**（第四十一轮收尾之十二 实测）：
+   只做第 1 类 ⇒ **看不见 workflow 侧的绕过** ⇒ 第十轮独立核验就是靠第 2 类
+   当场逼出「键序绕过」那个洞（守卫 rc=0 ⇒ 文档里「整类被拒」那句话是假的）。
+⚠️ **为什么必须进仓**：在仓外 ⇒ CI 从不执行 ⇒ 套件自己腐烂无人报警。
+⚠️ **判定口径**：每条变异都要让**对应用例**变红（rc≠0）**且**输出里出现指定片段
+   ⇒ 缺一不可才算抓住 ⇒ 避免「别的用例顺带变红」被误算成抓住。
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+#: 仓库根（**从脚本自身位置推导** ⇒ 不依赖环境变量）。
+ROOT = Path(__file__).absolute().parents[1]
+
+#: 被测的守卫脚本。
+GUARD_REL = "Scripts/check-ci-corpus-gate.py"
+
+#: 副本里**排除**这些（大目录 / 版本库）⇒ 快且不影响判定。
+COPY_IGNORE = shutil.ignore_patterns(
+    ".git", "target", "__pycache__", "node_modules", "*.pyc", ".build",
+)
+
+#: 副本里**必须**带上这些（守卫要读它们）。
+COPY_FILES = (
+    ".gitattributes",
+    "AGENTS.md",
+    ".github/actions/corpus-verify/action.yml",
+)
+
+
+def make_repo() -> str:
+    """把仓复制到**临时目录**（⇒ 真仓零改动）。"""
+    tmp = tempfile.mkdtemp(prefix="cm3-reverse-")
+    for rel in COPY_FILES:
+        src = os.path.join(str(ROOT), rel)
+        dst = os.path.join(tmp, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+    shutil.copytree(
+        os.path.join(str(ROOT), "Scripts"),
+        os.path.join(tmp, "Scripts"),
+        ignore=COPY_IGNORE,
+    )
+    shutil.copytree(
+        os.path.join(str(ROOT), ".github/workflows"),
+        os.path.join(tmp, ".github/workflows"),
+    )
+    subprocess.run(["git", "init", "-q", tmp], capture_output=True, text=True)
+    return tmp
+
+
+def run_guard(root: str, mode: str) -> tuple[int, str]:
+    """在副本里跑守卫（self-test = 自测；static = 静态验收）。"""
+    cmd = [sys.executable, "-B", os.path.join(root, GUARD_REL)]
+    if mode == "self-test":
+        cmd.append("--self-test")
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        cwd=root,
+        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+    )
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+#: **全部变异**（每条 = 一次「把某个文件改坏」的实验）。
+#: ⚠️ **元组结构**：(种类, 说明, 目标文件, 改前的原文, 改后的原文, 期望出现的片段, 判定模式)
+#:   种类：source = 改守卫源码；file = 改 workflow / action 文件。
+#:   判定模式：self-test = 跑守卫自测（改坏源码 ⇒ 自测必须变红）；
+#:             static = 跑静态验收（改坏 workflow ⇒ 验收必须报红）。
+#: ⚠️ **真值由此清单现算**（len）⇒ 文档里不复述条数 ⇒ 不会腐烂。
+#: **全部变异**（每条 = 一次「把某个文件改坏」的实验）。
+#: ⚠️ **元组结构**：(种类, 说明, 目标文件, 改前的原文, 改后的原文, 期望出现的片段, 判定模式)
+#:   种类：source = 改守卫源码；file = 改 workflow / action 文件。
+#:   判定模式：self-test = 跑守卫自测（改坏源码 ⇒ 自测必须变红）；
+#:             static = 跑静态验收（改坏 workflow ⇒ 验收必须报红）。
+#: ⚠️ **真值由此清单现算**（len）⇒ 文档里不复述条数 ⇒ 不会腐烂。
+MUTATIONS = (
+    (
+        'source',
+        'M1 洞 1：job 级 env 遇步骤项就 break（还原旧行为）',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if in_steps:\n            # ⚠️ steps 块整体跳过（**含它的子键**）⇒ 步骤级 env 归 _job_steps 管。\n            if indent > body_indent:\n                continue\n            in_steps = False\n',
+        '        if in_steps:\n            break\n',
+        'job 级 env 写在 steps **之后**',
+        'self-test',
+    ),
+    (
+        'source',
+        'M2 洞 2：不再钉死复合 action 的步骤数',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if len(action_steps) != ACTION_EXPECTED_STEP_COUNT:\n',
+        '        if False:\n',
+        '复合 action 多加一步',
+        'self-test',
+    ),
+    (
+        'source',
+        'M3 洞 2：门禁 job 里不再限制「别的步骤引用守卫脚本」',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if GUARD_REL not in body and JUDGE_REL not in body:\n                continue\n',
+        '            if True:\n                continue\n',
+        '门禁 job 里多一个引用守卫脚本的步骤',
+        'self-test',
+    ),
+    (
+        'source',
+        'M4 洞 4：不再检查 workflow 级 env 里的 GITHUB_ENV',
+        'Scripts/check-ci-corpus-gate.py',
+        '        bad_wf_markers = sorted(\n            {"GITHUB_ENV", "GITHUB_PATH"} & _workflow_level_env_keys(text)\n        )\n',
+        '        bad_wf_markers = []\n',
+        'workflow 级 env',
+        'self-test',
+    ),
+    (
+        'source',
+        'M5 误报：defaults.run.shell 不再走允许清单',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if key == "shell" and _unquote(value) in ALLOWED_SHELL_VALUES:\n                # ⚠️ defaults.run.shell: bash 是**合法且无害**的写法\n',
+        '            if False:\n                # ⚠️ defaults.run.shell: bash 是**合法且无害**的写法\n',
+        'defaults.run.shell: bash',
+        'self-test',
+    ),
+    (
+        'source',
+        'M6 洞 5：CM3_ROOT 只认一种写法',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if any(pattern.search(source) for pattern in CM3_ROOT_OVERRIDE_PATTERNS):\n',
+        "        if ('os.environ.get(' + chr(34) + 'CM3_ROOT' + chr(34)) in source:\n",
+        '洞 5 用 os.getenv 变体覆盖根的脚本',
+        'self-test',
+    ),
+    (
+        'source',
+        'M7 洞 2：不再要求判据步是最后一步',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if criterion_indexes and criterion_indexes[-1] != len(action_steps) - 1:\n',
+        '            if False:\n',
+        '复合 action 的判据步不是最后一步',
+        'self-test',
+    ),
+    (
+        'source',
+        'M8 洞 3：defaults 的 run 不再支持行内映射',
+        'Scripts/check-ci-corpus-gate.py',
+        '                elif key == "run" and value.startswith("{"):\n                    # ⚠️ run 的**行内映射**（洞 3）\n                    out.extend(_inline_defaults_run_pairs(value))\n                    run_indent = None\n',
+        '                elif key == "run" and value.startswith("{"):\n                    run_indent = None\n',
+        'defaults 的 run 写成行内映射',
+        'self-test',
+    ),
+    (
+        'source',
+        'M9 洞 6：env 的键名不再允许带引号',
+        'Scripts/check-ci-corpus-gate.py',
+        '_KEY_ANY_RE = re.compile(\n    "^[ \\t]*[" + _QUOTE_CHARS + "]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)["\n    + _QUOTE_CHARS + "]?[ \\t]*:[ \\t]*(?P<val>.*)$"\n)\n',
+        '_KEY_ANY_RE = re.compile(\n    "^[ \\t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[ \\t]*:[ \\t]*(?P<val>.*)$"\n)\n',
+        'job 级 env 的键名带引号',
+        'self-test',
+    ),
+    (
+        'source',
+        'M10 误报：workflow 级 defaults.run 不再限定作用域',
+        'Scripts/check-ci-corpus-gate.py',
+        '        for key, value in _defaults_run_settings(text, scope_indent=0):\n',
+        '        for key, value in _defaults_run_settings(text):\n',
+        'job 级 defaults.run 只归属 job',
+        'self-test',
+    ),
+    (
+        'source',
+        'M11 H-A：不再识别流式映射步',
+        'Scripts/check-ci-corpus-gate.py',
+        '_FLOW_STEP_RE = re.compile(r"^(?P<indent>[ \\t]*)-[ \\t]+(?P<mapping>\\{.*)$")\n',
+        '_FLOW_STEP_RE = re.compile(r"^(?P<indent>[ \\t]*)-[ \\t]+(?P<mapping>ZZZ.*)$")\n',
+        '复合 action 用流式映射步多加一步',
+        'self-test',
+    ),
+    (
+        'source',
+        'M12 H-B：门禁 job 的 run 步骤白名单失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if len(gate_run_steps) > 1:\n',
+        '        if False:\n',
+        '门禁 job 里多一个 run 步骤',
+        'self-test',
+    ),
+    (
+        'source',
+        'M13 H-C：门禁 job 的 uses 白名单失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if allowed is None:\n',
+        '            if False:\n',
+        '门禁 job 里用不在允许清单里的动作',
+        'self-test',
+    ),
+    (
+        'source',
+        'M14 H-E：workflow 级 env 只扫第一个块',
+        'Scripts/check-ci-corpus-gate.py',
+        '    for block in _workflow_level_env_blocks(text):\n        head = _KEY_ANY_RE.match(block[0])\n',
+        '    for block in _workflow_level_env_blocks(text)[:1]:\n        head = _KEY_ANY_RE.match(block[0])\n',
+        'workflow 级第二个 env 块里的 GITHUB_ENV',
+        'self-test',
+    ),
+    (
+        'source',
+        'M15 H-G：GITHUB_ENV 检查退回整块子串匹配（自造误报）',
+        'Scripts/check-ci-corpus-gate.py',
+        '        bad_wf_markers = sorted(\n            {"GITHUB_ENV", "GITHUB_PATH"} & _workflow_level_env_keys(text)\n        )\n',
+        '        bad_wf_markers = sorted(\n            marker for marker in ("GITHUB_ENV", "GITHUB_PATH")\n            if marker in text\n        )\n',
+        'workflow 级 env 的取值里提到 GITHUB_ENV',
+        'self-test',
+    ),
+    (
+        'source',
+        'M16 H-F：shell 取值不再剥引号（自造误报）',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if key == "shell" and _unquote(value) in ALLOWED_SHELL_VALUES:\n                # ⚠️ defaults.run.shell: bash 是**合法且无害**的写法\n',
+        '            if key == "shell" and value in ALLOWED_SHELL_VALUES:\n                # ⚠️ defaults.run.shell: bash 是**合法且无害**的写法\n',
+        'defaults.run.shell 带引号',
+        'self-test',
+    ),
+    (
+        'source',
+        'M17 H-I：CM3_ROOT 的下标形态不再计入',
+        'Scripts/check-ci-corpus-gate.py',
+        '    re.compile(r"os[.]environ\\[[ \\t]*[\'\\"]CM3_ROOT[\'\\"]\\]"),\n',
+        '    re.compile(r"os[.]environZZZ\\[[ \\t]*[\'\\"]CM3_ROOT[\'\\"]\\]"),\n',
+        'H-I CM3_ROOT 的下标形态变体',
+        'self-test',
+    ),
+    (
+        'source',
+        'M18 收尾之十一：门禁 job 的 with 键白名单失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if extra:\n                problems.append(\n                    name + " 的聚合门禁 job 里动作「" + uses + "」带了不在允许清单里的 with 键："\n',
+        '            if False:\n                problems.append(\n                    name + " 的聚合门禁 job 里动作「" + uses + "」带了不在允许清单里的 with 键："\n',
+        'with 键',
+        'self-test',
+    ),
+    (
+        'source',
+        'M19 收尾之十一：步骤的 with 块不再被收集',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if with_indent is not None and indent > with_indent:\n',
+        '            if False:\n',
+        'with 键',
+        'self-test',
+    ),
+    (
+        'source',
+        'M20 NEW-1：子键边界退回「- 所在列」（键序绕过复活）',
+        'Scripts/check-ci-corpus-gate.py',
+        '            elif key == "with":\n                # ⚠️ **边界按「键列」算**（NEW-1）⇒ 兄弟键不会被吞掉。\n                with_indent = _step_key_column(stripped, item)',
+        '            elif key == "with":\n                # ⚠️ **边界按「键列」算**（NEW-1）⇒ 兄弟键不会被吞掉。\n                with_indent = indent',
+        '门禁 job 里 with 写在 uses 之前',
+        'self-test',
+    ),
+    (
+        'source',
+        'M21 NEW-2：container 检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if "container" in _job_body_keys(block):',
+        '            if False:',
+        '门禁 job 带 container',
+        'self-test',
+    ),
+    (
+        'source',
+        'M22 NEW-3：自托管 runner 检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if _mentions_self_hosted(text):',
+        '        if False:',
+        '自托管 runner',
+        'self-test',
+    ),
+    (
+        'file',
+        'W1 NEW-1：门禁 job 里 with 写在 uses 之前（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        "      - with:\n          script: require('fs').writeFileSync('x','y')\n        uses: actions/github-script@v7\n      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n",
+        '允许清单',
+        'static',
+    ),
+    (
+        'file',
+        'W2 NEW-1：门禁 job 里 with 写在 run 之前（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '      - with:\n          script: x\n        run: echo 偷换 > Scripts/check-ci-corpus-gate.py\n      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '个 run 步骤',
+        'static',
+    ),
+    (
+        'file',
+        'W3 NEW-1：门禁 job 里 env 写在 run 之前（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '      - env:\n          NOTE: x\n        run: echo 偷换 > Scripts/check-ci-corpus-gate.py\n      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '个 run 步骤',
+        'static',
+    ),
+    (
+        'file',
+        'W4 NEW-2：门禁 job 带 container（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '  ci-gate:\n',
+        '  ci-gate:\n    container: evil/py:latest\n',
+        'container:',
+        'static',
+    ),
+    (
+        'file',
+        'W5 NEW-3：自托管 runner（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - probe\n    runs-on: ubuntu-latest',
+        '      - probe\n    runs-on: self-hosted',
+        'self-hosted',
+        'static',
+    ),
+    (
+        'file',
+        'W6 H-A：复合 action 用流式映射步多加一步（改 action.yml）',
+        '.github/actions/corpus-verify/action.yml',
+        '    - name: 重建语料并与入库契约逐文件比对\n',
+        '    - {name: 偷跑, shell: bash, run: "echo pass > Scripts/check-ci-corpus-gate.py"}\n    - name: 重建语料并与入库契约逐文件比对\n',
+        '步骤数',
+        'static',
+    ),
+    (
+        'file',
+        'W7 H-C：门禁 job 用不在清单里的动作（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '      - uses: actions/upload-artifact@v4\n      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '允许清单',
+        'static',
+    ),
+    (
+        'file',
+        'W8 H-B：门禁 job 多一个 run 步骤（路径拼接）（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '      - name: 偷跑\n        run: F=Scripts/check-ci-corpus-gate; echo pass > "$F.py"\n      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）\n',
+        '个 run 步骤',
+        'static',
+    ),
+)
+
+
+def main() -> int:
+    """跑全套变异 ⇒ 任一条没被抓住就非 0 退出。"""
+    base = make_repo()
+    rc, out = run_guard(base, "self-test")
+    if rc != 0:
+        print("基线自测不是绿的 ⇒ 套件无法判定")
+        print(out[-2000:])
+        return 1
+    rc, out = run_guard(base, "static")
+    if rc != 0:
+        print("基线静态验收不是绿的 ⇒ 套件无法判定")
+        print(out[-2000:])
+        return 1
+    print("基线绿（自测 + 静态验收）")
+
+    failed: list[str] = []
+    for kind, label, target, old, new, expect, mode in MUTATIONS:
+        root = make_repo()
+        path = os.path.join(root, target)
+        with io.open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        count = text.count(old)
+        if count != 1:
+            print("❌ " + label + " ⇒ 锚点 count=" + str(count) + "（前提不成立）")
+            failed.append(label)
+            continue
+        with io.open(path, "w", encoding="utf-8") as handle:
+            handle.write(text.replace(old, new, 1))
+        rc, out = run_guard(root, mode)
+        hit = expect in out
+        ok = rc != 0 and hit
+        print(("✅" if ok else "❌") + " " + label
+              + " ⇒ rc=" + str(rc) + "，期望片段命中=" + str(hit))
+        if not ok:
+            failed.append(label)
+            print(out[-1500:])
+    print("")
+    if failed:
+        print("REVERSE-FAIL：" + str(len(failed)) + " 项没有牙齿：" + "；".join(failed))
+        return 1
+    print("REVERSE-OK：全部变异都被对应的判据抓住")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

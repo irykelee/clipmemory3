@@ -297,6 +297,12 @@ jobs:
         run: python3 Scripts/check-ci-corpus-gate.py
       - name: 该守卫的自测（守卫有牙齿：改坏一处必须被抓）
         run: python3 Scripts/check-ci-corpus-gate.py --self-test
+      # ⚠️ **反向对照套件必须进 CI**（第四十一轮收尾之十二 实测）：
+      #   只跑守卫自己的自测 ⇒ **看不见 workflow 侧的绕过**
+      #   ⇒ 第十轮独立核验就是靠「改 workflow 文件」这一类
+      #   当场逼出键序绕过那个洞（守卫 rc=0 ⇒ 文档里「整类被拒」是假的）
+      - name: 门禁守卫反向对照（改坏守卫 / 改坏 workflow 都必须被抓）
+        run: python3 Scripts/check-ci-corpus-gate-reverse.py
 
   ui-hard-gates:
     # ⚠️ **UI 硬门门禁**（G1-2 的「判定表 ↔ 证据 JSON」对账）。
