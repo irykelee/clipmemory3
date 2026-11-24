@@ -136,12 +136,15 @@ CM3_ROOT_OVERRIDE_ALLOWED_SCRIPTS = (
 #:    ⇒ 守卫**数不出来** ⇒ 数量与常量不符 ⇒ 报红（而且报的是「数量不符」⇒ 误导）
 #:    ⇒ 现在按**文件**计数（不是按出现次数）⇒ 一族写法都算。
 CM3_ROOT_OVERRIDE_PATTERNS = (
-    re.compile(r"os[.]environ[.]get[(][ \t]*['\"]CM3_ROOT['\"]"),
-    re.compile(r"os[.]getenv[(][ \t]*['\"]CM3_ROOT['\"]"),
+    # ⚠️ **不再要求 os. 前缀**（第四十一轮收尾之十四 H-6 实测）：
+    #    from os import environ ＋ environ.get("CM3_ROOT", …) 是**完全等价**的写法
+    #    ⇒ 只认 os.environ.* ⇒ 换 import 方式就看不见 ⇒ 守卫全绿。
+    re.compile(r"environ[.]get[(][ \t]*['\"]CM3_ROOT['\"]"),
+    re.compile(r"getenv[(][ \t]*['\"]CM3_ROOT['\"]"),
     # ⚠️ **下标形态**（第四十一轮收尾之十一 H-I 实测）：
     #    `os.environ["CM3_ROOT"]` 与 .get() / getenv() **完全等价**
     #    ⇒ 只认函数调用形态 ⇒ 换下标就看不见 ⇒ 数量对不上（而且报的是「数量不符」⇒ 误导）。
-    re.compile(r"os[.]environ\[[ \t]*['\"]CM3_ROOT['\"]\]"),
+    re.compile(r"environ\[[ \t]*['\"]CM3_ROOT['\"]\]"),
 )
 
 #: 文档里 job 清单的标记（HTML 注释 ⇒ 渲染时不可见）。
@@ -250,6 +253,18 @@ GUARD_RUN_EXACT = "python3 " + GUARD_REL
 #:    ⇒ 改成**允许清单**：只接受这一条命令，包装一律报红。
 GATE_RUN_EXACT = GUARD_RUN_EXACT + " --gate"
 
+#: 允许「提到守卫 / 判据脚本路径」的调用形式（**逐字相等** ⇒ 任何包装都报红）。
+#: ⚠️ **为什么要有这份清单**（第四十一轮收尾之十四 自查实测）：
+#:    此前只查**聚合门禁 job** ⇒ 别的 job 里插一步「cp evil.py Scripts/stage0-corpus.py」
+#:    ⇒ 那个 job 的语料判据被摘除 ⇒ 而每个 job 都带判据 ⇒ 语料契约在**所有** job 里同时失效
+#:    ⇒ 而守卫自测**零覆盖**这条 ⇒ 现在**每个** job 里凡是提到守卫 / 判据脚本路径的步骤
+#:    ⇒ 都必须**恰好**是允许的调用形式 ⇒ 否则报红。
+ALLOWED_JUDGE_INVOCATIONS = (
+    GUARD_RUN_EXACT,
+    GUARD_RUN_EXACT + " " + GUARD_SELF_TEST_FLAG,
+    GATE_RUN_EXACT,
+)
+
 #: 复合 action 里的判据命令（同样必须**逐字**是这一条 ⇒ 杜绝诱饵步骤）。
 ACTION_RUN_EXACT = (
     "python3 Scripts/stage0-corpus.py verify"
@@ -290,7 +305,7 @@ _JOB_ID_RE = re.compile(r"^  ['\"]?(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)['\"]?:[ \
 _USES_RE = re.compile(r"^[ \t]*-[ \t]+uses:[ \t]*(?P<action>[^ \t#]+)")
 _RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
 _NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
-_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"]?:[ \t]*(?P<val>.*)$")
 _KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 #: ⚠️ **带引号的键名**（YAML 合法：「PATH」: /tmp/evil 与 PATH: /tmp/evil 等价）
 #:   ⇒ 只认不带引号的键 ⇒ 换个引号就绕过 ⇒ 这里用**允许引号**的键名正则。
@@ -298,6 +313,14 @@ _QUOTE_CHARS = chr(39) + chr(34)
 _KEY_ANY_RE = re.compile(
     "^[ \t]*[" + _QUOTE_CHARS + "]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)["
     + _QUOTE_CHARS + "]?[ \t]*:[ \t]*(?P<val>.*)$"
+)
+#: **job 头行**（jobs: 块里缩进两格的键）连同它的取值。
+#: ⚠️ **为什么要单独一条**（第四十一轮收尾之十四 H-2 实测）：
+#:    job id 里可以有「.」⇒ _KEY_ANY_RE 的键名字符集不含「.」⇒ 用它认 job 头行
+#:    ⇒ 带点的 job 头行**整个不被认** ⇒ 行内映射写法的 job 就能藏进去。
+_JOB_HEADER_VALUE_RE = re.compile(
+    "^  [" + _QUOTE_CHARS + "]?(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)["
+    + _QUOTE_CHARS + "]?:[ \t]*(?P<val>.*)$"
 )
 #: **流式映射步**（YAML 允许 `- {name: …, run: …}` 这种行内映射写法的步骤）。
 #: ⚠️ **为什么必须认识它**（第四十一轮收尾之十一 H-A 实测）：
@@ -500,6 +523,25 @@ def _normalize_command(text: str) -> str:
     return " ".join(joined.split())
 
 
+def _is_plain_judge_invocation(command: str) -> bool:
+    """判据脚本的**纯调用**形式（只带参数 ⇒ 不许任何 shell 运算符 / 命令替换）。
+
+    ⚠️ **为什么必须是白名单而不是黑名单**（第四十一轮收尾之十四 自查实测）：
+       黑名单式的「危险字符」永远漏（还有 tee / cp / python -c / …）
+       ⇒ 改成**只认一种形状**：「python3 <判据脚本> [参数…]」
+       ⇒ 参数里不许出现重定向 / 管道 / 连接符 / 命令替换 ⇒ 改不动脚本。
+    """
+    text = (command or "").strip()
+    prefix = "python3 " + JUDGE_REL
+    if not text.startswith(prefix):
+        return False
+    rest = text[len(prefix):]
+    for bad in ("<", ">", "|", ";", "&", chr(96), "$("):
+        if bad in rest:
+            return False
+    return True
+
+
 def _action_using(text: str) -> str:
     """复合 action 的 runs.using 的**取值**（逐行解析 ⇒ 注释不算）。
 
@@ -623,7 +665,14 @@ def _step_runs_judge(step: dict) -> bool:
        别的目录、别的解释器下跑 ⇒ 而守卫全绿 ⇒ 按**脚本路径**判定才闭合。
     """
     body = step.get("run") or ""
-    return GUARD_REL in body or JUDGE_REL in body
+    if GUARD_REL in body or JUDGE_REL in body:
+        return True
+    # ⚠️ **引用语料复合 action 的步骤也在跑判据**（第四十一轮收尾之十四 H-1 家族实测）：
+    #    形如「uses: ./.github/actions/corpus-verify」的那一步内部跑的就是语料判据
+    #    ⇒ 给它挂「env: {PATH: …}」⇒ 里面那条 python3 就是**别人**的程序
+    #    ⇒ 而守卫只按 run 正文判「这一步在跑判据」⇒ 这一步**不在管控内**
+    #    ⇒ 判据形同虚设而守卫全绿 ⇒ 现在把「引用语料复合 action 的步骤」也算跑判据。
+    return (step.get("uses") or "").strip() == ACTION_USES
 
 
 def _job_level_env_keys(block: list[str]) -> set[str]:
@@ -671,6 +720,94 @@ def _job_level_env_keys(block: list[str]) -> set[str]:
         else:
             env_indent = None
     return keys
+
+
+def _duplicate_keys_at(lines: list[str], level: int) -> dict[str, list[int]]:
+    """某一层缩进上**重复出现**的键 ⇒ {键: 行号列表}。
+
+    ⚠️ **为什么必须查**（第四十一轮收尾之十四 自查实测）：
+       YAML 解析器对**重复键**的取舍**未在本机实证**（标准解析器是「后者胜出」）
+       ⇒ 而守卫对 `jobs:` / `runs-on:` 这类键取的是**第一个**匹配
+       ⇒ ⇒ 「GitHub 解析成 A、守卫解析成 B」⇒ 守卫绿而运行时是另一套
+       ⇒ ⇒ 典型形态：job 里出现两个 `steps:` ⇒ GitHub 只认后一个
+       ⇒    ⇒ 守卫以为判据步还在 ⇒ 而运行时那个 job **根本没跑判据**
+       ⇒ ⇒ 重复键一律报红（**不猜**哪个胜出 ⇒ 偏严 ⇒ 误报不是漏报）。
+    """
+    seen: dict[str, list[int]] = {}
+    for idx, line in enumerate(lines):
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(stripped) - len(stripped.lstrip()) != level:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is None:
+            continue
+        seen.setdefault(kv.group("key"), []).append(idx + 1)
+    return {key: rows for key, rows in seen.items() if len(rows) > 1}
+
+
+def _job_duplicate_body_keys(block: list[str]) -> dict[str, list[int]]:
+    """job 体那一层出现重复的键 ⇒ {键: 行号列表}。"""
+    return _duplicate_keys_at(block, _job_body_indent(block))
+
+
+def _workflow_duplicate_top_keys(text: str) -> dict[str, list[int]]:
+    """workflow **顶层**出现重复的键 ⇒ {键: 行号列表}（缩进正好 0）。"""
+    return _duplicate_keys_at(text.splitlines(), 0)
+
+
+def _workflow_permission_values(text: str) -> list[tuple[str, str]]:
+    """workflow 级 permissions 的取值 ⇒ [(键, 值)]（**行内写法也算**）。
+
+    ⚠️ **为什么必须查**（第四十一轮收尾之十四 自查实测）：
+       job 级 permissions 会**覆盖** workflow 级 ⇒ 某个 job 拿到 write 权限
+       ⇒ 它能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 门禁恒绿而机制被摘除
+       ⇒ ⇒ 而守卫此前**完全不看 permissions** ⇒ 这条路是全盲的。
+    """
+    out: list[tuple[str, str]] = []
+    lines = text.splitlines()
+    in_block = False
+    for line in lines:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if not in_block:
+            kv = _KEY_ANY_RE.match(stripped)
+            if kv is not None and kv.group("key") == "permissions" and indent == 0:
+                value = kv.group("val").strip()
+                if value:
+                    out.append(("*", value))
+                else:
+                    in_block = True
+            continue
+        if indent <= 0:
+            break
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None:
+            out.append((kv.group("key"), kv.group("val").strip()))
+    return out
+
+
+def _workflow_has_permissions_block(text: str) -> bool:
+    """workflow 级**有没有** permissions 块。
+
+    ⚠️ **为什么「没有」也要报红**（第四十一轮收尾之十四 自查实测）：
+       没有这个块 ⇒ token 权限**取决于仓库设置**（组织可把它设成 read-write）
+       ⇒ 那个 job 就能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 门禁恒绿而机制被摘除
+       ⇒ ⇒ 显式写一个只读的 permissions 块 ⇒ 权限范围**写在文件里**（diff 可见）。
+    """
+    for line in text.splitlines():
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(stripped) - len(stripped.lstrip()) != 0:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None and kv.group("key") == "permissions":
+            return True
+    return False
 
 
 def _job_body_keys(block: list[str]) -> set[str]:
@@ -731,6 +868,235 @@ def _inline_anchor_tokens(mapping: str) -> list[str]:
     return out
 
 
+def _flow_sequence_items(text: str) -> list[str]:
+    """行内序列 [a, b, {c: d}] → 元素列表（**顶层逗号**分隔 ⇒ 引号与嵌套都顾到）。
+
+    ⚠️ **为什么要有它**（第四十一轮收尾之十四 H-7 实测）：
+       行内序列里也能藏锚点 / 别名（matrix: [&e {os: ubuntu-latest}]）
+       ⇒ 而流式映射那支扫描只看「{」开头 ⇒ 序列里的漏判 ⇒ 现在补上。
+    """
+    out: list[str] = []
+    depth = 0
+    quote: str | None = None
+    buf: list[str] = []
+    for ch in text:
+        if quote is not None:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+                continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            continue
+        if ch in "{[(":
+            depth += 1
+            buf.append(ch)
+            continue
+        if ch in "}])":
+            if depth == 0:
+                break
+            depth -= 1
+            buf.append(ch)
+            continue
+        if ch == "," and depth == 0:
+            out.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    out.append("".join(buf))
+    return [item for item in out if item.strip()]
+
+
+def _flow_sequence_anchor_tokens(text: str) -> list[str]:
+    """行内序列里的锚点 / 别名（**逐层往下看**）。"""
+    out: list[str] = []
+    body = (text or "").strip()
+    if not (body.startswith("[") and body.endswith("]")):
+        return out
+    for item in _flow_sequence_items(body[1:-1]):
+        item = item.strip()
+        if item.startswith("{"):
+            out.extend(_inline_anchor_tokens(item))
+            continue
+        if item.startswith("["):
+            out.extend(_flow_sequence_anchor_tokens(item))
+            continue
+        if item.startswith("&") or item.startswith("*"):
+            out.append(item.split()[0])
+    return out
+
+
+def _is_block_marker(value: str) -> bool:
+    """这个取值是不是**块标量**的头（| / > / |- / >- / |2 …）。
+
+    ⚠️ **为什么要自己认**（第四十一轮收尾之十四 假红修复实测）：
+       BLOCK_SCALAR_MARKERS 只列了六种 ⇒ 「|2」「>2-」这类**带缩进指示符**的写法
+       ⇒ 正文不被跳过 ⇒ 正文里的短横线被当成序列项 ⇒ 假红。
+    """
+    text = (value or "").strip()
+    if not text or text[0] not in ("|", ">"):
+        return False
+    tail = text[1:]
+    if tail in ("", "-", "+"):
+        return True
+    return tail.isdigit()
+
+
+def _flow_balanced(text: str) -> bool:
+    """行内映射 / 序列的花括号与方括号是否**在本行闭合**。
+
+    ⚠️ **为什么必须查**（第四十一轮收尾之十四 自查实测）：
+       「- {name: x,」+ 下一行「uses: ./evil}」这种**跨行**的行内映射是合法 YAML
+       ⇒ 而本守卫只按**单行**解析行内映射 ⇒ 它只能读到第一行的键
+       ⇒ ⇒ 跨行的行内映射一律报红（**看不见就报红**，不静默放过）。
+    """
+    depth = 0
+    quote: str | None = None
+    for ch in text:
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            continue
+        if ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _yaml_sequence_shape_problems(text: str) -> list[tuple[int, str]]:
+    """**序列项 / 行内映射**里本守卫读不全的形状 ⇒ [(行号, 片段)]。
+
+    ⚠️ **为什么要有它**（第四十一轮收尾之十四 H-1 实测）：
+       「-」单独成行（下一行才是键）是**标准 YAML** 的序列项写法
+       ⇒ 而步骤正则要求「- 后紧跟键名」⇒ 该步骤**整个不被识别**
+       ⇒ 门禁白名单看不见它 ⇒ 它排在断言步**之前**时 ⇒ 守卫 / 判据脚本可被改写
+       ⇒ 而门禁恒绿（核验员实测 rc=0）⇒ 现在这种形状**报红**。
+
+    ⚠️ **只报「藏得住映射」的形状**（第四十一轮收尾之十四 假红修复实测）：
+       「needs: 下的 - lint」是**字符串列表** ⇒ 藏不住任何映射 ⇒ **放行**
+       ⇒ 而「- 单独成行」/「YAML 标签」/「显式键」/「合并键」/「跨行行内映射」
+       ⇒ 都能藏住一个本守卫读不到的映射 ⇒ 报红。
+    ⚠️ **块标量正文要跳过**（run: | 的正文里的短横线是普通文本）。
+    """
+    lines = text.splitlines()
+    out: list[tuple[int, str]] = []
+    body_min_indent: int | None = None
+    for idx, raw in enumerate(lines):
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if body_min_indent is not None:
+            if indent > body_min_indent:
+                continue
+            body_min_indent = None
+        rest = stripped.strip()
+        if _is_block_marker(rest):
+            body_min_indent = indent
+            continue
+        if rest.startswith("-"):
+            payload = rest[1:].strip()
+            if payload == "":
+                out.append((idx + 1, "序列项的「-」单独成行（映射写在下一行 ⇒ 本守卫读不到）"))
+                continue
+            if payload.startswith("!"):
+                out.append((idx + 1, "序列项用了 YAML 标签 " + payload.split()[0]))
+                continue
+            if payload.startswith("?"):
+                out.append((idx + 1, "序列项用了 YAML 显式键写法"))
+                continue
+            if payload.startswith("<<"):
+                out.append((idx + 1, "序列项用了合并键 <<"))
+                continue
+            if payload.startswith("{") or payload.startswith("["):
+                # ⚠️ **行内映射 / 序列**（不是纯标量）⇒ 必须在本行闭合
+                #    ⇒ 「- {name: x,」+ 下一行「uses: ./evil}」这种跨行写法
+                #    ⇒ 本守卫只按单行解析行内映射 ⇒ 读不到第二行的键 ⇒ 报红。
+                if not _flow_balanced(payload):
+                    out.append((idx + 1, "行内映射 / 序列没有在本行闭合 ⇒ 本守卫读不全它的键"))
+                continue
+            kv = _KEY_ANY_RE.match(payload)
+            if kv is None:
+                # ⚠️ **纯标量（字符串）序列项** ⇒ 藏不住任何映射 ⇒ 放行
+                #    （needs: / types: / branches: 这类键下合法）。
+                continue
+            value = kv.group("val").strip()
+            if (value.startswith("{") or value.startswith("[")) and not _flow_balanced(value):
+                out.append((idx + 1, "行内映射 / 序列没有在本行闭合 ⇒ 本守卫读不全它的键"))
+                continue
+            if _is_block_marker(value):
+                key_col = stripped.find(kv.group("key"), indent + 1)
+                body_min_indent = key_col if key_col > 0 else indent
+            continue
+        kv = _KEY_ANY_RE.match(rest)
+        if kv is None:
+            continue
+        value = kv.group("val").strip()
+        if (value.startswith("{") or value.startswith("[")) and not _flow_balanced(value):
+            out.append((idx + 1, "行内映射 / 序列没有在本行闭合 ⇒ 本守卫读不全它的键"))
+            continue
+        if _is_block_marker(value):
+            body_min_indent = indent
+    return out
+
+
+def _job_header_value_problems(text: str) -> list[tuple[int, str]]:
+    """job 头行的**值必须为空**（⇒ 不许行内映射 / 任何非空值）。
+
+    ⚠️ **为什么**（第四十一轮收尾之十四 H-2 实测）：
+       「evil-job: {runs-on: ubuntu-latest, steps: [{uses: ./evil}]}」是**合法 YAML**
+       ⇒ 而 job 头行正则要求「冒号后即行尾」⇒ 该 job **整个不被认成 job**
+       ⇒ 逐 job 的判据必接 / 门禁覆盖 / container / env / runner 检查**全部不执行**
+       ⇒ 而文档对账两侧都看不见它 ⇒ 一致 ⇒ 全绿（核验员实测 rc=0）
+       ⇒ 现在 job 头行的值非空 ⇒ 报红（fail-closed）。
+    """
+    lines = text.splitlines()
+    start: int | None = None
+    for idx, line in enumerate(lines):
+        if _strip_comment(line) == "jobs:":
+            start = idx + 1
+            break
+    if start is None:
+        return []
+    out: list[tuple[int, str]] = []
+    for offset, line in enumerate(lines[start:]):
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if not line.startswith("  "):
+            break
+        if line.startswith("    "):
+            continue
+        match = _JOB_HEADER_VALUE_RE.match(stripped)
+        if match is None:
+            continue
+        value = match.group("val").strip()
+        if value:
+            out.append((offset + start + 1, "job「" + match.group("id") + "」的值不是空"))
+    return out
+
+
+def _workflow_top_level_keys(text: str) -> set[str]:
+    """workflow **顶层**出现过的键名（**缩进正好 0** ⇒ 不含 job 级 / 步骤级）。"""
+    keys: set[str] = set()
+    for line in text.splitlines():
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != 0:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None:
+            keys.add(kv.group("key"))
+    return keys
+
 def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
     """找出 YAML **锚点 / 别名**的用法 ⇒ [(行号, 片段)]。
 
@@ -782,6 +1148,11 @@ def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
                 for token in _inline_anchor_tokens(value):
                     out.append((idx + 1, "锚点/别名 " + token))
                 continue
+            if value.startswith("["):
+                # ⚠️ **行内序列内部**的锚点 / 别名（收尾之十四 H-7 实测）
+                for token in _flow_sequence_anchor_tokens(value):
+                    out.append((idx + 1, "锚点/别名 " + token))
+                continue
             if value in BLOCK_SCALAR_MARKERS:
                 body_indent = indent
             continue
@@ -791,6 +1162,11 @@ def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
         if rest.startswith("{"):
             # ⚠️ **行内映射内部**的锚点 / 别名（收尾之十三 自查实测）
             for token in _inline_anchor_tokens(rest):
+                out.append((idx + 1, "锚点/别名 " + token))
+            continue
+        if rest.startswith("["):
+            # ⚠️ **行内序列内部**的锚点 / 别名（收尾之十四 H-7 实测）
+            for token in _flow_sequence_anchor_tokens(rest):
                 out.append((idx + 1, "锚点/别名 " + token))
             continue
         if rest.startswith("&") or rest.startswith("*"):
@@ -827,12 +1203,22 @@ def _split_runner_labels(value: str) -> list[str]:
     return [text.strip("'\"")]
 
 
-def _job_matrix_values(block: list[str], key: str) -> list[str]:
-    """strategy.matrix 里某个键的取值（include: 的行内映射与键自身的块列表都认）。"""
+def _job_matrix_values(block: list[str], key: str) -> tuple[list[str], list[str]]:
+    """strategy.matrix 里某个键的取值 ⇒ (取值列表, **形状看不懂的条目**)。
+
+    ⚠️ **为什么形状看不懂也要报出来**（第四十一轮收尾之十四 H-3 实测）：
+       include: 的**块写法**（`- os: my-runner`）此前被**静默丢弃**
+       ⇒ 于是自托管标签藏在里面而守卫全绿（核验员实测 rc=0）
+       ⇒ 现在：块写法也收；**收不出的形状**一律报出来
+       ⇒ 调用方 fail-closed 报红（⇒ 不再是「认不出就当没有」）。
+    ⚠️ **「键自身的块列表」也必须收**（收尾之十四 T8 实测：此前没有用例覆盖它）。
+    """
     out: list[str] = []
+    unknown: list[str] = []
     in_matrix = False
     base = -1
     pending = -1
+    pending_key = ""
     for raw in block:
         stripped = _strip_comment(raw)
         if not stripped.strip():
@@ -847,7 +1233,19 @@ def _job_matrix_values(block: list[str], key: str) -> list[str]:
                 if inline.startswith("{"):
                     pairs = _inline_mapping_pairs(inline)
                     out.extend(_split_runner_labels(pairs.get(key, "")))
-                    return out
+                    return out, unknown
+                if inline.startswith("["):
+                    for item in _flow_sequence_items(inline[1:-1]):
+                        item = item.strip()
+                        if item.startswith("{"):
+                            pairs = _inline_mapping_pairs(item)
+                            if key in pairs:
+                                out.extend(_split_runner_labels(pairs[key]))
+                        else:
+                            unknown.append(
+                                "矩阵的行内序列里有看不懂的条目：" + item[:40]
+                            )
+                    return out, unknown
             continue
         if indent <= base:
             break
@@ -859,23 +1257,32 @@ def _job_matrix_values(block: list[str], key: str) -> list[str]:
                 if key in pairs:
                     out.extend(_split_runner_labels(pairs[key]))
                 continue
+            kv = _KEY_ANY_RE.match(payload)
+            if kv is not None:
+                # ⚠️ **块写法的映射项**（H-3）：`- os: my-runner`
+                if kv.group("key") == key:
+                    out.extend(_split_runner_labels(kv.group("val").strip()))
+                continue
             if pending >= 0 and indent > pending:
-                out.extend(_split_runner_labels(payload))
+                if pending_key == key:
+                    out.extend(_split_runner_labels(payload))
+                continue
+            unknown.append("矩阵里有看不懂的条目：" + payload[:40])
             continue
         kv = _KEY_ANY_RE.match(stripped)
         if kv is None:
             continue
         name = kv.group("key")
         value = kv.group("val").strip()
-        if name == key:
-            if value:
+        if value:
+            if name == key:
                 out.extend(_split_runner_labels(value))
-                pending = -1
-            else:
-                pending = indent
-        else:
             pending = -1
-    return out
+            pending_key = ""
+        else:
+            pending = indent
+            pending_key = name
+    return out, unknown
 
 
 def _runner_label_problems(workflow_name: str, job_id: str, block: list[str]) -> list[str]:
@@ -907,7 +1314,12 @@ def _runner_label_problems(workflow_name: str, job_id: str, block: list[str]) ->
                 )
                 continue
             key = match.group(1)
-            labels = _job_matrix_values(block, key)
+            labels, unknown = _job_matrix_values(block, key)
+            for item in unknown:
+                problems.append(
+                    workflow_name + " 的 job「" + job_id + "」的矩阵里有一处看不懂的写法："
+                    + item + " ⇒ 无法核对跑在哪台机器上 ⇒ 报红"
+                )
             if not labels:
                 problems.append(
                     workflow_name + " 的 job「" + job_id + "」的 runs-on 引用矩阵键「"
@@ -1550,6 +1962,14 @@ def check_world(world: dict) -> list[str]:
         # ⚠️ **步骤数必须钉死**（第四十一轮收尾之十洞 2 实测）：
         #   复合 action 原本允许多加步骤 ⇒ 可以在判据步**之前**插一步
         #   把守卫 / 判据脚本改写成空壳 ⇒ 门禁 --gate 恒绿 ⇒ 机制被摘除。
+        # ⚠️ **复合 action 的步骤形状必须看得懂**（收尾之十四 H-1 同族实测）：
+        #   「-」单独成行 ⇒ 该步骤**整个不被识别** ⇒ 「恰好两步」看不见它 ⇒ 报红。
+        for lineno, item in _yaml_sequence_shape_problems(action_text):
+            problems.append(
+                "复合 action（" + ACTION_REL + "）第 " + str(lineno)
+                + " 行有看不懂的形状（" + item + "）"
+                + " ⇒ 守卫是纯文本解析器 ⇒ 这种写法会让**整个步骤**对它隐形 ⇒ 报红"
+            )
         # ⚠️ **复合 action 里也不许用 YAML 锚点 / 别名**（收尾之十三 洞 3 实测）：
         #   锚点 / 别名会让**整个步骤**对纯文本解析器隐形
         #   ⇒ 「恰好两步」那条检查看不见被藏起来的步骤 ⇒ 报红。
@@ -1741,6 +2161,66 @@ def check_world(world: dict) -> list[str]:
                 + " ⇒ 守卫是纯文本解析器 ⇒ 锚点 / 别名会让 job 或步骤对它隐形"
                 + " ⇒ 本仓 workflow 一律不许用 ⇒ 报红"
             )
+        # ⚠️ **序列项的形状必须看得懂**（第四十一轮收尾之十四 H-1 实测）：
+        #   「-」单独成行（下一行才是键）是**标准 YAML** 的序列项写法
+        #   ⇒ 而步骤正则要求「- 后紧跟键名」⇒ 该步骤**整个不被识别**
+        #   ⇒ 门禁白名单看不见它 ⇒ 它排在断言步之前时 ⇒ 守卫 / 判据脚本可被改写
+        #   ⇒ 而门禁恒绿（核验员实测 rc=0）⇒ 现在这种形状**一律报红**。
+        for lineno, item in _yaml_sequence_shape_problems(text):
+            problems.append(
+                name + " 第 " + str(lineno) + " 行有看不懂的形状（" + item + "）"
+                + " ⇒ 守卫是纯文本解析器 ⇒ 这种写法会让**整个步骤**对它隐形"
+                + " ⇒ 门禁白名单看不见它 ⇒ 报红"
+            )
+        # ⚠️ **job 头行的值必须为空**（第四十一轮收尾之十四 H-2 实测）：
+        #   行内映射写法的 job（evil-job: {…}）**整个不被认成 job**
+        #   ⇒ 逐 job 的检查全部不执行 ⇒ 而文档对账两侧都看不见它 ⇒ 全绿
+        #   ⇒ 现在 job 头行的值非空 ⇒ 报红。
+        for lineno, item in _job_header_value_problems(text):
+            problems.append(
+                name + " 第 " + str(lineno) + " 行有看不懂的形状（" + item + "）"
+                + " ⇒ 行内映射写法的 job 会被**整个**跳过逐 job 检查 ⇒ 报红"
+            )
+        # ⚠️ **workflow 级不许用 container**（第四十一轮收尾之十四 H-4 实测）：
+        #   此前只有 job 级检查 ⇒ workflow 级 container 完全不被看。
+        if "container" in _workflow_top_level_keys(text):
+            problems.append(
+                name + " 在 workflow 级出现了 container:"
+                + " ⇒ 容器里的解释器由镜像决定 ⇒ 逐字相同的命令也未必是同一个程序"
+                + " ⇒ 报红"
+            )
+        if not _workflow_has_permissions_block(text):
+            problems.append(
+                name + " 没有声明 workflow 级 permissions"
+                + " ⇒ token 权限范围取决于**仓库设置**（可能是 read-write）"
+                + " ⇒ 拿到写权限的 job 能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 报红"
+            )
+        # ⚠️ **workflow 级 permissions 必须只读**（收尾之十四 自查实测）：
+        #   job 级 permissions 会**覆盖** workflow 级 ⇒ 某个 job 拿到 write 权限
+        #   ⇒ 它能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 门禁恒绿而机制被摘除。
+        for key, value in _workflow_permission_values(text):
+            token = value.strip().strip("'\"").lower()
+            if token in ("write", "write-all"):
+                problems.append(
+                    name + " 的 workflow 级 permissions 给了写权限（" + key + ": " + value + "）"
+                    + " ⇒ 拿到 GITHUB_TOKEN 的 job 能 push 到 main ⇒ 改写守卫 / 判据脚本"
+                    + " ⇒ 门禁恒绿而机制被摘除 ⇒ 报红"
+                )
+            elif token not in ("read", "read-all", "none", ""):
+                problems.append(
+                    name + " 的 workflow 级 permissions 的取值看不懂（" + key + ": " + value + "）"
+                    + " ⇒ 权限范围不可知 ⇒ 报红"
+                )
+        # ⚠️ **workflow 顶层不许有重复的键**（收尾之十四 自查实测）：
+        #   两个 `jobs:` 块 ⇒ 标准解析器是「后者胜出」⇒ 守卫却只认**第一个**
+        #   ⇒ ⇒ 守卫以为判据 / 门禁 job 还在 ⇒ 而运行时跑的是另一个 job 集合。
+        for key, rows in sorted(_workflow_duplicate_top_keys(text).items()):
+            problems.append(
+                name + " 的顶层出现了重复的键「" + key + "」（第 "
+                + "、".join(str(row) for row in rows) + " 行）"
+                + " ⇒ YAML 解析器对重复键的取舍未实证（后者胜出）"
+                + " ⇒ 守卫与 runner 可能看到两套 workflow ⇒ 报红"
+            )
         if not jobs:
             problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
             continue
@@ -1756,6 +2236,25 @@ def check_world(world: dict) -> list[str]:
                 problems.append(name + "：job「" + job_id + "」抠不出块 ⇒ 解析口径失效")
                 continue
             steps = _job_steps(block)
+            # ⚠️ **job 级不许写 permissions**（收尾之十四 自查实测）：
+            #   job 级 permissions **覆盖** workflow 级 ⇒ 那个 job 拿到写权限
+            #   ⇒ 它能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 机制被摘除而守卫全绿。
+            if "permissions" in _job_body_keys(block):
+                problems.append(
+                    name + " 的 job「" + job_id + "」写了 job 级 permissions"
+                    + " ⇒ 它**覆盖** workflow 级 ⇒ 权限范围不可知"
+                    + " ⇒ 拿到写权限的 job 能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 报红"
+                )
+            # ⚠️ **job 体不许有重复的键**（收尾之十四 自查实测）：
+            #   两个 `steps:` ⇒ 后者胜出 ⇒ 守卫以为判据步还在
+            #   ⇒ 而运行时那个 job 只跑后一个 steps ⇒ **根本没跑判据**。
+            for key, rows in sorted(_job_duplicate_body_keys(block).items()):
+                problems.append(
+                    name + " 的 job「" + job_id + "」里出现了重复的键「" + key + "」（第 "
+                    + "、".join(str(row) for row in rows) + " 行）"
+                    + " ⇒ YAML 解析器对重复键的取舍未实证（后者胜出）"
+                    + " ⇒ 守卫与 runner 可能看到两套步骤 ⇒ 报红"
+                )
             # ⚠️ **job 里不许用 container**（第四十一轮收尾之十二 NEW-2 实测）：
             #   容器里的解释器由**镜像**决定 ⇒ 同一条命令未必是同一个程序
             #   ⇒ 与 `shell:` / `PATH:` 同一族威胁 ⇒ 报红。
@@ -1796,6 +2295,29 @@ def check_world(world: dict) -> list[str]:
                             name + " 的 job「" + job_id + "」", step
                         )
                     )
+            # ⚠️ **任何 job 里都不许有「能改写守卫 / 判据脚本」的步骤**（收尾之十四 自查实测）：
+            #   此前只查**聚合门禁 job** ⇒ 别的 job 里插一步
+            #   「cp evil.py Scripts/stage0-corpus.py」⇒ 那个 job 的语料判据被摘除
+            #   ⇒ 而每个 job 都带判据 ⇒ 语料契约在**所有** job 里同时失效
+            #   ⇒ 现在：**每个** job 里凡是提到守卫 / 判据脚本路径的步骤
+            #   ⇒ 必须**恰好**是允许的调用形式 ⇒ 否则报红。
+            for step in steps:
+                body = step.get("run") or ""
+                if not body:
+                    continue
+                if GUARD_REL not in body and JUDGE_REL not in body:
+                    continue
+                normalized = _normalize_command(body)
+                if normalized in ALLOWED_JUDGE_INVOCATIONS:
+                    continue
+                if _is_plain_judge_invocation(normalized):
+                    continue
+                problems.append(
+                    name + " 的 job「" + job_id + "」里有一个步骤提到守卫 / 判据脚本"
+                    + "（" + (GUARD_REL if GUARD_REL in body else JUDGE_REL) + "）"
+                    + " 但它**不是**允许的调用形式：「" + normalized + "」"
+                    + " ⇒ 它可以在判据**之前**把脚本换成空壳 ⇒ 语料契约形同虚设 ⇒ 报红"
+                )
             # ⚠️ **job 里不许写 GITHUB_ENV / GITHUB_PATH**（七轮核验 F-7 实测）：
             #   runner 会把 GITHUB_ENV 的写入并进**后续步骤**的 env 上下文
             #   ⇒ 判据 / 门禁的输入可以被**运行时偷换** ⇒ 静态层看不见。
@@ -2191,6 +2713,8 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
         lines.append("    branches: [main]")
     else:
         lines.append(on_block)
+    lines.append("permissions:")
+    lines.append("  contents: read")
     lines.append("jobs:")
     for spec in job_specs:
         job_id = spec["id"]
@@ -2838,6 +3362,33 @@ _FS_MUTATION_CASES = [
         'F-10 多一个用 CM3_ROOT 覆盖根的脚本 ⇒ 不在允许清单里 ⇒ 报红（文件级）',
         [
             ('Scripts/new-cm3-root-user.py', None, 'import os\n\nROOT = os.environ.get("CM3_ROOT", ".")\n'),
+        ],
+        True,
+        '不在守卫的允许清单里',
+    ),
+    (
+        'F-10b 允许清单里的脚本不再以 CM3_ROOT 覆盖根 ⇒ 清单腐烂 ⇒ 报红（文件级）',
+        [
+            ('Scripts/check-count-contracts.py',
+             'REPO = Path(os.environ.get("CM3_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()',
+             'REPO = Path(str(Path(__file__).resolve().parents[1])).resolve()'),
+        ],
+        True,
+        '允许清单里有脚本已经不再以 CM3_ROOT 覆盖仓库根',
+    ),
+    (
+        'F-10c 子目录里的脚本认 CM3_ROOT ⇒ 不在允许清单里 ⇒ 报红（文件级）',
+        [
+            ('Scripts/stage0/evil-root.py', None, 'import os\n\nROOT = os.environ.get("CM3_ROOT", ".")\n'),
+        ],
+        True,
+        '不在守卫的允许清单里',
+    ),
+    (
+        'F-10d CM3_ROOT 的 from os import environ 形态 ⇒ 不在允许清单里 ⇒ 报红（文件级）',
+        [
+            ('Scripts/stage0/evil-root2.py', None,
+             'from os import environ\n\nROOT = environ.get("CM3_ROOT", ".")\n'),
         ],
         True,
         '不在守卫的允许清单里',
@@ -4249,6 +4800,281 @@ def _build_specs() -> tuple:
         world, True, "YAML 锚点 / 别名",
     ))
 
+    # ⚠️ **收尾之十四 H-1：步骤写成「-」单独成行 ⇒ 报红**
+    #   「-」单独成行（映射写在下一行）是**合法 YAML** ⇒ 而步骤正则要求
+    #   「- 后紧跟键名」⇒ 该步骤**整个不被识别** ⇒ 门禁白名单看不见它
+    #   ⇒ 它排在断言步**之前**时 ⇒ 守卫 / 判据脚本可被改写而门禁恒绿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      -" + chr(10)
+        + "        uses: actions/github-script@v7" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "步骤写成「-」单独成行 ⇒ 报红",
+        world, True, "单独成行",
+    ))
+
+    # ⚠️ **收尾之十四 H-2：行内映射写法的 job ⇒ 报红**
+    #   「evil-job: {runs-on: …, steps: [{uses: ./evil}]}」是合法 YAML
+    #   ⇒ 而 job 头行正则要求「冒号后即行尾」⇒ 该 job **整个不被认成 job**
+    #   ⇒ 逐 job 的检查全部不执行 ⇒ 而文档对账两侧都看不见它 ⇒ 全绿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "jobs:" + chr(10)
+        + "  evil-job: {runs-on: ubuntu-latest, steps: [{uses: ./evil}]}" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "行内映射写法的 job ⇒ 报红",
+        world, True, "的值不是空",
+    ))
+
+    # ⚠️ **收尾之十四 H-3：矩阵 include 的块写法里藏自托管标签 ⇒ 报红**
+    #   include 的**块写法**此前被**静默丢弃** ⇒ 守卫看不见 ⇒ 全绿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ${{ matrix.os }}" + chr(10)
+        + "    strategy:" + chr(10) + "      matrix:" + chr(10)
+        + "        include:" + chr(10) + "          - os: my-runner" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "矩阵 include 的块写法里藏自托管标签 ⇒ 报红",
+        world, True, "不在 GitHub 托管标签白名单里",
+    ))
+
+    # ⚠️ **收尾之十四 T8：矩阵「键自身的块列表」的取值必须被收**
+    #   （合法取值 ⇒ 必须保持绿 ⇒ 否则这条检查是「只会误报」的）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ${{ matrix.os }}" + chr(10)
+        + "    strategy:" + chr(10) + "      matrix:" + chr(10)
+        + "        os:" + chr(10)
+        + "          - ubuntu-latest" + chr(10)
+        + "          - macos-latest" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "矩阵键自身的块列表（合法取值）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十四 H-4：workflow 级 container ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "container: node:18" + chr(10) + "jobs:" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "workflow 级 container ⇒ 报红",
+        world, True, "在 workflow 级出现了 container",
+    ))
+
+    # ⚠️ **收尾之十四 H-7：行内序列里的锚点 ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    strategy:" + chr(10) + "      matrix:" + chr(10)
+        + "        os: [&e {v: ubuntu-latest}]" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "行内序列里藏锚点 ⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    # ⚠️ **收尾之十四：跨行的行内映射步 ⇒ 报红**
+    #   本守卫只按**单行**解析行内映射 ⇒ 跨行写法里第二行的键它读不到
+    #   ⇒ 那个 uses 它看不见 ⇒ 步骤对它隐形 ⇒ 报红。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - {name: 偷跑," + chr(10)
+        + "        uses: actions/github-script@v7}" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "跨行的行内映射步 ⇒ 报红",
+        world, True, "没有在本行闭合",
+    ))
+
+    # ⚠️ **收尾之十四：语料判据步骤上覆盖 PATH ⇒ 报红**
+    #   复合 action 步骤**内部**跑的就是语料判据 ⇒ 给它挂 env 覆盖 PATH
+    #   ⇒ 里面那条 python3 就是**别人**的程序 ⇒ 判据形同虚设。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: " + ACTION_USES + chr(10)
+        + "        env:" + chr(10) + "          PATH: /tmp/evil" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "语料判据步骤上覆盖 PATH ⇒ 报红",
+        world, True, "覆盖了 PATH",
+    ))
+
+    # ⚠️ **收尾之十四：非门禁 job 里改写判据脚本 ⇒ 报红**
+    #   此前只查**聚合门禁 job** ⇒ 别的 job 里插一步改写判据脚本不被看。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - run: python3 " + GUARD_REL + chr(10),
+        "      - run: cp /tmp/evil.py " + JUDGE_REL + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "非门禁 job 里改写判据脚本 ⇒ 报红",
+        world, True, "允许的调用形式",
+    ))
+
+    # ⚠️ **收尾之十四 假红回归：块标量正文里的续行短横线 ⇒ 必须保持绿**
+    #   「- 开头」在块标量正文里是**普通文本** ⇒ 形状检查必须跳过正文
+    #   ⇒ 否则合法写法被误判（收尾之十四 第一版就踩了这个坑）。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - run: python3 " + GUARD_REL + chr(10),
+        "      - run: |" + chr(10)
+        + "          python3 " + GUARD_REL + " " + chr(92) + chr(10)
+        + "            " + GUARD_SELF_TEST_FLAG + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "块标量正文里的续行短横线 ⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十四 假红回归：带引号的步骤键 ⇒ 必须保持绿**
+    #   「- "uses": …」与「- uses: …」**完全等价** ⇒ 必须照样认成语料判据步。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10),
+        "      - " + chr(34) + "uses" + chr(34) + ": " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "带引号的步骤键（合法写法）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十四：矩阵「键自身的块列表」里的自托管标签 ⇒ 报红**
+    #   （与上面那条「合法取值保持绿」成对 ⇒ 证明这条分支**真的在收取值**）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ${{ matrix.os }}" + chr(10)
+        + "    strategy:" + chr(10) + "      matrix:" + chr(10)
+        + "        os:" + chr(10)
+        + "          - ubuntu-latest" + chr(10)
+        + "          - my-runner" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "矩阵键自身的块列表里有自托管标签 ⇒ 报红",
+        world, True, "不在 GitHub 托管标签白名单里",
+    ))
+
+    # ⚠️ **收尾之十四：job 里出现重复的 steps: 键 ⇒ 报红**
+    #   YAML 解析器对重复键的取舍未实证（后者胜出）⇒ 守卫却取**第一个**
+    #   ⇒ ⇒ 守卫以为判据步还在 ⇒ 而运行时那个 job 根本没跑判据。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: " + ACTION_USES + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/github-script@v7" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 里出现重复的键 steps ⇒ 报红",
+        world, True, "重复的键「steps」",
+    ))
+
+    # ⚠️ **收尾之十四：workflow 顶层出现重复的 jobs: 键 ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"] + (
+        "jobs:" + chr(10) + "  late-job:" + chr(10) + "    name: late" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "workflow 顶层出现重复的键 jobs ⇒ 报红",
+        world, True, "重复的键「jobs」",
+    ))
+
+    # ⚠️ **收尾之十四：workflow 级 permissions 给了写权限 ⇒ 报红**
+    #   拿到写权限的 job 能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 机制被摘除。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "permissions:" + chr(10) + "  contents: read" + chr(10),
+        "permissions: write-all" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "workflow 级 permissions 给了写权限 ⇒ 报红",
+        world, True, "permissions 给了写权限",
+    ))
+
+    # ⚠️ **收尾之十四：workflow 级没有 permissions 块 ⇒ 报红**
+    #   没有这个块 ⇒ token 权限取决于**仓库设置**（可能是 read-write）
+    #   ⇒ 拿到写权限的 job 能 push 到 main ⇒ 改写守卫 / 判据脚本。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "permissions:" + chr(10) + "  contents: read" + chr(10),
+        "",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "workflow 级没有 permissions 块 ⇒ 报红",
+        world, True, "没有声明 workflow 级 permissions",
+    ))
+
+    # ⚠️ **收尾之十四：job 级 permissions ⇒ 报红**（它**覆盖** workflow 级）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    permissions: write-all" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 级 permissions ⇒ 报红",
+        world, True, "job 级 permissions",
+    ))
+
     return tuple(specs)
 
 
@@ -4423,15 +5249,18 @@ def _check_cm3_root_override_scripts(root: Path) -> list[str]:
     if not scripts_dir.is_dir():
         return []
     found: list[str] = []
-    for path in sorted(scripts_dir.glob("*.py")):
-        if path.name == os.path.basename(GUARD_REL):
+    for path in sorted(scripts_dir.rglob("*.py")):
+        # ⚠️ **递归扫子目录**（第四十一轮收尾之十四 H-5 实测）：
+        #   此前只扫 Scripts/ 顶层 ⇒ 子目录里的脚本认 CM3_ROOT 时**完全不被看**。
+        rel = path.relative_to(scripts_dir).as_posix()
+        if rel == os.path.basename(GUARD_REL):
             continue
         try:
             source = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         if any(pattern.search(source) for pattern in CM3_ROOT_OVERRIDE_PATTERNS):
-            found.append(path.name)
+            found.append(rel)
     allowed = set(CM3_ROOT_OVERRIDE_ALLOWED_SCRIPTS)
     actual = set(found)
     extra = sorted(actual - allowed)
