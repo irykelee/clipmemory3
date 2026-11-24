@@ -112,13 +112,23 @@ DANGEROUS_ENV_KEYS = frozenset((
 #: ⚠️ `shell: bash` 本身是**允许**的（复合 action 正是用它固定跨平台语义）。
 ALLOWED_SHELL_VALUES = ("", "bash")
 
-#: 仍在用 `CM3_ROOT` 覆盖仓库根的脚本数量（**机器核对 ⇒ 文档不复述这个数字**）。
+#: 允许以 `CM3_ROOT` 覆盖仓库根的脚本（**逐个列出** ⇒ 数量由 len() 算出 ⇒ 文档不复述）。
 #:
-#: ⚠️ **为什么要有这个常量**（第四十一轮独立核验七轮 F-10 实测）：
-#:    文档里手写「另 5 个守卫仍认 CM3_ROOT」⇒ 实测是 6 个（4 个守卫 + 2 个变异套件）
-#:    ⇒ 手写数字**必然腐烂** ⇒ 现在由守卫现算并对账（数量不符 ⇒ 报红）。
+#: ⚠️ **为什么从「数字」改成「清单」**（第四十一轮收尾之十三 洞 4 实测）：
+#:    原来是一个**手写**常量（等于 6）
+#:    ⇒ 新增第 7 个认 CM3_ROOT 的脚本**并把常量改成 7** ⇒ 守卫全绿
+#:    ⇒ 而那个常量名**不命中**条数契约的命名形态 ⇒ **没有任何机器看守它**
+#:    ⇒ 现在改成**集合对账**：实际集合必须**恰好等于**这份清单
+#:    ⇒ 多一个 ⇒ 报红；少一个 ⇒ 报红；改清单 ⇒ diff 里看得见是**哪个**脚本。
 #:    文档只**指向**本常量（仓库铁律：同一事实多处复述 ⇒ 只有机器校验的那一处是契约值）。
-CM3_ROOT_OVERRIDE_SCRIPTS = 6
+CM3_ROOT_OVERRIDE_ALLOWED_SCRIPTS = (
+    "check-count-contracts-mutation-runner.py",
+    "check-count-contracts.py",
+    "check-layout-suite-execution.py",
+    "check-stage0-doc-contracts.py",
+    "check-stage0-perf-evidence.py",
+    "count-contracts-mutations.py",
+)
 
 #: 判定「这个脚本用 CM3_ROOT 覆盖了根」的**源码形态**（**一族**写法 ⇒ 换引号 / 换函数也看得见）。
 #: ⚠️ **为什么是一族而不是一种**（第四十一轮收尾之十洞 5 实测）：
@@ -170,7 +180,44 @@ GATE_ENV_BINDINGS = {
 GATE_ALLOWED_USES_PREFIXES = (
     "actions/checkout@",
     "actions/setup-python@",
+)
+
+#: 门禁 job 里允许出现的**本地动作**（**逐字相等** ⇒ 不许路径前缀 / 子路径 / 穿越）。
+#: ⚠️ **为什么本地动作必须逐字相等**（第四十一轮收尾之十三 洞 2 实测）：
+#:    原来本地动作也走前缀匹配（`uses.startswith(...)`）
+#:    ⇒ `./.github/actions/corpus-verify-evil` /
+#:      `./.github/actions/corpus-verify/../../actions/evil` /
+#:      `./.github/actions/corpus-verify/sub` **全部命中**
+#:    ⇒ 恶意本地 action 被放行 ⇒ 而守卫只读 corpus-verify/action.yml
+#:    ⇒ **新目录无人检查** ⇒ 4 个仓内守卫全绿（核验员实测 rc=0）。
+#:    ⇒ 现在本地动作**逐字相等**；远程动作仍按前缀（`actions/xxx@` ⇒ 同一个官方仓）。
+GATE_ALLOWED_USES_EXACT = (
     ACTION_USES,
+)
+
+#: 允许存在的**本地复合 action 目录**（**逐个列出** ⇒ 新增目录必须改这里）。
+#: ⚠️ **为什么要有这条**（第四十一轮收尾之十三 洞 2 实测）：
+#:    守卫只读 corpus-verify/action.yml ⇒ `.github/actions/` 下多出来的目录**无人检查**
+#:    ⇒ 那份目录里的 action 可以被门禁 job 引用 ⇒ 现在**目录集合也被钉住**。
+ALLOWED_LOCAL_ACTION_DIRS = (
+    "corpus-verify",
+)
+
+#: 允许的 **GitHub 托管** runner 标签（**白名单** ⇒ 自定义标签一律报红）。
+#: ⚠️ **为什么不能只找 "self-hosted"**（第四十一轮收尾之十三 洞 3 实测）：
+#:    自托管 runner 也可以用**自定义标签**（`runs-on: my-runner`）
+#:    ⇒ 只认 `self-hosted` 这个字样 ⇒ 自定义标签的自托管 runner **完全不可见**
+#:    ⇒ 注册者控制的机器上守卫 / 判据脚本可被替换 ⇒ 报红。
+ALLOWED_RUNNER_LABELS = (
+    "ubuntu-latest",
+    "ubuntu-24.04",
+    "ubuntu-22.04",
+    "macos-latest",
+    "macos-15",
+    "macos-14",
+    "windows-latest",
+    "windows-2025",
+    "windows-2022",
 )
 
 #: 门禁 job 里各动作**允许的 with 键**（不在名单里的键一律报红）。
@@ -663,6 +710,225 @@ def _mentions_self_hosted(text: str) -> bool:
             return True
     return False
 
+
+def _inline_anchor_tokens(mapping: str) -> list[str]:
+    """行内映射里的锚点 / 别名（**逐层往下看** ⇒ 嵌套里的也看得见）。
+
+    ⚠️ **为什么要递归**（第四十一轮收尾之十三 自查实测）：
+       `- {uses: &evil ...}` / `- {uses: *evil}` 这种写法里，
+       锚点 / 别名**藏在行内映射内部** ⇒ 只看「值位的开头」会漏掉
+       ⇒ 而本仓的契约是「workflow 与复合 action 一律不许用锚点 / 别名」
+       ⇒ ⇒ 必须连嵌套里的也看得见。
+    """
+    out: list[str] = []
+    for _key, val in _inline_mapping_pairs(mapping).items():
+        text = val.strip()
+        if text.startswith("{") or text.startswith("["):
+            out.extend(_inline_anchor_tokens(text))
+            continue
+        if text.startswith("&") or text.startswith("*"):
+            out.append(text.split()[0])
+    return out
+
+
+def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
+    """找出 YAML **锚点 / 别名**的用法 ⇒ [(行号, 片段)]。
+
+    ⚠️ **为什么必须认出它**（第四十一轮收尾之十三 洞 1 / 洞 3 实测）：
+       GitHub 自 2025-09-18 起官方支持 YAML 锚点 / 别名（merge key 仍不支持）
+       ⇒ 「lint: &base_job」让**整个 job** 对纯文本解析器隐形
+       ⇒ 「alt-test: *base_job」让**别名 job** 隐形
+       ⇒ 「- &evil」/「- *evil」让**整个步骤**隐形
+       ⇒ 而守卫是纯文本解析器 ⇒ 这些形态下它**看不见**
+       ⇒ 判据必接 / 门禁覆盖 / container 这些逐 job 检查**全部不执行**
+       ⇒ 而 4 个仓内守卫全绿（核验员实测 rc=0）。
+    ⚠️ **本守卫的口径不是「解析锚点」而是「禁用锚点」**：
+       纯文本解析器要正确还原别名语义 ⇒ 等于实现半个 YAML 解析器 ⇒ 不现实
+       ⇒ 改成**约束**：workflow 与复合 action 里**一律不许出现锚点 / 别名**
+       ⇒ 出现就报红（⇒ 这是一份**契约**，不是解析能力）。
+    ⚠️ **块标量正文要跳过**（run: | 的正文里的星号 / 与号是普通文本）。
+    """
+    lines = text.splitlines()
+    out: list[tuple[int, str]] = []
+    body_indent: int | None = None
+    for idx, raw in enumerate(lines):
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if body_indent is not None:
+            if indent > body_indent:
+                continue
+            body_indent = None
+        rest = stripped.strip()
+        if rest == "-" or rest.startswith("- "):
+            rest = rest[1:].strip()
+        if rest in BLOCK_SCALAR_MARKERS:
+            # ⚠️ 「- |」这种序列项里的块标量 ⇒ 正文在更深一层 ⇒ 同样要跳过。
+            body_indent = indent
+            continue
+        match = _KEY_ANY_RE.match(rest)
+        if match is not None:
+            key = match.group("key")
+            value = match.group("val").strip()
+            if key == "<<":
+                out.append((idx + 1, "合并键 <<"))
+                continue
+            if value.startswith("&") or value.startswith("*"):
+                out.append((idx + 1, "锚点/别名 " + value.split()[0]))
+                continue
+            if value.startswith("{"):
+                # ⚠️ **行内映射内部**的锚点 / 别名（收尾之十三 自查实测）
+                for token in _inline_anchor_tokens(value):
+                    out.append((idx + 1, "锚点/别名 " + token))
+                continue
+            if value in BLOCK_SCALAR_MARKERS:
+                body_indent = indent
+            continue
+        if rest.startswith("<<"):
+            out.append((idx + 1, "合并键 <<"))
+            continue
+        if rest.startswith("{"):
+            # ⚠️ **行内映射内部**的锚点 / 别名（收尾之十三 自查实测）
+            for token in _inline_anchor_tokens(rest):
+                out.append((idx + 1, "锚点/别名 " + token))
+            continue
+        if rest.startswith("&") or rest.startswith("*"):
+            out.append((idx + 1, "锚点/别名 " + rest.split()[0]))
+    return out
+
+
+def _job_runs_on(block: list[str]) -> str:
+    """job 级 runs-on: 的取值（**只认 job 体那一层** ⇒ 不含步骤里的同名键）。"""
+    body = _job_body_indent(block)
+    for line in block:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != body:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None and kv.group("key") == "runs-on":
+            return kv.group("val").strip()
+    return ""
+
+
+def _split_runner_labels(value: str) -> list[str]:
+    """runs-on 的取值 → 标签清单（行内数组也认）。"""
+    text = (value or "").strip()
+    if text.startswith("[") and text.endswith("]"):
+        return [
+            item.strip().strip("'\"")
+            for item in text[1:-1].split(",")
+            if item.strip()
+        ]
+    if not text:
+        return []
+    return [text.strip("'\"")]
+
+
+def _job_matrix_values(block: list[str], key: str) -> list[str]:
+    """strategy.matrix 里某个键的取值（include: 的行内映射与键自身的块列表都认）。"""
+    out: list[str] = []
+    in_matrix = False
+    base = -1
+    pending = -1
+    for raw in block:
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if not in_matrix:
+            kv = _KEY_ANY_RE.match(stripped)
+            if kv is not None and kv.group("key") == "matrix":
+                in_matrix = True
+                base = indent
+                inline = kv.group("val").strip()
+                if inline.startswith("{"):
+                    pairs = _inline_mapping_pairs(inline)
+                    out.extend(_split_runner_labels(pairs.get(key, "")))
+                    return out
+            continue
+        if indent <= base:
+            break
+        item = stripped.strip()
+        if item.startswith("- "):
+            payload = item[2:].strip()
+            if payload.startswith("{"):
+                pairs = _inline_mapping_pairs(payload)
+                if key in pairs:
+                    out.extend(_split_runner_labels(pairs[key]))
+                continue
+            if pending >= 0 and indent > pending:
+                out.extend(_split_runner_labels(payload))
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is None:
+            continue
+        name = kv.group("key")
+        value = kv.group("val").strip()
+        if name == key:
+            if value:
+                out.extend(_split_runner_labels(value))
+                pending = -1
+            else:
+                pending = indent
+        else:
+            pending = -1
+    return out
+
+
+def _runner_label_problems(workflow_name: str, job_id: str, block: list[str]) -> list[str]:
+    """job 的 runs-on: 必须落在 **GitHub 托管标签白名单**里（fail-closed）。
+
+    ⚠️ **为什么不能只找 "self-hosted"**（第四十一轮收尾之十三 洞 3 实测）：
+       自托管 runner 也可以用**自定义标签**（runs-on: my-runner）
+       ⇒ 只认 "self-hosted" 这个字样 ⇒ 自定义标签的自托管 runner **完全不可见**
+       ⇒ 注册者控制的机器上守卫 / 判据脚本可被替换 ⇒ 报红。
+    ⚠️ **表达式也必须核对**：矩阵表达式 ⇒ 取矩阵里那个键的取值逐个核对；
+       认不出的表达式 ⇒ 跑在哪台机器上不可知 ⇒ 报红。
+    """
+    value = _job_runs_on(block)
+    if not value:
+        return [
+            workflow_name + " 的 job「" + job_id + "」没有 runs-on:"
+            + " ⇒ 跑在哪台机器上不可知 ⇒ 报红"
+        ]
+    problems: list[str] = []
+    for item in _split_runner_labels(value):
+        if item.startswith("${"):
+            match = re.match(
+                r"^\$\{\{[ \t]*matrix[.]([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$", item
+            )
+            if match is None:
+                problems.append(
+                    workflow_name + " 的 job「" + job_id + "」的 runs-on 用了无法核对的表达式「"
+                    + item + "」⇒ 跑在哪台机器上不可知 ⇒ 报红"
+                )
+                continue
+            key = match.group(1)
+            labels = _job_matrix_values(block, key)
+            if not labels:
+                problems.append(
+                    workflow_name + " 的 job「" + job_id + "」的 runs-on 引用矩阵键「"
+                    + key + "」⇒ 但矩阵里取不到该键的取值 ⇒ 无法核对 ⇒ 报红"
+                )
+                continue
+            for label in labels:
+                if label not in ALLOWED_RUNNER_LABELS:
+                    problems.append(
+                        workflow_name + " 的 job「" + job_id + "」的矩阵标签「" + label
+                        + "」不在 GitHub 托管标签白名单里 ⇒ 可能是自托管 runner"
+                        + " ⇒ 守卫 / 判据脚本可被替换 ⇒ 报红"
+                    )
+            continue
+        if item not in ALLOWED_RUNNER_LABELS:
+            problems.append(
+                workflow_name + " 的 job「" + job_id + "」的 runs-on「" + item
+                + "」不在 GitHub 托管标签白名单里 ⇒ 可能是自托管 runner"
+                + " ⇒ 守卫 / 判据脚本可被替换 ⇒ 报红"
+            )
+    return problems
 
 def _job_body_indent(block: list[str]) -> int:
     """job 块里**job 级键**的缩进（name / runs-on / env / steps 那一层）。
@@ -1284,6 +1550,16 @@ def check_world(world: dict) -> list[str]:
         # ⚠️ **步骤数必须钉死**（第四十一轮收尾之十洞 2 实测）：
         #   复合 action 原本允许多加步骤 ⇒ 可以在判据步**之前**插一步
         #   把守卫 / 判据脚本改写成空壳 ⇒ 门禁 --gate 恒绿 ⇒ 机制被摘除。
+        # ⚠️ **复合 action 里也不许用 YAML 锚点 / 别名**（收尾之十三 洞 3 实测）：
+        #   锚点 / 别名会让**整个步骤**对纯文本解析器隐形
+        #   ⇒ 「恰好两步」那条检查看不见被藏起来的步骤 ⇒ 报红。
+        for lineno, token in _yaml_anchor_alias_lines(action_text):
+            problems.append(
+                "复合 action（" + ACTION_REL + "）第 " + str(lineno)
+                + " 行出现 YAML 锚点 / 别名（" + token + "）"
+                + " ⇒ 守卫是纯文本解析器 ⇒ 锚点 / 别名会让步骤对它隐形"
+                + " ⇒ 复合 action 一律不许用 ⇒ 报红"
+            )
         action_steps = _action_steps(action_text)
         if len(action_steps) != ACTION_EXPECTED_STEP_COUNT:
             problems.append(
@@ -1451,6 +1727,20 @@ def check_world(world: dict) -> list[str]:
                 + " ⇒ 自托管 runner 由注册者控制 ⇒ 守卫 / 判据脚本可被替换"
                 + " ⇒ 报红"
             )
+        # ⚠️ **workflow 里不许用 YAML 锚点 / 别名**（第四十一轮收尾之十三 洞 1 / 洞 3 实测）：
+        #   GitHub 自 2025-09-18 起官方支持 YAML 锚点 / 别名（merge key 仍不支持）
+        #   ⇒ 「lint: &base_job」让**整个 job** 对纯文本解析器隐形
+        #   ⇒ 「alt-test: *base_job」让**别名 job** 隐形
+        #   ⇒ 「- &evil」/「- *evil」让**整个步骤**隐形
+        #   ⇒ 而守卫是纯文本解析器 ⇒ 这些形态下它**看不见**
+        #   ⇒ 判据必接 / 门禁覆盖 / container / env 这些逐 job 检查**全部不执行**
+        #   ⇒ 而 4 个仓内守卫全绿 ⇒ 本仓 workflow **一律不许**用锚点 / 别名。
+        for lineno, token in _yaml_anchor_alias_lines(text):
+            problems.append(
+                name + " 第 " + str(lineno) + " 行出现 YAML 锚点 / 别名（" + token + "）"
+                + " ⇒ 守卫是纯文本解析器 ⇒ 锚点 / 别名会让 job 或步骤对它隐形"
+                + " ⇒ 本仓 workflow 一律不许用 ⇒ 报红"
+            )
         if not jobs:
             problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
             continue
@@ -1475,6 +1765,9 @@ def check_world(world: dict) -> list[str]:
                     + " ⇒ 容器里的解释器由镜像决定 ⇒ 逐字相同的命令也未必是同一个程序"
                     + " ⇒ 报红"
                 )
+            # ⚠️ **runs-on 必须在 GitHub 托管标签白名单里**（收尾之十三 洞 3 实测）：
+            #   自托管 runner 也可以用**自定义标签** ⇒ 只认 self-hosted 这个字样看不见。
+            problems.extend(_runner_label_problems(name, job_id, block))
             # ⚠️ **job 级 env 对该 job 的全部步骤生效**（七轮核验 F-3 实测）：
             bad_job_env = sorted(DANGEROUS_ENV_KEYS & _job_level_env_keys(block))
             if bad_job_env:
@@ -1656,14 +1949,20 @@ def check_world(world: dict) -> list[str]:
             if not uses:
                 continue
             allowed = None
-            for prefix in GATE_ALLOWED_USES_PREFIXES:
-                if uses.startswith(prefix):
-                    allowed = prefix
-                    break
+            if uses in GATE_ALLOWED_USES_EXACT:
+                # ⚠️ **本地动作逐字相等**（收尾之十三 洞 2）⇒ 前缀匹配会放行
+                #    「corpus-verify-evil」/「corpus-verify/sub」/「…/../../actions/evil」。
+                allowed = uses
+            else:
+                for prefix in GATE_ALLOWED_USES_PREFIXES:
+                    if uses.startswith(prefix):
+                        allowed = prefix
+                        break
             if allowed is None:
                 problems.append(
                     name + " 的聚合门禁 job 里用了不在允许清单里的动作：「" + uses + "」"
-                    + "（允许：" + "、".join(GATE_ALLOWED_USES_PREFIXES) + "）"
+                    + "（本地动作逐字：" + "、".join(GATE_ALLOWED_USES_EXACT)
+                    + "；远程动作前缀：" + "、".join(GATE_ALLOWED_USES_PREFIXES) + "）"
                     + " ⇒ 别的动作可以在断言**之前**改写守卫 / 判据脚本"
                     + " ⇒ 门禁恒绿而机制被摘除 ⇒ 报红"
                 )
@@ -2536,12 +2835,12 @@ _FS_MUTATION_CASES = [
         'shell',
     ),
     (
-        'F-10 多一个用 CM3_ROOT 覆盖根的脚本 ⇒ 数量与常量不符（文件级）',
+        'F-10 多一个用 CM3_ROOT 覆盖根的脚本 ⇒ 不在允许清单里 ⇒ 报红（文件级）',
         [
             ('Scripts/new-cm3-root-user.py', None, 'import os\n\nROOT = os.environ.get("CM3_ROOT", ".")\n'),
         ],
         True,
-        '数量与守卫常量不一致',
+        '不在守卫的允许清单里',
     ),
     (
         'F-3c workflow 级 env 写成行内映射（文件级）',
@@ -2629,13 +2928,13 @@ _FS_MUTATION_CASES = [
         None,
     ),
     (
-        '洞 5 用 os.getenv 变体覆盖根的脚本 ⇒ 数量与常量不符 ⇒ 报红（文件级）',
+        '洞 5 用 os.getenv 变体覆盖根的脚本 ⇒ 不在允许清单里 ⇒ 报红（文件级）',
         [
             ('Scripts/new-cm3-root-user.py', None,
              'import os' + chr(10) + chr(10) + 'ROOT = os.getenv("CM3_ROOT", ".")' + chr(10)),
         ],
         True,
-        '数量与守卫常量不一致',
+        '不在守卫的允许清单里',
     ),
     (
         'H-A 复合 action 用流式映射步多加一步 ⇒ 报红（文件级）',
@@ -2723,13 +3022,62 @@ _FS_MUTATION_CASES = [
         None,
     ),
     (
-        'H-I CM3_ROOT 的下标形态变体 ⇒ 数量与常量不符 ⇒ 报红（文件级）',
+        'H-I CM3_ROOT 的下标形态变体 ⇒ 不在允许清单里 ⇒ 报红（文件级）',
         [
             ('Scripts/stage0-corpus.py', None,
              'import os' + chr(10) + chr(10) + "_ROOT = os.environ['CM3_ROOT']" + chr(10)),
         ],
         True,
-        '数量与守卫常量不一致',
+        '不在守卫的允许清单里',
+    ),
+    (
+        '收尾之十三 洞 1：真实 workflow 里插 job 级锚点 ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '  lint:\n', '  lint: &base_job\n'),
+            ('.github/workflows/stage0.yml', '      - lint\n', ''),
+            ('AGENTS.md', '`lint` / ', ''),
+        ],
+        True,
+        'YAML 锚点 / 别名',
+    ),
+    (
+        '收尾之十三 洞 1：design-guard.yml 里插锚点 ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/design-guard.yml',
+             '      - uses: actions/checkout@v4\n',
+             '      - uses: actions/checkout@v4\n      - &x\n        uses: actions/checkout@v4\n'),
+        ],
+        True,
+        'YAML 锚点 / 别名',
+    ),
+    (
+        '收尾之十三 洞 2：真实门禁 job 多一个前缀相似的本地 action ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '        run: python3 Scripts/check-ci-corpus-gate.py --gate\n',
+             '        run: python3 Scripts/check-ci-corpus-gate.py --gate\n'
+             '      - uses: ./.github/actions/corpus-verify-evil\n'),
+        ],
+        True,
+        '不在允许清单里的动作',
+    ),
+    (
+        '收尾之十三 洞 2：多出来的本地 action 目录 ⇒ 报红（文件级）',
+        [
+            ('.github/actions/corpus-verify-evil/action.yml', None, 'name: x\n'),
+        ],
+        True,
+        '本地 action 目录下有多余的目录',
+    ),
+    (
+        '收尾之十三 洞 3：真实 workflow 用自定义 runner 标签 ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '    runs-on: ubuntu-latest\n',
+             '    runs-on: my-runner\n'),
+        ],
+        True,
+        '不在 GitHub 托管标签白名单里',
     ),
 ]
 
@@ -3768,6 +4116,139 @@ def _build_specs() -> tuple:
     ))
 
 
+    # ⚠️ **收尾之十三：锚点 / 别名 / 本地动作 / runner 标签**（洞 1 ～ 洞 4 的自测）
+    # ⚠️ **为什么每条都要「重新生成文档块」**（M13 教训）：
+    #    不重新生成 ⇒ 文档清单会与被改坏的 workflow 对不上 ⇒ 报红的是**文档对账**
+    #    ⇒ 那条检查顺带抓住 ⇒ 改坏锚点检查时自测**不会红** ⇒ 自测没有牙齿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:\n", "  lint: &base_job\n", 1
+    )
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - lint\n", "", 1
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 级 YAML 锚点（lint: &base_job）⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = (
+        world["workflows"]["stage0.yml"] + "  alt-test: *base_job\n"
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "YAML 别名 job（alt-test: *base_job）⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "        env:\n          CM3_NEEDS_JSON:",
+        "      - &evil\n        uses: actions/github-script@v7\n"
+        "        env:\n          CM3_NEEDS_JSON:",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "步骤级 YAML 锚点（- &evil）⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "        run: python3 " + GUARD_REL + " --gate\n",
+        "        run: python3 " + GUARD_REL + " --gate\n"
+        "      - uses: " + ACTION_USES + "-evil\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "门禁 job 多一个前缀相似的本地 action ⇒ 报红",
+        world, True, "不在允许清单里的动作",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    name: ci-gate\n    runs-on: ubuntu-latest\n",
+        "    name: ci-gate\n    runs-on: my-runner\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "自定义 runner 标签（runs-on: my-runner）⇒ 报红",
+        world, True, "不在 GitHub 托管标签白名单里",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    name: ci-gate\n    runs-on: ubuntu-latest\n",
+        "    name: ci-gate\n    runs-on: ${{ matrix.os }}\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "runs-on 引用矩阵但矩阵里没有那个键 ⇒ 报红",
+        world, True, "取不到该键的取值",
+    ))
+
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "    - name: 重建语料并与入库契约逐文件比对",
+        "    - name: &n 重建语料并与入库契约逐文件比对",
+        1,
+    )
+    specs.append((
+        "复合 action 的步骤名里带锚点 ⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    # ⚠️ **收尾之十三 洞 3：矩阵备注里的 self-hosted ⇒ 报红**
+    # ⚠️ **为什么要有这一条**（M13 教训的又一次应用）：
+    #    收尾之十三 加了「runs-on 必须在托管标签白名单里」⇒ 「runs-on: self-hosted」
+    #    现在**两条检查都会报红** ⇒ 于是「self-hosted 全文检查」那条**没有牙齿了**
+    #    （改坏它时自测仍然全绿）⇒ 必须补一条**只有它能抓住**的场景：
+    #    self-hosted 出现在**不是 runs-on 取值**的地方（矩阵备注）⇒ 白名单看不见它。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:\n    name: lint\n    runs-on: ubuntu-latest\n",
+        "  lint:\n    name: lint\n    runs-on: ubuntu-latest\n"
+        "    strategy:\n      matrix:\n        include:\n"
+        "          - { os: ubuntu-latest, kind: self-hosted }\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "矩阵备注里出现 self-hosted ⇒ 只有全文检查能抓住",
+        world, True, "self-hosted",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4\n",
+        "      - uses: actions/checkout@v4\n      - {uses: *evil}\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "行内映射里藏别名（- {uses: *evil}）⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4\n",
+        "      - uses: actions/checkout@v4\n      - name: 带锚点的 with\n"
+        "        with: {script: &evil x}\n",
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "with 的行内映射里藏锚点（{script: &evil x}）⇒ 报红",
+        world, True, "YAML 锚点 / 别名",
+    ))
+
     return tuple(specs)
 
 
@@ -3905,12 +4386,38 @@ def _check_line_ending_protection_on_disk(root: Path) -> list[str]:
     return problems
 
 
-def _check_cm3_root_override_scripts(root: Path) -> list[str]:
-    """**仍以 CM3_ROOT 覆盖根的脚本数量**必须与守卫常量一致（七轮核验 F-10）。
+def _check_local_action_dirs(root: Path) -> list[str]:
+    """本地 action 目录集合必须**恰好**是允许清单里那一个。
 
-    ⚠️ **为什么要有这一层**：文档里手写「另 5 个守卫仍认 CM3_ROOT」⇒ 实测是 6 个
-       （4 个守卫 + 2 个变异套件）⇒ 手写数字**必然腐烂**⇒ 现在由守卫现算并对账。
-    ⚠️ **文档不复述这个数字** ⇒ 只指向本常量（同一事实多处复述 ⇒ 只有机器校验的那一处是契约值）。
+    ⚠️ **为什么要有这条**（第四十一轮收尾之十三 洞 2 实测）：
+       守卫只读 corpus-verify/action.yml ⇒ 本地 action 目录下**多出来的目录**
+       **无人检查** ⇒ 那份目录里的 action 可以被门禁 job 引用 ⇒ 报红。
+    """
+    actions_dir = root / ".github" / "actions"
+    if not actions_dir.is_dir():
+        return []
+    found = sorted(
+        item.name for item in actions_dir.iterdir() if item.is_dir()
+    )
+    extra = sorted(set(found) - set(ALLOWED_LOCAL_ACTION_DIRS))
+    if not extra:
+        return []
+    return [
+        "本地 action 目录下有多余的目录：" + "、".join(extra)
+        + "（允许：" + "、".join(ALLOWED_LOCAL_ACTION_DIRS) + "）"
+        + " ⇒ 守卫只读 corpus-verify ⇒ 多出来的目录**无人检查**"
+        + " ⇒ 那份 action 可以被门禁 job 引用 ⇒ 报红"
+    ]
+
+
+def _check_cm3_root_override_scripts(root: Path) -> list[str]:
+    """**仍以 CM3_ROOT 覆盖根的脚本集合**必须与守卫的允许清单**恰好一致**。
+
+    ⚠️ **为什么从「数字」改成「集合」**（第四十一轮收尾之十三 洞 4 实测）：
+       原来是一个**手写**常量 ⇒ 新增第 7 个认 CM3_ROOT 的脚本**并把常量改成 7**
+       ⇒ 守卫全绿 ⇒ 而那个常量名**不命中**条数契约的命名形态 ⇒ 没有任何机器看守它
+       ⇒ 现在改成集合对账：多一个 ⇒ 报红；少一个 ⇒ 报红；改清单 ⇒ diff 看得见是哪个脚本。
+    ⚠️ **文档不复述这个清单** ⇒ 只指向本常量（同一事实多处复述 ⇒ 只有机器校验的那一处是契约值）。
     """
     scripts_dir = root / "Scripts"
     if not scripts_dir.is_dir():
@@ -3925,14 +4432,25 @@ def _check_cm3_root_override_scripts(root: Path) -> list[str]:
             continue
         if any(pattern.search(source) for pattern in CM3_ROOT_OVERRIDE_PATTERNS):
             found.append(path.name)
-    if len(found) != CM3_ROOT_OVERRIDE_SCRIPTS:
-        return [
-            "仍以 CM3_ROOT 覆盖仓库根的脚本数量与守卫常量不一致（实际 "
-            + str(len(found)) + " 个：" + "、".join(found)
-            + "；常量 CM3_ROOT_OVERRIDE_SCRIPTS = " + str(CM3_ROOT_OVERRIDE_SCRIPTS)
-            + "）⇒ 文档里那个数字会腐烂 ⇒ 请同步常量（文档只指向常量、不复述数字）"
-        ]
-    return []
+    allowed = set(CM3_ROOT_OVERRIDE_ALLOWED_SCRIPTS)
+    actual = set(found)
+    extra = sorted(actual - allowed)
+    missing = sorted(allowed - actual)
+    problems: list[str] = []
+    if extra:
+        problems.append(
+            "仍以 CM3_ROOT 覆盖仓库根的脚本**不在守卫的允许清单里**："
+            + "、".join(extra)
+            + "（允许清单：" + "、".join(sorted(allowed)) + "）"
+            + " ⇒ 新脚本可以改根 ⇒ 请同步清单（清单逐个列出 ⇒ diff 里看得见）"
+        )
+    if missing:
+        problems.append(
+            "守卫的允许清单里有脚本已经不再以 CM3_ROOT 覆盖仓库根（清单已腐烂）："
+            + "、".join(missing)
+            + " ⇒ 请同步清单"
+        )
+    return problems
 
 
 def _check_self_test_is_live(root: Path) -> list[str]:
@@ -4008,6 +4526,7 @@ def check_repo(root: Path) -> list[str]:
     problems = check_world(world)
     problems.extend(_check_line_ending_protection_on_disk(root))
     problems.extend(_check_cm3_root_override_scripts(root))
+    problems.extend(_check_local_action_dirs(root))
     # ⚠️ **环境里还留着 CM3_ROOT ⇒ 报红**（第四十一轮独立核验五轮 F-1 实测）：
     #   守卫的根**只从脚本自身位置推导** ⇒ 这个变量**完全无效**
     #   ⇒ 留着它会让**审计者以为**守卫在看别的树 ⇒ 明着报红（fail-closed）。

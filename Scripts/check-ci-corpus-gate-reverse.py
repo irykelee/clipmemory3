@@ -288,7 +288,7 @@ MUTATIONS = (
         'Scripts/check-ci-corpus-gate.py',
         '        if _mentions_self_hosted(text):',
         '        if False:',
-        '自托管 runner',
+        '矩阵备注里出现 self-hosted',
         'self-test',
     ),
     (
@@ -363,7 +363,136 @@ MUTATIONS = (
         '个 run 步骤',
         'static',
     ),
+    (
+        'source',
+        'M23 收尾之十三 洞 1：workflow 的锚点 / 别名检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        for lineno, token in _yaml_anchor_alias_lines(text):\n',
+        '        for lineno, token in []:\n',
+        'job 级 YAML 锚点（lint: &base_job）',
+        'self-test',
+    ),
+    (
+        'source',
+        'M24 收尾之十三 洞 3：复合 action 的锚点检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        for lineno, token in _yaml_anchor_alias_lines(action_text):\n',
+        '        for lineno, token in []:\n',
+        '复合 action 的步骤名里带锚点',
+        'self-test',
+    ),
+    (
+        'source',
+        'M25 收尾之十三 洞 2：门禁 uses 白名单退回前缀匹配',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if uses in GATE_ALLOWED_USES_EXACT:\n',
+        '            if uses.startswith(ACTION_USES):\n',
+        '门禁 job 多一个前缀相似的本地 action',
+        'self-test',
+    ),
+    (
+        'source',
+        'M26 收尾之十三 洞 3：runs-on 标签白名单失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '            problems.extend(_runner_label_problems(name, job_id, block))\n',
+        '            pass\n',
+        '自定义 runner 标签（runs-on: my-runner）',
+        'self-test',
+    ),
+    (
+        'source',
+        'M27 收尾之十三 洞 4：CM3_ROOT 集合对账不再报「多出来的脚本」',
+        'Scripts/check-ci-corpus-gate.py',
+        '    if extra:\n        problems.append(\n            "仍以 CM3_ROOT 覆盖仓库根的脚本**不在守卫的允许清单里**："\n',
+        '    if False:\n        problems.append(\n            "仍以 CM3_ROOT 覆盖仓库根的脚本**不在守卫的允许清单里**："\n',
+        'F-10 多一个用 CM3_ROOT 覆盖根的脚本',
+        'self-test',
+    ),
+    (
+        'source',
+        'M28 收尾之十三 洞 2：本地 action 目录检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '    extra = sorted(set(found) - set(ALLOWED_LOCAL_ACTION_DIRS))\n',
+        '    extra = sorted(set(found) - set(found))\n',
+        '收尾之十三 洞 2：多出来的本地 action 目录',
+        'self-test',
+    ),
+    (
+        'file',
+        'W9 收尾之十三 洞 1：stage0.yml 里用 job 级锚点（整 job 对守卫隐形）',
+        '.github/workflows/stage0.yml',
+        '  lint:\n',
+        '  lint: &base_job\n',
+        'YAML 锚点 / 别名',
+        'static',
+    ),
+    (
+        'file',
+        'W10 收尾之十三 洞 1：design-guard.yml 里用 job 级锚点（另一个 workflow 也要覆盖）',
+        '.github/workflows/design-guard.yml',
+        '  main-window-layout:\n',
+        '  main-window-layout: &base_job\n',
+        'YAML 锚点 / 别名',
+        'static',
+    ),
+    (
+        'file',
+        'W11 收尾之十三 洞 2：门禁 job 引用前缀相似的本地 action',
+        '.github/workflows/stage0.yml',
+        '        run: python3 Scripts/check-ci-corpus-gate.py --gate\n',
+        '        run: python3 Scripts/check-ci-corpus-gate.py --gate\n      - uses: ./.github/actions/corpus-verify-evil\n',
+        '不在允许清单里的动作',
+        'static',
+    ),
+    (
+        'file',
+        'W12 收尾之十三 洞 3：workflow 用自定义 runner 标签',
+        '.github/workflows/stage0.yml',
+        '  lint:\n    name: fmt + clippy\n    runs-on: ubuntu-latest\n',
+        '  lint:\n    name: fmt + clippy\n    runs-on: my-runner\n',
+        '不在 GitHub 托管标签白名单里',
+        'static',
+    ),
+    (
+        'source',
+        'M29 收尾之十三 自查：行内映射内部的锚点 / 别名不再检查',
+        'Scripts/check-ci-corpus-gate.py',
+        '    out: list[str] = []\n    for _key, val in _inline_mapping_pairs(mapping).items():\n',
+        '    out: list[str] = []\n    for _key, val in []:\n',
+        '行内映射里藏别名（- {uses: *evil}）',
+        'self-test',
+    ),
+    (
+        'source',
+        'M30 收尾之十三 自查：值位是行内映射时不再看内部锚点',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if value.startswith("{"):\n                # ⚠️ **行内映射内部**的锚点 / 别名（收尾之十三 自查实测）\n                for token in _inline_anchor_tokens(value):\n',
+        '            if False:\n                for token in _inline_anchor_tokens(value):\n',
+        'with 的行内映射里藏锚点',
+        'self-test',
+    ),
 )
+
+
+def _expect_hit(out: str, expect: str, mode: str) -> bool:
+    """期望片段必须出现在**失败行**里（不是出现在输出别处的顺带字样）。
+
+    ⚠️ **为什么不能只做「expect in out」**（第四十一轮收尾之十三 Low 实测）：
+       自测模式的输出里**用例名**也含片段 ⇒ 片段可能在「别的用例名」上命中
+       ⇒ 归因偏粗 ⇒ 现在要求片段出现在**失败行**里：
+       · 自测模式 ⇒ 行首是「· 」（失败条目）
+       · 静态验收 ⇒ 行首是「  - 」（问题清单）
+    """
+    for line in out.splitlines():
+        if expect not in line:
+            continue
+        if mode == "self-test":
+            if line.startswith("· "):
+                return True
+            continue
+        if line.startswith("  - ") or line.startswith("- "):
+            return True
+    return False
 
 
 def main() -> int:
@@ -395,7 +524,7 @@ def main() -> int:
         with io.open(path, "w", encoding="utf-8") as handle:
             handle.write(text.replace(old, new, 1))
         rc, out = run_guard(root, mode)
-        hit = expect in out
+        hit = _expect_hit(out, expect, mode)
         ok = rc != 0 and hit
         print(("✅" if ok else "❌") + " " + label
               + " ⇒ rc=" + str(rc) + "，期望片段命中=" + str(hit))
