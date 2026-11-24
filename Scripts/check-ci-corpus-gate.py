@@ -76,6 +76,15 @@ GITATTRS_PROTECTED = ("fixtures/perf-10k/files.sha256",)
 #: 聚合门禁 job 必须注入的环境变量（⇒ 它真的知道上游 job 的结果）。
 GATE_ENV_VARS = ("CM3_NEEDS_JSON", "CM3_WORKFLOW_FILE")
 
+#: 门禁环境变量的**取值绑定**（必须逐字相等 ⇒ 伪造字面量不能让门禁永远绿）。
+#: ⚠️ **为什么连取值也要钉死**（第四十一轮独立核验四轮 F-1 实测）：
+#:    只查 key 名 ⇒ 门禁的输入可以被换成**伪造字面量**
+#:    ⇒ 门禁永远绿 ⇒ 本轮标题属性「任一 job 失败都能阻断合并」被一行改动废掉
+#:    ⇒ 而负责认证它的守卫**全绿** ⇒ 与 M-1..M-4 同族（守卫绿、机制被摘）。
+GATE_ENV_BINDINGS = {
+    "CM3_NEEDS_JSON": "${{ toJSON(needs) }}",
+}
+
 #: 聚合门禁 job 的 job 级 `if:` **必须恰好**是它。
 #: ⚠️ **为什么不能只做子串判定**（第四十一轮独立核验 Low-2 实测）：
 #:    子串判定放行了「always() && !cancelled()」⇒ 与本仓 fail-closed 口径不一致
@@ -86,7 +95,7 @@ GATE_JOB_IF_EXACT = "always()"
 GUARD_SELF_TEST_FLAG = "--self-test"
 
 #: 显式假值（YAML 1.1：false / no / off / 0 / n / nil / null）。
-FALSE_TOKENS = ("false", "no", "off", "0", "n", "nil", "null")
+FALSE_TOKENS = ("false", "no", "off", "0", "n", "nil", "null", "~")
 
 #: 守卫在 CI 里的**验收模式**命令（静态验收；必须**逐字**是这一条）。
 GUARD_RUN_EXACT = "python3 " + GUARD_REL
@@ -318,6 +327,34 @@ def _normalize_command(text: str) -> str:
     return " ".join(joined.split())
 
 
+def _action_using(text: str) -> str:
+    """复合 action 的 runs.using 的**取值**（逐行解析 ⇒ 注释不算）。
+
+    ⚠️ **为什么不能用子串**（第四十一轮独立核验四轮 F-3 实测）：
+       「using: composite 这段文本在不在」⇒ 注释里写一行就能骗过
+       ⇒ 守卫**从未真正验证** runs.using ⇒ action 可能根本不是复合 action
+       ⇒ 每个 job 用的可能是另一套东西 ⇒ 判据从未执行而守卫全绿。
+    """
+    lines = text.splitlines()
+    in_runs = False
+    for line in lines:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if not in_runs:
+            if stripped.strip() == "runs:" and indent == 0:
+                in_runs = True
+            continue
+        if indent <= 0:
+            break
+        if indent == 2:
+            match = _KEY_RE.match(stripped)
+            if match and match.group("key") == "using":
+                return match.group("val").strip().strip("'" + chr(34))
+    return ""
+
+
 def _action_steps(text: str) -> list[dict]:
     """复合 action 里 `runs.steps` 的**每一步**（步级 ⇒ 步骤的 `if:` / `continue-on-error:` 都看得见）。
 
@@ -337,26 +374,15 @@ def _action_steps(text: str) -> list[dict]:
 
 
 def _action_run_commands(text: str) -> list[str]:
-    """复合 action 里每个 run 步骤的**命令正文**（块标量感知）。
+    """复合 action 的 **runs.steps 内**每个 run 步骤的命令正文。
 
-    ⚠️ 为什么要单独收：action 里的判据命令写成块标量时，`run: |` 那一行
-       **本身不含命令** ⇒ 只看那一行 ⇒ 退出码吞码检查会以为「这里没有命令」。
+    ⚠️ **为什么只收 steps 里的**（第四十一轮独立核验四轮 F-2 实测）：
+       原来扫**整个文件**的 run 键 ⇒ 把判据命令挪到 runs.pre 块里
+       （composite action 的 schema 里**没有** pre ⇒ 那段根本不会被执行）
+       守卫仍然「找到了逐字相等的判据命令」⇒ 绿 ⇒ 而判据从未跑过
+       ⇒ 命令收集与步级检查**必须是同一个范围** ⇒ 这里只收 runs.steps。
     """
-    lines = text.splitlines()
-    out: list[str] = []
-    idx = 0
-    while idx < len(lines):
-        match = _RUN_RE.match(_strip_comment(lines[idx]))
-        if match:
-            value = match.group("cmd").strip()
-            if value in BLOCK_SCALAR_MARKERS:
-                body, idx = _block_scalar_body(lines, idx)
-                out.append(body)
-                continue
-            if value:
-                out.append(value)
-        idx += 1
-    return out
+    return [step["run"] for step in _action_steps(text) if step["run"]]
 
 
 def _job_steps(block: list[str]) -> list[dict]:
@@ -462,6 +488,30 @@ def _job_env_keys(block: list[str]) -> set[str]:
     return keys
 
 
+def _gate_env_expected(var: str, workflow_name: str) -> str:
+    """门禁环境变量的**期望取值**（逐字比对的基准）。"""
+    if var == "CM3_WORKFLOW_FILE":
+        return WORKFLOW_DIR + "/" + workflow_name
+    return GATE_ENV_BINDINGS.get(var, "")
+
+
+def _env_values(text: str, var: str) -> list[str]:
+    """文件里某个环境变量的**全部取值**（任何缩进 ⇒ job 级 / 步骤级 / workflow 级都算）。
+
+    ⚠️ **为什么要取值而不只是名字**（第四十一轮独立核验四轮 F-1 实测）：
+       只查 key 名 ⇒ 门禁的 CM3_NEEDS_JSON 可以被换成**伪造字面量**
+       ⇒ 门禁永远绿 ⇒ 本轮标题属性「任一 job 失败都能阻断合并」被一行改动废掉
+       ⇒ 而守卫**全绿** ⇒ 所以这里把取值收上来 ⇒ 必须逐字等于期望值。
+    """
+    pattern = re.compile(r"^[ 	]*" + re.escape(var) + r":[ 	]*(?P<val>.*)$")
+    out: list[str] = []
+    for line in text.splitlines():
+        match = pattern.match(_strip_comment(line))
+        if match:
+            out.append(match.group("val").strip().strip("'" + chr(34)))
+    return out
+
+
 def _gitattributes_protects(text: str, rel: str) -> bool:
     """`.gitattributes` 里有没有一行真的把 `rel` 标成 `-text`。
 
@@ -512,8 +562,13 @@ def check_world(world: dict) -> list[str]:
     if action_text is None:
         problems.append("复合 action 缺失或读不出来：" + ACTION_REL)
     else:
-        if "using: composite" not in action_text:
-            problems.append("复合 action 没有声明「using: composite」⇒ 它不是一个可被 uses 的复合 action")
+        using = _action_using(action_text)
+        if using != "composite":
+            problems.append(
+                "复合 action 的 runs.using 必须**恰好**是「composite」"
+                + "（实际：「" + (using or "（没有声明）") + "」）"
+                + " ⇒ 它不是一个可被 uses 的复合 action ⇒ 判据可能从未执行"
+            )
         # ⚠️ **判据命令必须是「恰好那一条」**（第四十一轮独立核验三轮 Medium-3 实测）：
         #   「文本里有这三个片段」挡不住**诱饵**：把真实验证换成 no-op、
         #   再加一个只 `echo` 三个片段的步骤 ⇒ 守卫照样绿而语料从未被校验。
@@ -713,6 +768,30 @@ def check_world(world: dict) -> list[str]:
                     name + " 的聚合门禁 job 没有注入环境变量「" + var + "」"
                     + " ⇒ 它拿不到上游 job 的结果 ⇒ 门禁失效"
                 )
+                continue
+            # ⚠️ **取值必须逐字相等**（第四十一轮独立核验四轮 F-1/F-4 实测）：
+            #   只查 key 名 ⇒ 门禁的输入可以被换成**伪造字面量**
+            #   ⇒ 门禁永远绿 ⇒ 本轮标题属性「任一 job 失败都能阻断合并」被一行改动废掉
+            #   ⇒ 而负责认证它的守卫**全绿** ⇒ 所以取值也必须钉死。
+            values = _env_values(workflows[name], var)
+            expected_value = _gate_env_expected(var, name)
+            if not values:
+                problems.append(
+                    name + " 的聚合门禁 job 没有给环境变量「" + var + "」**赋值**"
+                    + " ⇒ 门禁拿不到上游 job 的结果 ⇒ 门禁失效"
+                )
+            elif len(set(values)) > 1:
+                problems.append(
+                    name + " 的环境变量「" + var + "」有多处取值："
+                    + "、".join(values)
+                    + " ⇒ 取值可被别处覆盖 ⇒ 门禁输入不可信 ⇒ 门禁失效"
+                )
+            elif values[0] != expected_value:
+                problems.append(
+                    name + " 的环境变量「" + var + "」的取值必须**恰好**是「"
+                    + expected_value + "」（实际：「" + values[0] + "」）"
+                    + " ⇒ 伪造输入可以让门禁永远绿 ⇒ 「任一 job 失败都能阻断合并」被静默废掉"
+                )
 
     # ④ 守卫自己必须真的在 CI 里被调用（否则它只是本地脚本）
     invoked = False
@@ -846,6 +925,9 @@ _GITATTRS_TEXT = (
 def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
              gate_if: str = "always()", gate_run: str | None = None,
              gate_env: tuple[str, ...] = GATE_ENV_VARS,
+             gate_env_values: dict[str, str] | None = None,
+             workflow_name: str = "stage0.yml",
+             corpus_continue_on_error_value: str | None = None,
              gate_run_if: str = "", corpus_if: str = "",
              corpus_first: bool = False, duplicate_gate: bool = False,
              corpus_continue_on_error: bool = False,
@@ -887,7 +969,10 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
         if corpus_if:
             corpus_lines.append("        if: " + corpus_if)
         if corpus_continue_on_error:
-            corpus_lines.append("        continue-on-error: true")
+            value = corpus_continue_on_error_value
+            if value is None:
+                value = "true"
+            corpus_lines.append("        continue-on-error: " + value)
         if corpus_first:
             lines.extend(corpus_lines)
             lines.append("      - uses: actions/checkout@v4")
@@ -898,8 +983,16 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
             if job_id == GATE_JOB_ID:
                 if gate_env:
                     lines.append("        env:")
+                    defaults = {
+                        "CM3_NEEDS_JSON": "${{ toJSON(needs) }}",
+                        "CM3_WORKFLOW_FILE": WORKFLOW_DIR + "/" + workflow_name,
+                    }
+                    overrides = gate_env_values or {}
                     for var in gate_env:
-                        lines.append("          " + var + ": x")
+                        lines.append(
+                            "          " + var + ": "
+                            + overrides.get(var, defaults.get(var, "x"))
+                        )
                 run = gate_run if gate_run is not None else "python3 " + GUARD_REL + " --gate"
                 if guard_self_test_only:
                     run = run + " " + GUARD_SELF_TEST_FLAG
@@ -950,12 +1043,12 @@ def _base_world() -> dict:
         {"id": "lint"},
         {"id": "corpus-verify"},
         {"id": GATE_JOB_ID},
-    ])
+    ], workflow_name="stage0.yml")
     design = _wf_text([
         {"id": "main-window-layout"},
         {"id": "token-contrast"},
         {"id": GATE_JOB_ID},
-    ])
+    ], workflow_name="design-guard.yml")
     workflows = {"stage0.yml": stage0, "design-guard.yml": design}
     return {
         "action": _ACTION_TEXT,
@@ -972,6 +1065,373 @@ def _clone_world(world: dict) -> dict:
         "workflows": dict(world["workflows"]),
         "doc": world["doc"],
     }
+
+
+
+#: **文件级**突变装置（第四十一轮收尾之五新增）。
+#: ⚠️ **为什么必须入库**（第四十一轮独立核验四轮实测）：
+#:    此前「仓库外副本 + 31 种绕过形态」这套证据只存在于**一次性外部运行**里
+#:    ⇒ 审阅者无法复现 ⇒ 「守卫在真实文件层有牙齿」在仓内**没有可复跑的产物**。
+#:    ⇒ 现在它是守卫自测的一部分（--self-test ⇒ CI 已经在跑 ⇒ 每次推送都验）。
+
+
+def _make_fs_repo() -> str:
+    """在临时目录里造一份**最小**仓库副本（只含守卫读得到的东西 ⇒ 快）。"""
+    tmp = tempfile.mkdtemp(prefix="cm3-ci-gate-repo-")
+    for rel in (GITATTRS_REL, DOC_REL, GUARD_REL, ACTION_REL):
+        src = ROOT / rel
+        dst = os.path.join(tmp, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+    workflow_dir = ROOT / WORKFLOW_DIR
+    if workflow_dir.is_dir():
+        shutil.copytree(str(workflow_dir), os.path.join(tmp, WORKFLOW_DIR))
+    # 最小 git 仓库（⇒ 换行保护能问 git ⇒ 与 CI 同形）
+    subprocess.run(["git", "init", "-q", tmp], capture_output=True, text=True)
+    return tmp
+
+
+def _fs_mutation_case(mutations: list, expect_red: bool, expect_substr: str | None):
+    """跑一个**文件级**突变用例（改坏真实文件 ⇒ 守卫必须报红）。"""
+
+    def _run() -> tuple[bool, str]:
+        root = _make_fs_repo()
+        try:
+            for rel, old, new in mutations:
+                path = os.path.join(root, rel)
+                if old is None:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w", encoding="utf-8") as handle:
+                        handle.write(new)
+                    continue
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                if old not in text:
+                    return False, "前提不成立：" + rel + " 里找不到 " + repr(old[:40])
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text.replace(old, new, 1))
+            proc = subprocess.run(
+                [sys.executable, "-B", os.path.join(root, GUARD_REL)],
+                capture_output=True, text=True, cwd=root,
+                env=dict(os.environ, CM3_ROOT=root, PYTHONDONTWRITEBYTECODE="1"),
+            )
+            out = proc.stdout + proc.stderr
+            red = proc.returncode != 0
+            if red != expect_red:
+                return False, (
+                    "期望" + ("报红" if expect_red else "绿")
+                    + "，实际 rc=" + str(proc.returncode)
+                    + "：" + out.replace(chr(10), " / ")[:400]
+                )
+            if expect_substr is not None and expect_substr not in out:
+                return False, (
+                    "报红了但理由不对（期望含「" + expect_substr + "」）：" + out[:400]
+                )
+            return True, ""
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    return _run
+
+_FS_MUTATION_CASES = [
+    (
+        '00 反向对照：没改坏的副本必须绿',
+        [],
+        False,
+        None,
+    ),
+    (
+        '01 删掉 .gitattributes 的 -text 属性行',
+        [
+            ('.gitattributes', 'fixtures/perf-10k/files.sha256 -text', '# 属性行被删了'),
+        ],
+        True,
+        '属性行',
+    ),
+    (
+        '02 根 .gitattributes 用 !text 取反',
+        [
+            ('.gitattributes', 'fixtures/perf-10k/files.sha256 -text', 'fixtures/perf-10k/files.sha256 -text\nfixtures/perf-10k/files.sha256 !text'),
+        ],
+        True,
+        '!text',
+    ),
+    (
+        '03 受保护目录下塞第二个 .gitattributes',
+        [
+            ('fixtures/perf-10k/.gitattributes', None, '* text\n'),
+        ],
+        True,
+        '另一个 .gitattributes',
+    ),
+    (
+        '04 受保护目录下塞第二个 .gitattributes（git 权威核对也在场）',
+        [
+            ('fixtures/perf-10k/.gitattributes', None, '* text\n'),
+        ],
+        True,
+        'git 报告',
+    ),
+    (
+        '05 判据步骤带 continue-on-error',
+        [
+            ('.github/workflows/stage0.yml', '      - uses: ./.github/actions/corpus-verify\n      - name: 安装钉死的工具链（rust-toolchain.toml）', '      - uses: ./.github/actions/corpus-verify\n        continue-on-error: true\n      - name: 安装钉死的工具链（rust-toolchain.toml）'),
+        ],
+        True,
+        'continue-on-error',
+    ),
+    (
+        '06 门禁 job 级 continue-on-error',
+        [
+            ('.github/workflows/stage0.yml', '    if: always()\n    # ⚠️ **列全所有上游 job**', '    if: always()\n    continue-on-error: true\n    # ⚠️ **列全所有上游 job**'),
+        ],
+        True,
+        'continue-on-error',
+    ),
+    (
+        '07 门禁断言命令用 || true 吞退出码',
+        [
+            ('.github/workflows/stage0.yml', 'run: python3 Scripts/check-ci-corpus-gate.py --gate', 'run: python3 Scripts/check-ci-corpus-gate.py --gate || true'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '08 复合 action 的判据用 || true',
+        [
+            ('.github/actions/corpus-verify/action.yml', 'python3 Scripts/stage0-corpus.py verify \\\n', 'python3 Scripts/stage0-corpus.py verify || true \\\n'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '09 复合 action 的步骤带 continue-on-error',
+        [
+            ('.github/actions/corpus-verify/action.yml', '    - name: 重建语料并与入库契约逐文件比对', '    - name: 重建语料并与入库契约逐文件比对\n      continue-on-error: true'),
+        ],
+        True,
+        'continue-on-error',
+    ),
+    (
+        '10 非门禁 job 带 job 级 if',
+        [
+            ('.github/workflows/stage0.yml', '  corpus-verify:\n    # ⚠️ 性能语料是**契约**', '  corpus-verify:\n    if: false\n    # ⚠️ 性能语料是**契约**'),
+        ],
+        True,
+        'job 级条件',
+    ),
+    (
+        '11 门禁 if 不是恰好 always()',
+        [
+            ('.github/workflows/stage0.yml', '    if: always()\n    # ⚠️ **列全所有上游 job**', '    if: always() && !cancelled()\n    # ⚠️ **列全所有上游 job**'),
+        ],
+        True,
+        '必须**恰好**',
+    ),
+    (
+        '12 CI 上只剩 --self-test 调用（两个 workflow 都只剩自测）',
+        [
+            ('.github/workflows/stage0.yml', 'run: python3 Scripts/check-ci-corpus-gate.py\n', 'run: python3 Scripts/check-ci-corpus-gate.py --self-test\n'),
+            ('.github/workflows/stage0.yml', 'run: python3 Scripts/check-ci-corpus-gate.py --gate', 'run: python3 Scripts/check-ci-corpus-gate.py --gate --self-test'),
+            ('.github/workflows/design-guard.yml', 'run: python3 Scripts/check-ci-corpus-gate.py --gate', 'run: python3 Scripts/check-ci-corpus-gate.py --gate --self-test'),
+        ],
+        True,
+        '验收模式',
+    ),
+    (
+        '13 判据步骤被 if: false 跳过（回归）',
+        [
+            ('.github/workflows/stage0.yml', '      - uses: ./.github/actions/corpus-verify\n      - name: 安装钉死的工具链（rust-toolchain.toml）', '      - uses: ./.github/actions/corpus-verify\n        if: false\n      - name: 安装钉死的工具链（rust-toolchain.toml）'),
+        ],
+        True,
+        '不许被跳过',
+    ),
+    (
+        '14 某 job 删掉判据（回归）',
+        [
+            ('.github/workflows/stage0.yml', '      - uses: ./.github/actions/corpus-verify\n      - name: 安装钉死的工具链（rust-toolchain.toml）', '      - name: 安装钉死的工具链（rust-toolchain.toml）'),
+        ],
+        True,
+        '没有接语料判据',
+    ),
+    (
+        '15 门禁 needs 漏一个上游（回归）',
+        [
+            ('.github/workflows/stage0.yml', '      - doc-contracts\n', ''),
+        ],
+        True,
+        'needs **漏了**',
+    ),
+    (
+        '16 action 的判据被注释掉（回归）',
+        [
+            ('.github/actions/corpus-verify/action.yml', '        python3 Scripts/stage0-corpus.py verify', '        # python3 Scripts/stage0-corpus.py verify'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '17 文档 job 清单多一个（回归）',
+        [
+            ('AGENTS.md', '`ci-gate`\n<!-- cm3-ci-jobs:stage0.yml:end -->', '`ci-gate` / `幽灵-job`\n<!-- cm3-ci-jobs:stage0.yml:end -->'),
+        ],
+        True,
+        '多余的 job',
+    ),
+    (
+        '18 门禁断言命令用 ; true 吞退出码',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: python3 Scripts/check-ci-corpus-gate.py --gate ; true'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '19 门禁断言命令用 || : 吞退出码',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: python3 Scripts/check-ci-corpus-gate.py --gate || :'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '20 门禁断言命令用 || exit 0 吞退出码',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: python3 Scripts/check-ci-corpus-gate.py --gate || exit 0'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '21 门禁断言命令用 ; exit 0 吞退出码',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: python3 Scripts/check-ci-corpus-gate.py --gate ; exit 0'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '22 门禁断言写成块标量 + if: false',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        if: false\n        run: |\n          python3 Scripts/check-ci-corpus-gate.py --gate'),
+        ],
+        True,
+        '那盏红灯',
+    ),
+    (
+        '23 门禁断言写成块标量 + continue-on-error',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        continue-on-error: true\n        run: |\n          python3 Scripts/check-ci-corpus-gate.py --gate'),
+        ],
+        True,
+        'continue-on-error',
+    ),
+    (
+        '24 continue-on-error 用 YAML 1.1 的 yes 写法',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        continue-on-error: yes\n        run: python3 Scripts/check-ci-corpus-gate.py --gate'),
+        ],
+        True,
+        'continue-on-error',
+    ),
+    (
+        '25 复合 action 的判据用 ; true 吞退出码',
+        [
+            ('.github/actions/corpus-verify/action.yml', '          --files fixtures/perf-10k/files.sha256', '          --files fixtures/perf-10k/files.sha256 ; true'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '26 门禁断言命令被管道吞掉退出码',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: python3 Scripts/check-ci-corpus-gate.py --gate | cat'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '27 门禁断言用 set +e 包装（不含运算符也吞码）',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: |\n          set +e\n          python3 Scripts/check-ci-corpus-gate.py --gate\n          exit 0'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '28 门禁断言用 if…then…fi 包装',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: |\n          if python3 Scripts/check-ci-corpus-gate.py --gate\n          then\n            echo gate-passed\n          fi'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '29 门禁断言只剩 echo 诱饵（守卫在 CI 上根本没跑）',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: |\n          echo "python3 Scripts/check-ci-corpus-gate.py --gate"'),
+        ],
+        True,
+        '恰好',
+    ),
+    (
+        '30 复合 action 的步骤带 if: false',
+        [
+            ('.github/actions/corpus-verify/action.yml', '    - name: 重建语料并与入库契约逐文件比对', '    - name: 重建语料并与入库契约逐文件比对\n      if: false'),
+        ],
+        True,
+        '条件',
+    ),
+    (
+        '31 复合 action 的判据只剩 echo 诱饵',
+        [
+            ('.github/actions/corpus-verify/action.yml', '        python3 Scripts/stage0-corpus.py verify \\\n          --manifest fixtures/perf-10k/manifest.json \\\n          --files fixtures/perf-10k/files.sha256', '        echo "python3 Scripts/stage0-corpus.py verify --manifest fixtures/perf-10k/manifest.json --files fixtures/perf-10k/files.sha256"'),
+        ],
+        True,
+        '恰好',
+    ),    (
+        'F-1 门禁的 CM3_NEEDS_JSON 被换成伪造字面量（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '          CM3_NEEDS_JSON: ${{ toJSON(needs) }}', '          CM3_NEEDS_JSON: \'{"lint":{"result":"success"}}\''),
+        ],
+        True,
+        '取值必须**恰好**',
+    ),
+    (
+        'F-1b 门禁的 CM3_WORKFLOW_FILE 指向别的 workflow（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '          CM3_WORKFLOW_FILE: .github/workflows/stage0.yml', '          CM3_WORKFLOW_FILE: .github/workflows/design-guard.yml'),
+        ],
+        True,
+        '取值必须**恰好**',
+    ),
+    (
+        'F-2 判据命令被挪进 runs.pre 块（文件级）',
+        [
+            ('.github/actions/corpus-verify/action.yml', 'runs:\n  using: composite\n', 'runs:\n  using: composite\n  pre:\n    - run: python3 Scripts/stage0-corpus.py verify --manifest fixtures/perf-10k/manifest.json --files fixtures/perf-10k/files.sha256\n'),
+            ('.github/actions/corpus-verify/action.yml', '      run: |\n        python3 Scripts/stage0-corpus.py verify \\\n          --manifest fixtures/perf-10k/manifest.json \\\n          --files fixtures/perf-10k/files.sha256\n', '      run: |\n        echo 语料校验已被挪到 runs.pre（composite action 不会执行它）\n'),
+        ],
+        True,
+        '没有含判据片段的命令',
+    ),
+    (
+        'F-3 runs.using 被注释里的 composite 骗过（文件级）',
+        [
+            ('.github/actions/corpus-verify/action.yml', '  using: composite\n', '  # using: composite\n  using: docker\n'),
+        ],
+        True,
+        'runs.using 必须**恰好**',
+    ),
+    (
+        'F-5 continue-on-error 写成 ~（YAML null）⇒ 不报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '      - uses: ./.github/actions/corpus-verify\n      - name: 安装钉死的工具链（rust-toolchain.toml）', '      - uses: ./.github/actions/corpus-verify\n        continue-on-error: ~\n      - name: 安装钉死的工具链（rust-toolchain.toml）'),
+        ],
+        False,
+        None,
+    ),
+
+]
 
 
 def _build_fs_specs() -> tuple:
@@ -999,7 +1459,10 @@ def _build_fs_specs() -> tuple:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    return (("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered),)
+    specs = [("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered)]
+    for case_name, mutations, expect_red, expect_substr in _FS_MUTATION_CASES:
+        specs.append((case_name, _fs_mutation_case(mutations, expect_red, expect_substr)))
+    return tuple(specs)
 
 
 def _build_specs() -> tuple:
@@ -1362,6 +1825,65 @@ def _build_specs() -> tuple:
         gate_run_continue_on_error_value="0",
     )
     specs.append(("continue-on-error 写成 0（YAML 假值）⇒ 不报红", world, False, None))
+
+    # ⚠️ **F-1：门禁输入被换成伪造字面量**（第四十一轮独立核验四轮 F-1 实测）
+    fake_json = ("{" + chr(34) + "lint" + chr(34) + ":{" + chr(34)
+                 + "result" + chr(34) + ":" + chr(34) + "success" + chr(34) + "}}")
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_env_values={"CM3_NEEDS_JSON": fake_json})
+    specs.append(("门禁的 CM3_NEEDS_JSON 被换成伪造字面量 ⇒ 报红", world, True, "取值必须**恰好**"))
+
+    # ⚠️ **F-1b：CM3_WORKFLOW_FILE 指向别的 workflow**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_env_values={"CM3_WORKFLOW_FILE": WORKFLOW_DIR + "/design-guard.yml"})
+    specs.append(("门禁的 CM3_WORKFLOW_FILE 指向别的 workflow ⇒ 报红", world, True, "取值必须**恰好**"))
+
+    # ⚠️ **F-2：判据命令被挪进 runs.pre 块**（composite action 没有 pre ⇒ 不会被执行）
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "    - name: 重建语料并与入库契约逐文件比对" + chr(10)
+        + "      run: |" + chr(10)
+        + "        python3 Scripts/stage0-corpus.py verify " + chr(92) + chr(10)
+        + "          --manifest fixtures/perf-10k/manifest.json " + chr(92) + chr(10)
+        + "          --files fixtures/perf-10k/files.sha256" + chr(10),
+        "    - name: 空步骤" + chr(10),
+        1,
+    ).replace(
+        "  steps:" + chr(10),
+        "  pre:" + chr(10)
+        + "    - run: python3 Scripts/stage0-corpus.py verify"
+        + " --manifest fixtures/perf-10k/manifest.json"
+        + " --files fixtures/perf-10k/files.sha256" + chr(10)
+        + "  steps:" + chr(10),
+        1,
+    )
+    specs.append(("判据命令被挪进 runs.pre 块 ⇒ 报红", world, True, "没有含判据片段的命令"))
+
+    # ⚠️ **F-3：注释里的 using: composite 骗过子串判定**
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "  using: composite" + chr(10),
+        "  # using: composite" + chr(10) + "  using: docker" + chr(10),
+        1,
+    )
+    specs.append(("runs.using 被注释里的 composite 骗过 ⇒ 报红", world, True, "runs.using 必须**恰好**"))
+
+    # ⚠️ **F-5：continue-on-error 写成 ~（YAML null）⇒ 不报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], corpus_continue_on_error=True, corpus_continue_on_error_value="~")
+    specs.append(("continue-on-error 写成 ~（YAML null）⇒ 不报红", world, False, None))
 
     return tuple(specs)
 

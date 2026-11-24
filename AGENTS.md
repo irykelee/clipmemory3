@@ -485,13 +485,13 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（49 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=49 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（91 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=91 -->
 >
-> ⚠️ **三轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
+> ⚠️ **四轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
 >   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——
 >      ⇒ **不再用黑名单**（黑名单只覆盖子类：`set +e` / `if … then … fi` / `echo` 诱饵**不含任何运算符**照样逃逸）⇒ 改为**允许清单**；
 >   ② **门禁断言命令必须逐字等于** `python3 Scripts/check-ci-corpus-gate.py --gate` ⇒ 同上（`--self-test` 与 echo 诱饵都不算数）；
->   ③ **复合 action 的判据命令必须逐字等于**那一条 ⇒ 且**每个 action 步骤**的 `if:` / `continue-on-error:` 一律报红（步级解析）；
+>   ③ **复合 action 的判据命令必须逐字等于**那一条 ⇒ 且**`runs.steps` 内每个步骤**的 `if:` / `continue-on-error:` 一律报红（步级解析；`runs.steps` **之外**的命令不认 ⇒ 见 ⑬）；
 >   ④ `continue-on-error` 非显式假值（`true` / `yes` / `on` / 表达式）（判据步骤 / 门禁断言 / 门禁 job 级 / action 步骤级 / 非门禁 job 级）⇒ 一律报红；
 >   ⑤ 非门禁 job 的 **job 级** `if:` / `continue-on-error:` ⇒ 报红（整个 job 可能被跳过 ⇒ 它的判据永不执行）；
 >   ⑥ 门禁 job 的 `if:` 必须**恰好**是 `always()`（多一个条件也报红）；
@@ -500,12 +500,24 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >   ⑨ 换行保护**问 git**（`git check-attr text` 必须是 `unset`）⇒ 权威判据；
 >   ⑩ CI 上只剩 `--self-test` 调用（静态验收从未在 CI 执行）⇒ 报红；
 >   ⑪ 步骤解析**块标量感知**（`run: |` 的正文也要收进来）⇒ 写成块标量藏 `if:` / `continue-on-error:` 也会被抓。
+>   ⑫ **门禁环境变量的取值必须逐字相等**（`CM3_NEEDS_JSON` = `${{ toJSON(needs) }}`、
+>      `CM3_WORKFLOW_FILE` = 本 workflow 路径）⇒ **只查 key 名是不够的**（四轮核验 F-1）：
+>      门禁输入可以被换成**伪造字面量** ⇒ 门禁永远绿 ⇒ 本轮标题属性被一行改动废掉；
+>   ⑬ **判据命令的收集范围 = `runs.steps`**（四轮核验 F-2）⇒ 命令收集与步级检查**必须同范围**
+>      ⇒ 挪到 `runs.pre` 块里（composite action 根本没有 pre）⇒ 报红；
+>   ⑭ **`runs.using` 逐行取值**（四轮核验 F-3）⇒ 注释里写一行 `using: composite` 骗不过去；
+>   ⑮ **文件级突变装置已入库**（四轮核验要求）⇒ 「仓库外副本 + 31 种绕过形态」
+>      从**一次性外部运行**变成守卫自测的一部分 ⇒ **CI 每次推送都在跑** ⇒ 审阅者可复现。
 > ⇒ ⚠️ **残余缺口（如实登记）**：
 >   · **非 git 工作树**的纯文件副本里，⑨ 跑不了 ⇒ 退化为文本判据（⑦⑧ 仍在）
 >     ⇒ **具体逃逸形态**：`**/*.sha256 text` 这类**后行覆盖**写法在纯文件副本里不被发现
 >       （只有 git 权威核对看得见它）⇒ 权威核对只在 CI（永远是 git 检出）里发生；
 >   · **允许清单偏严（误报不是漏报）**：像 `2>&1` / `&>/dev/null` 这类**保留退出码**的写法也会被报红
 >     ⇒ 代价：改判据时得写成逐字那一条；收益：不留逃逸面；
+>   · **静态层看不见 GitHub runner 的真实语义**（四轮核验如实登记）：例如步骤级 `if:` 为**空值**时
+>     runner 到底是执行还是跳过，守卫按「无条件」处理 ⇒ 若是跳过，这是一条**未证实的漏报方向**；
+>   · **`runs.pre` 这类 schema 外字段在 composite action 里的真实运行时形态未实证**
+>     ⇒ 但守卫的**静态层已堵**（判据命令不在 `runs.steps` ⇒ 直接报红）；
 >   · 文档里复述的**语料实测数字**（`corpus_sha256` 等）与 **README 正文里的 job id**
 >     **仍未被机器对账**（前轮遗留；机器绑定的只有上面那两块 `cm3-ci-jobs:*` 清单块）。
 
