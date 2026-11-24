@@ -46,7 +46,8 @@ from pathlib import Path
 #:    ⇒ 与「伪造门禁输入」同族（机器看不见 ⇒ 改动无声）。
 #:    ⇒ 现在守卫只能审**自己所在的树**（FS 装置把守卫脚本**复制**进副本里跑
 #:    ⇒ 根自动指向副本 ⇒ 仍然可测）。
-ROOT = Path(__file__).resolve().parents[1]
+#: N-3：resolve() 会跟随符号链接 ⇒ 守卫会审链接目标所在的树 ⇒ 改用 absolute()。
+ROOT = Path(__file__).absolute().parents[1]
 
 #: 复合 action 的路径（**判据的单一真源**）。
 ACTION_REL = ".github/actions/corpus-verify/action.yml"
@@ -131,7 +132,14 @@ PROTECTED_DIR_PREFIX = "fixtures/"
 WORKFLOW_DIR = ".github/workflows"
 
 #: 代码变更类触发器（CI 必须在**代码变更时**跑 ⇒ 否则门禁形同虚设）。
-CODE_CHANGE_TRIGGERS = frozenset(("push", "pull_request", "merge_group"))
+CODE_CHANGE_TRIGGERS = frozenset((
+    "push", "pull_request", "merge_group", "pull_request_target",
+))
+
+#: RISKY_TRIGGER_FILTERS：会让「代码变更时 CI 不跑」成立的触发器过滤器（六轮核验 N-1）。
+RISKY_TRIGGER_FILTERS = frozenset((
+    "paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore",
+))
 
 
 # ── 纯文本解析（**不依赖 PyYAML**）────────────────────────────────────────────
@@ -142,6 +150,7 @@ _RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
 _NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
 _STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 _KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+_ON_KEY_RE = re.compile(r"^[ \t]*(?P<key>[^:\s][^:]*?)[ \t]*:[ \t]*(?P<val>.*)$")
 _IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
 _CONTINUE_RE = re.compile(r"^    continue-on-error:[ \t]*(?P<value>.*)$")
 
@@ -394,6 +403,30 @@ def _action_run_commands(text: str) -> list[str]:
     return [step["run"] for step in _action_steps(text) if step["run"]]
 
 
+def _step_context_problems(name: str, job_id: str, step: dict) -> list[str]:
+    """步骤的**执行上下文**问题（working-directory / 步骤级 PATH）。
+
+    ⚠️ **为什么命令逐字对了还不够**（第四十一轮独立核验六轮 N-2 实测）：
+       working-directory 把 cwd 挪走 ⇒ 同一个命令跑的是**另一个目录**里的
+       另一个程序；步骤级 env 覆盖 PATH 换掉解释器 ⇒ 同理。
+       ⇒ 两者都能让「逐字相同的判据命令」**执行别的东西** ⇒ 而守卫静态层看不见。
+    """
+    out: list[str] = []
+    working_directory = step.get("working-directory", "")
+    if working_directory:
+        out.append(
+            name + " 的 job「" + job_id + "」的步骤带了 working-directory: "
+            + working_directory
+            + " ⇒ 命令的**执行目录**被改写 ⇒ 逐字相同的命令也可能跑的是别的东西 ⇒ 报红"
+        )
+    if "PATH" in step.get("env", set()):
+        out.append(
+            name + " 的 job「" + job_id + "」的步骤在 env 里覆盖了 PATH"
+            + " ⇒ 解释器可能被换掉 ⇒ 命令即使逐字相同也可能不是同一个程序 ⇒ 报红"
+        )
+    return out
+
+
 def _job_steps(block: list[str]) -> list[dict]:
     """把 job 的 steps 解析成 [{'uses':…, 'if':…, 'run':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
 
@@ -410,6 +443,7 @@ def _job_steps(block: list[str]) -> list[dict]:
     """
     steps: list[dict] = []
     current: dict | None = None
+    env_indent: int | None = None
     idx = 0
 
     def _take_run(value: str) -> int:
@@ -434,7 +468,7 @@ def _job_steps(block: list[str]) -> list[dict]:
         if item:
             current = {
                 "indent": len(item.group(1)), "uses": "", "if": "", "run": "",
-                "continue-on-error": "",
+                "continue-on-error": "", "working-directory": "", "env": set(),
             }
             steps.append(current)
             key = item.group("key")
@@ -447,6 +481,10 @@ def _job_steps(block: list[str]) -> list[dict]:
                 continue
             elif key == "continue-on-error":
                 current["continue-on-error"] = item.group("val").strip()
+            elif key == "working-directory":
+                current["working-directory"] = item.group("val").strip()
+            elif key == "env":
+                env_indent = indent
             idx += 1
             continue
         if current is None:
@@ -459,6 +497,12 @@ def _job_steps(block: list[str]) -> list[dict]:
         kv = _KEY_RE.match(stripped)
         if kv:
             key = kv.group("key")
+            if env_indent is not None and indent > env_indent:
+                current["env"].add(key)
+                idx += 1
+                continue
+            if env_indent is not None:
+                env_indent = None
             if key == "if":
                 current["if"] = kv.group("val").strip()
             elif key == "uses":
@@ -468,20 +512,23 @@ def _job_steps(block: list[str]) -> list[dict]:
                 continue
             elif key == "continue-on-error":
                 current["continue-on-error"] = kv.group("val").strip()
+            elif key == "working-directory":
+                current["working-directory"] = kv.group("val").strip()
+            elif key == "env":
+                env_indent = indent
         idx += 1
     return steps
 
 
 def _workflow_triggers(text: str) -> set[str]:
-    """workflow 的**触发器**集合（顶层 on: 块 / 行内数组）。
+    """workflow 的**触发器名字**（顶层 on: 块 / 行内数组 / 行内映射）。
 
-    ⚠️ **为什么必须查**（第四十一轮独立核验五轮 F-2 实测）：
-       守卫原来**完全不解析** on: ⇒ 把 push / pull_request 撤掉、只留 workflow_dispatch
-       ⇒ CI 在代码变更时**根本不跑** ⇒ 「任一 job 失败都能阻断合并」被一行改动静默废掉
-       ⇒ 而守卫全绿 ⇒ 与本轮同族（机器看不见 ⇒ 改动无声）。
+    ⚠️ **解析口径要宽**（第四十一轮独立核验六轮 N-5 实测）：
+       合法写法有多种：on: / 引号键 / 冒号前有空格 / 行内数组 / 行内映射 /
+       子键缩进 2 格或 4 格 ⇒ 解析太窄 ⇒ **误报**（把合法写法判红）。
+       ⇒ 这里逐个支持；误报比漏报轻，但也不该白报。
     """
     lines = text.splitlines()
-    triggers: set[str] = set()
     idx = 0
     while idx < len(lines):
         line = lines[idx]
@@ -489,24 +536,27 @@ def _workflow_triggers(text: str) -> set[str]:
         if not stripped.strip():
             idx += 1
             continue
-        indent = len(line) - len(line.lstrip())
-        if indent != 0:
+        if len(line) - len(line.lstrip()) != 0:
             idx += 1
             continue
-        match = _KEY_RE.match(stripped)
-        if not match or match.group("key") != "on":
+        match = _ON_KEY_RE.match(stripped)
+        if not match or match.group("key").strip().strip(chr(39) + chr(34)) != "on":
             idx += 1
             continue
         value = match.group("val").strip()
         if value.startswith("["):
+            out: set[str] = set()
             for item in value.strip("[]").split(","):
                 name = item.strip().strip(chr(39) + chr(34))
                 if name:
-                    triggers.add(name)
-            return triggers
+                    out.add(name)
+            return out
+        if value.startswith("{"):
+            # 行内映射：把**所有**键都算进来（嵌套的过滤器键也在内 ⇒ 偏保守 ⇒ 不漏）
+            return set(re.findall(r"([A-Za-z_][A-Za-z0-9_-]*)\s*:", value))
         if value:
-            triggers.add(value.strip(chr(39) + chr(34)))
-            return triggers
+            return {value.strip(chr(39) + chr(34))}
+        children: list[tuple[int, str]] = []
         j = idx + 1
         while j < len(lines):
             child = lines[j]
@@ -517,13 +567,66 @@ def _workflow_triggers(text: str) -> set[str]:
             child_indent = len(child) - len(child.lstrip())
             if child_indent == 0:
                 break
-            if child_indent == 2:
-                child_match = _KEY_RE.match(child_stripped)
-                if child_match:
-                    triggers.add(child_match.group("key"))
+            child_match = _ON_KEY_RE.match(child_stripped)
+            if child_match:
+                children.append((
+                    child_indent,
+                    child_match.group("key").strip().strip(chr(39) + chr(34)),
+                ))
             j += 1
-        return triggers
-    return triggers
+        if not children:
+            return set()
+        base = min(item[0] for item in children)
+        return {name for indent, name in children if indent == base}
+    return set()
+
+
+def _trigger_filter_keys(text: str) -> set[str]:
+    """on: 块里出现过的**过滤器键**（任意层级 ⇒ 偏保守）。
+
+    ⚠️ **为什么要看过滤器**（第四十一轮独立核验六轮 N-1 实测）：
+       branches-ignore 排除一切分支 / paths 只认文档变更 ⇒ 代码变更时 CI **不跑**
+       ⇒ 与「撤掉 push」是**等价**的逃逸 ⇒ 而守卫只查名字 ⇒ 全绿。
+    """
+    out: set[str] = set()
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            idx += 1
+            continue
+        if len(line) - len(line.lstrip()) != 0:
+            idx += 1
+            continue
+        match = _ON_KEY_RE.match(stripped)
+        if not match or match.group("key").strip().strip(chr(39) + chr(34)) != "on":
+            idx += 1
+            continue
+        value = match.group("val").strip()
+        if value.startswith("["):
+            return out
+        if value.startswith("{"):
+            out.update(re.findall(r"([A-Za-z_][A-Za-z0-9_-]*)\s*:", value))
+            return out
+        j = idx + 1
+        while j < len(lines):
+            child = lines[j]
+            child_stripped = _strip_comment(child)
+            if not child_stripped.strip():
+                j += 1
+                continue
+            child_indent = len(child) - len(child.lstrip())
+            if child_indent == 0:
+                break
+            child_match = _ON_KEY_RE.match(child_stripped)
+            if child_match:
+                out.add(child_match.group("key").strip().strip(chr(39) + chr(34)))
+            j += 1
+        return out
+    return out
+
 
 def _job_env_keys(block: list[str]) -> set[str]:
     """job 里出现过的环境变量名（**步骤级与 job 级都算** ⇒ 后者对全部步骤生效）。"""
@@ -704,6 +807,17 @@ def check_world(world: dict) -> list[str]:
                 + "（实际：" + ("、".join(sorted(triggers)) or "（没有 on: 块）") + "）"
                 + " ⇒ 代码变更时 CI **不跑** ⇒ 门禁形同虚设"
             )
+        # ⚠️ **触发器不许带过滤器**（第四十一轮独立核验六轮 N-1 实测）：
+        #   branches-ignore 可排除**一切**分支；paths 只在特定路径变更时满足
+        #   ⇒ 代码变更时 CI **不跑** ⇒ 与「撤掉 push」是**等价**的逃逸
+        #   ⇒ 而守卫只查名字 ⇒ 全绿 ⇒ 静态不可判定 ⇒ 一律报红。
+        risky_filters = sorted(RISKY_TRIGGER_FILTERS & _trigger_filter_keys(text))
+        if risky_filters:
+            problems.append(
+                name + " 的触发器带了过滤器：" + "、".join(risky_filters)
+                + " ⇒ 它可能让**代码变更时 CI 不跑**（paths / paths-ignore /"
+                + " branches-ignore / tags）⇒ 静态不可判定它是否覆盖代码路径 ⇒ 报红"
+            )
         # ⚠️ **不许改根**（第四十一轮独立核验五轮 F-1 实测）：
         if _env_values(text, "CM3_ROOT"):
             problems.append(
@@ -822,6 +936,7 @@ def check_world(world: dict) -> list[str]:
                 + " ⇒ 它不会断言上游 job 的结果 ⇒ 门禁失效"
             )
         for step in assertion_steps:
+            problems.extend(_step_context_problems(name, GATE_JOB_ID, step))
             normalized = _normalize_command(step["run"])
             if normalized != GATE_RUN_EXACT:
                 problems.append(
@@ -896,6 +1011,7 @@ def check_world(world: dict) -> list[str]:
                 #   自测（--self-test）只跑合成 world ⇒ 也不算数。
                 if normalized in (GUARD_RUN_EXACT, GATE_RUN_EXACT):
                     invoked = True
+                    problems.extend(_step_context_problems(name, job_id, step))
     if not invoked:
         problems.append(
             "没有任何 CI job 调用「" + GUARD_REL + "」的**验收模式**"
@@ -1018,6 +1134,9 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
              gate_env_values: dict[str, str] | None = None,
              workflow_name: str = "stage0.yml",
              corpus_continue_on_error_value: str | None = None,
+             on_block: str | None = None,
+             gate_working_directory: str = "",
+             gate_env_path: bool = False,
              gate_run_if: str = "", corpus_if: str = "",
              corpus_first: bool = False, duplicate_gate: bool = False,
              corpus_continue_on_error: bool = False,
@@ -1032,11 +1151,14 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
     """造一份合成的 workflow 文本（自测用 ⇒ **不依赖真实仓库文件**）。"""
     lines = [
         "name: synthetic",
-        "on:",
-        "  push:",
-        "    branches: [main]",
-        "jobs:",
     ]
+    if on_block is None:
+        lines.append("on:")
+        lines.append("  push:")
+        lines.append("    branches: [main]")
+    else:
+        lines.append(on_block)
+    lines.append("jobs:")
     for spec in job_specs:
         job_id = spec["id"]
         lines.append("  " + job_id + ":")
@@ -1083,6 +1205,8 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
                             "          " + var + ": "
                             + overrides.get(var, defaults.get(var, "x"))
                         )
+                    if gate_env_path:
+                        lines.append("          PATH: /tmp/evil")
                 run = gate_run if gate_run is not None else "python3 " + GUARD_REL + " --gate"
                 if guard_self_test_only:
                     run = run + " " + GUARD_SELF_TEST_FLAG
@@ -1102,6 +1226,8 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
                         for cmd_line in run.split(chr(10)):
                             lines.append("          " + cmd_line)
                 else:
+                    if gate_working_directory:
+                        lines.append("        working-directory: " + gate_working_directory)
                     lines.append("        run: " + run)
             else:
                 if guard_self_test_only:
@@ -1559,6 +1685,30 @@ _FS_MUTATION_CASES = [
         True,
         'runs.using',
     ),
+    (
+        'N-1 触发器带 paths 过滤器（文件级）',
+        [
+            ('.github/workflows/stage0.yml', 'on:\n  push:\n    branches: [main]\n', 'on:\n  push:\n    branches: [main]\n    paths:\n      - docs/**\n'),
+        ],
+        True,
+        '触发器带了过滤器',
+    ),
+    (
+        'N-2 门禁断言步骤带 working-directory（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        working-directory: evil\n        run: python3 Scripts/check-ci-corpus-gate.py --gate'),
+        ],
+        True,
+        'working-directory',
+    ),
+    (
+        'N-2b 门禁断言步骤覆盖 PATH（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '          CM3_WORKFLOW_FILE: .github/workflows/stage0.yml', '          CM3_WORKFLOW_FILE: .github/workflows/stage0.yml\n          PATH: /tmp/evil'),
+        ],
+        True,
+        'PATH',
+    ),
 
 ]
 
@@ -1570,6 +1720,31 @@ def _build_fs_specs() -> tuple:
        「.yaml 后缀的 workflow 逃过守卫」这件事，**只在「文件发现」这一层**
        ⇒ 纯文本 world 自测碰不到它 ⇒ 必须真的建一个目录、真的列一遍。
     """
+
+    def _root_does_not_follow_symlinks() -> tuple[int, str]:
+        """根必须用 absolute() 推导（**不跟随符号链接**）。
+
+        ⚠️ **为什么是「源码级」断言**（第四十一轮独立核验六轮 N-3 实测）：
+           resolve() 会跟随符号链接 ⇒ 守卫脚本被换成软链时，ROOT 指向**链接目标
+           所在的树** ⇒ 守卫审的是别处的树而自己这棵树的缺陷看不见。
+           ⇒ 这条只有**运行时**判（软链 ⇒ 报红）；装置里没法造软链（沙箱禁 unlink）
+           ⇒ 补一条**源码级**断言钉住「根的推导方式」⇒ 改回 resolve() ⇒ 自测变红。
+           ⇒ ⚠️ **这是语法代理**（查源码文本，不是查行为）⇒ 登记为残余缺口。
+        """
+        try:
+            with open(__file__, encoding="utf-8") as handle:
+                source = handle.read()
+        except OSError:
+            return -1, "读不到自己的源码 ⇒ 根的推导方式无法核对"
+        for line in source.splitlines():
+            if line.startswith("ROOT = "):
+                if "resolve()" in line:
+                    return -1, (
+                        "ROOT 用 resolve() 推导 ⇒ 会跟随符号链接"
+                        " ⇒ 守卫会审链接目标所在的树 ⇒ 应当用 absolute()"
+                    )
+                return 0, ""
+        return -1, "找不到 ROOT 的赋值行 ⇒ 根的推导方式无法核对"
 
     def _yaml_suffix_is_discovered() -> tuple[int, str]:
         tmp = tempfile.mkdtemp(prefix="cm3-ci-gate-fs-")
@@ -1590,6 +1765,8 @@ def _build_fs_specs() -> tuple:
 
     specs = [
         ("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered, None, None),
+        ("根用 absolute() 推导（不跟随符号链接）⇒ 改回 resolve() 必须报红",
+         _root_does_not_follow_symlinks, None, None),
     ]
     for case_name, mutations, expect_red, expect_substr in _FS_MUTATION_CASES:
         specs.append((case_name, _fs_mutation_case(mutations), expect_red, expect_substr))
@@ -2016,6 +2193,69 @@ def _build_specs() -> tuple:
     ], corpus_continue_on_error=True, corpus_continue_on_error_value="~")
     specs.append(("continue-on-error 写成 ~（YAML null）⇒ 不报红", world, False, None))
 
+    # ⚠️ **N-1：触发器带 paths 过滤器**（六轮核验 N-1 实测）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], on_block="on:" + chr(10) + "  push:" + chr(10)
+    + "    paths:" + chr(10) + "      - docs/**")
+    specs.append(("触发器带 paths 过滤器 ⇒ 报红", world, True, "触发器带了过滤器"))
+
+    # ⚠️ **N-1b：branches-ignore 排除一切分支**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], on_block="on:" + chr(10) + "  push:" + chr(10)
+    + "    branches-ignore:" + chr(10) + "      - '**'")
+    specs.append(("触发器带 branches-ignore ⇒ 报红", world, True, "触发器带了过滤器"))
+
+    # ⚠️ **N-2：门禁断言步骤带 working-directory**（六轮核验 N-2 实测）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_working_directory="evil")
+    specs.append(("门禁断言步骤带 working-directory ⇒ 报红", world, True, "working-directory"))
+
+    # ⚠️ **N-2b：门禁断言步骤在 env 里覆盖 PATH**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], gate_env_path=True)
+    specs.append(("门禁断言步骤覆盖 PATH ⇒ 报红", world, True, "PATH"))
+
+    # ⚠️ **N-5：合法写法不误报**（六轮核验 N-5 实测）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], on_block="on: [push]")
+    specs.append(("触发器写成行内数组 ⇒ 不报红", world, False, None))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], on_block="on :" + chr(10) + "  push:")
+    specs.append(("触发器键冒号前有空格 ⇒ 不报红", world, False, None))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _wf_text([
+        {"id": "lint"},
+        {"id": "corpus-verify"},
+        {"id": GATE_JOB_ID},
+    ], on_block="on: {push: {branches: [main]}}")
+    specs.append(("触发器写成行内映射 ⇒ 不报红", world, False, None))
+
     world = _clone_world(_base_world())
     world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
         'on:\n  push:\n    branches: [main]',
@@ -2199,6 +2439,13 @@ def check_repo(root: Path) -> list[str]:
         problems.append(
             "环境变量 CM3_ROOT 仍被设置 ⇒ 该入口已移除（守卫只审自己所在的树）"
             + " ⇒ 它对守卫**完全无效**，留着只会误导审计者 ⇒ 报红"
+        )
+    # ⚠️ **守卫脚本自己是符号链接 ⇒ 报红**（第四十一轮独立核验六轮 N-3 实测）：
+    #   即使根用 absolute() 推导，软链也会让「自己所在的那棵树」变得含糊
+    #   ⇒ 明着报红（fail-closed）⇒ 不给「审别的树」留口子。
+    if Path(__file__).is_symlink():
+        problems.append(
+            "守卫脚本本身是**符号链接** ⇒ 它审的不是自己所在的那棵树 ⇒ 报红"
         )
     return problems
 
