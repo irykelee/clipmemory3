@@ -190,6 +190,13 @@ _RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
 _NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
 _STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 _KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+#: ⚠️ **带引号的键名**（YAML 合法：「PATH」: /tmp/evil 与 PATH: /tmp/evil 等价）
+#:   ⇒ 只认不带引号的键 ⇒ 换个引号就绕过 ⇒ 这里用**允许引号**的键名正则。
+_QUOTE_CHARS = chr(39) + chr(34)
+_KEY_ANY_RE = re.compile(
+    "^[ \t]*[" + _QUOTE_CHARS + "]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)["
+    + _QUOTE_CHARS + "]?[ \t]*:[ \t]*(?P<val>.*)$"
+)
 _ON_KEY_RE = re.compile(r"^[ \t]*(?P<key>[^:\s][^:]*?)[ \t]*:[ \t]*(?P<val>.*)$")
 _IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
 _CONTINUE_RE = re.compile(r"^    continue-on-error:[ \t]*(?P<value>.*)$")
@@ -483,6 +490,20 @@ def _step_context_problems(scope: str, step: dict) -> list[str]:
     return out
 
 
+def _inline_mapping_keys(value: str) -> set[str]:
+    """**行内映射**（env: {A: 1, B: 2}）里的键名（**带引号的键名也算**）。
+
+    ⚠️ **为什么必须支持行内映射**（第四十一轮收尾之九自查实测）：
+       YAML 的行内映射写法与块写法**完全等价** ⇒ 只认块写法 ⇒
+       「env: {PATH: /tmp/evil}」就是一条**未被检查**的逃逸通道。
+    """
+    if not value.strip().startswith("{"):
+        return set()
+    pattern = ("[" + _QUOTE_CHARS + "]?([A-Za-z_][A-Za-z0-9_-]*)["
+               + _QUOTE_CHARS + "]?[ \t]*:")
+    return set(re.findall(pattern, value))
+
+
 def _step_runs_judge(step: dict) -> bool:
     """这个步骤是否在跑**守卫 / 语料判据脚本**（**按脚本路径**判定 ⇒ 不限调用形式）。
 
@@ -511,11 +532,12 @@ def _job_level_env_keys(block: list[str]) -> set[str]:
         indent = len(line) - len(line.lstrip())
         if _STEP_ITEM_RE.match(stripped):
             break
-        kv = _KEY_RE.match(stripped)
+        kv = _KEY_ANY_RE.match(stripped)
         if not kv:
             continue
         if kv.group("key") == "env":
             env_indent = indent
+            keys.update(_inline_mapping_keys(kv.group("val")))
             continue
         if env_indent is not None and indent > env_indent:
             keys.add(kv.group("key"))
@@ -533,10 +555,13 @@ def _workflow_level_env_keys(text: str) -> set[str]:
         if not stripped.strip():
             continue
         indent = len(line) - len(line.lstrip())
-        kv = _KEY_RE.match(stripped)
+        kv = _KEY_ANY_RE.match(stripped)
         if indent == 0:
-            if kv is not None and kv.group("key") == "env" and not kv.group("val").strip():
+            inline = _inline_mapping_keys(kv.group("val")) if kv is not None else set()
+            if kv is not None and kv.group("key") == "env" and (
+                    inline or not kv.group("val").strip()):
                 env_indent = indent
+                keys.update(inline)
             else:
                 env_indent = None
             continue
@@ -584,7 +609,7 @@ def _defaults_run_settings(text: str) -> list[tuple[str, str]]:
             indent = len(inner) - len(inner.lstrip())
             if indent <= base:
                 break
-            kv = _KEY_RE.match(inner)
+            kv = _KEY_ANY_RE.match(inner)
             if kv:
                 key = kv.group("key")
                 if key == "run" and not kv.group("val").strip():
@@ -668,6 +693,7 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["shell"] = item.group("val").strip()
             elif key == "env":
                 env_indent = indent
+                current["env"].update(_inline_mapping_keys(item.group("val")))
             idx += 1
             continue
         if current is None:
@@ -677,7 +703,7 @@ def _job_steps(block: list[str]) -> list[dict]:
             current = None
             idx += 1
             continue
-        kv = _KEY_RE.match(stripped)
+        kv = _KEY_ANY_RE.match(stripped)
         if kv:
             key = kv.group("key")
             if env_indent is not None and indent > env_indent:
@@ -701,6 +727,7 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["shell"] = kv.group("val").strip()
             elif key == "env":
                 env_indent = indent
+                current["env"].update(_inline_mapping_keys(kv.group("val")))
         idx += 1
     return steps
 
@@ -825,11 +852,12 @@ def _job_env_keys(block: list[str]) -> set[str]:
         if _STEP_ITEM_RE.match(stripped):
             env_indent = None
             continue
-        kv = _KEY_RE.match(stripped)
+        kv = _KEY_ANY_RE.match(stripped)
         if not kv:
             continue
         if kv.group("key") == "env":
             env_indent = indent
+            keys.update(_inline_mapping_keys(kv.group("val")))
             continue
         if env_indent is not None and indent > env_indent:
             keys.add(kv.group("key"))
@@ -2044,6 +2072,22 @@ _FS_MUTATION_CASES = [
         True,
         '数量与守卫常量不一致',
     ),
+    (
+        'F-3c workflow 级 env 写成行内映射（文件级）',
+        [
+            ('.github/workflows/stage0.yml', 'jobs:\n', 'env: {PATH: /tmp/evil}\njobs:\n'),
+        ],
+        True,
+        'workflow 级 env',
+    ),
+    (
+        'F-2c 判据步骤的 env 写成行内映射（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --self-test', '        env: {PATH: /tmp/evil}\n        run: python3 Scripts/check-ci-corpus-gate.py --self-test'),
+        ],
+        True,
+        'PATH',
+    ),
 ]
 
 
@@ -2659,6 +2703,46 @@ def _build_specs() -> tuple:
         1,
     )
     specs.append(("判据步骤换解释器（shell: python）⇒ 报红", world, True, "shell"))
+
+    # ⚠️ **行内映射写法**（第四十一轮收尾之九自查实测）：YAML 的行内映射与块写法
+    #   **完全等价** ⇒ 只认块写法 ⇒ 「env: {PATH: /tmp/evil}」是一条未被检查的通道。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - run: python3 " + GUARD_REL + chr(10),
+        "      - name: 跑守卫" + chr(10)
+        + "        env: {PATH: /tmp/evil}" + chr(10)
+        + "        run: python3 " + GUARD_REL + chr(10),
+        1,
+    )
+    specs.append(("判据步骤的 env 写成行内映射 ⇒ 报红", world, True, "PATH"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10) + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10) + "    runs-on: ubuntu-latest" + chr(10)
+        + "    env: {PATH: /tmp/evil}" + chr(10),
+        1,
+    )
+    specs.append(("job 级 env 写成行内映射 ⇒ 报红", world, True, "job 级 env"))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "env: {PATH: /tmp/evil}" + chr(10) + "jobs:" + chr(10),
+        1,
+    )
+    specs.append(("workflow 级 env 写成行内映射 ⇒ 报红", world, True, "workflow 级 env"))
+
+    # ⚠️ **带引号的键名**（YAML 合法：「PATH」: 与 PATH: 等价）⇒ 换个引号不能绕过。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - run: python3 " + GUARD_REL + chr(10),
+        "      - name: 跑守卫" + chr(10) + "        env:" + chr(10)
+        + "          " + chr(34) + "PATH" + chr(34) + ": /tmp/evil" + chr(10)
+        + "        run: python3 " + GUARD_REL + chr(10),
+        1,
+    )
+    specs.append(("判据步骤的 env 键名带引号 ⇒ 报红", world, True, "PATH"))
 
     # ⚠️ **N-1：触发器带 paths 过滤器**（六轮核验 N-1 实测）
     world = _clone_world(_base_world())

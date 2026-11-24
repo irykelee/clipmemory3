@@ -485,7 +485,7 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（132 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=132 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（138 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=138 -->
 >
 > ⚠️ **七轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
 >   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——
@@ -532,6 +532,9 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >   ㉔ **job 级 / workflow 级 env 覆盖解释器或加载路径 ⇒ 报红**（七轮核验 F-3/F-6 实测）
 >      ⇒ 危险的键是一组（PATH / PYTHONPATH / PYTHONHOME / LD_* / DYLD_* / BASH_ENV …）
 >      ⇒ ⚠️ 刻意**不含** PYTHONIOENCODING（只影响编码；复合 action 正用它防 Windows 假红）；
+>      ⇒ ⚠️ **行内映射写法与带引号的键名同样判红**（第四十一轮收尾之九自查实测）：
+>        YAML 里「env: {PATH: …}」与「"PATH": …」都与块写法**完全等价**
+>        ⇒ 只认块写法 ⇒ 那就是一条**未被检查**的逃逸通道；
 >   ㉕ **`defaults.run` 改写工作目录或解释器 ⇒ 报红**（七轮核验 F-4 实测）
 >      ⇒ job 级与 workflow 级都算；
 >   ㉖ **复合 action 内部的执行上下文也要钉死**（七轮核验 F-5 实测）
