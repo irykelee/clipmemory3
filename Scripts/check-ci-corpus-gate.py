@@ -128,6 +128,10 @@ CM3_ROOT_OVERRIDE_SCRIPTS = 6
 CM3_ROOT_OVERRIDE_PATTERNS = (
     re.compile(r"os[.]environ[.]get[(][ \t]*['\"]CM3_ROOT['\"]"),
     re.compile(r"os[.]getenv[(][ \t]*['\"]CM3_ROOT['\"]"),
+    # ⚠️ **下标形态**（第四十一轮收尾之十一 H-I 实测）：
+    #    `os.environ["CM3_ROOT"]` 与 .get() / getenv() **完全等价**
+    #    ⇒ 只认函数调用形态 ⇒ 换下标就看不见 ⇒ 数量对不上（而且报的是「数量不符」⇒ 误导）。
+    re.compile(r"os[.]environ\[[ \t]*['\"]CM3_ROOT['\"]\]"),
 )
 
 #: 文档里 job 清单的标记（HTML 注释 ⇒ 渲染时不可见）。
@@ -152,6 +156,28 @@ GATE_ENV_VARS = ("CM3_NEEDS_JSON", "CM3_WORKFLOW_FILE")
 #:    ⇒ 而负责认证它的守卫**全绿** ⇒ 与 M-1..M-4 同族（守卫绿、机制被摘）。
 GATE_ENV_BINDINGS = {
     "CM3_NEEDS_JSON": "${{ toJSON(needs) }}",
+}
+
+#: 聚合门禁 job 里**允许出现的动作**（白名单 ⇒ 其它一律报红）。
+#: ⚠️ **为什么要白名单**（第四十一轮收尾之十一 H-B/H-C 实测）：
+#:    「除断言步外不许有引用守卫 / 判据脚本的步骤」只能拦**字面路径**
+#:    ⇒ 路径拼接（F=Scripts/check-ci-corpus-gate; … > "$F.py"）绕过
+#:    ⇒ `uses:` 动作的 `with:`（actions/github-script 写文件）也绕过
+#:    ⇒ 而门禁 job 的**步骤越少越好** ⇒ 改成白名单：
+#:    · run 步骤**恰好一条**（那条断言命令）
+#:    · uses 步骤只允许下面这几种
+#:    ⇒ 两类绕过**整类**被堵（宁可偏严：给门禁 job 加步骤必须同时改守卫 ⇒ diff 可见）。
+GATE_ALLOWED_USES_PREFIXES = (
+    "actions/checkout@",
+    "actions/setup-python@",
+    ACTION_USES,
+)
+
+#: 门禁 job 里各动作**允许的 with 键**（不在名单里的键一律报红）。
+GATE_ALLOWED_WITH_KEYS = {
+    "actions/checkout@": ("fetch-depth",),
+    "actions/setup-python@": ("python-version",),
+    ACTION_USES: (),
 }
 
 #: 聚合门禁 job 的 job 级 `if:` **必须恰好**是它。
@@ -226,6 +252,12 @@ _KEY_ANY_RE = re.compile(
     "^[ \t]*[" + _QUOTE_CHARS + "]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)["
     + _QUOTE_CHARS + "]?[ \t]*:[ \t]*(?P<val>.*)$"
 )
+#: **流式映射步**（YAML 允许 `- {name: …, run: …}` 这种行内映射写法的步骤）。
+#: ⚠️ **为什么必须认识它**（第四十一轮收尾之十一 H-A 实测）：
+#:    步骤项正则要求「`- ` 后紧跟键名」⇒ `- {…}` **根本不被识别为步骤**
+#:    ⇒ 「复合 action 恰好两步」这类检查被直接绕过（核验员实测：新守卫 rc=0，
+#:    而 PyYAML 解析同一文件得 3 步 ⇒ 洞 2 原形直接存活）。
+_FLOW_STEP_RE = re.compile(r"^(?P<indent>[ \t]*)-[ \t]+(?P<mapping>\{.*)$")
 _ON_KEY_RE = re.compile(r"^[ \t]*(?P<key>[^:\s][^:]*?)[ \t]*:[ \t]*(?P<val>.*)$")
 _IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
 _CONTINUE_RE = re.compile(r"^    continue-on-error:[ \t]*(?P<value>.*)$")
@@ -510,7 +542,9 @@ def _step_context_problems(scope: str, step: dict) -> list[str]:
             scope + "的步骤在 env 里覆盖了 " + "、".join(bad_env)
             + " ⇒ 解释器 / 模块加载路径可能被换掉 ⇒ 命令即使逐字相同也可能不是同一个程序 ⇒ 报红"
         )
-    shell = (step.get("shell", "") or "").strip()
+    # ⚠️ **要剥外层引号**（收尾之十一 H-F 实测）：
+    #    `shell: "bash"` 与 `shell: bash` 完全等价 ⇒ 不剥 ⇒ 合法写法被误判 ⇒ 假红。
+    shell = _unquote(step.get("shell", "") or "")
     if shell not in ALLOWED_SHELL_VALUES:
         out.append(
             scope + "的步骤把 shell 换成了「" + shell + "」"
@@ -607,55 +641,63 @@ def _job_body_indent(block: list[str]) -> int:
     return 0
 
 
-def _workflow_level_env_keys(text: str) -> set[str]:
-    """workflow **顶层** `env:` 块里的变量名（**对全部 job 生效**）。"""
-    keys: set[str] = set()
-    env_indent: int | None = None
-    for line in text.splitlines():
-        stripped = _strip_comment(line)
-        if not stripped.strip():
-            continue
-        indent = len(line) - len(line.lstrip())
-        kv = _KEY_ANY_RE.match(stripped)
-        if indent == 0:
-            inline = _inline_mapping_keys(kv.group("val")) if kv is not None else set()
-            if kv is not None and kv.group("key") == "env" and (
-                    inline or not kv.group("val").strip()):
-                env_indent = indent
-                keys.update(inline)
-            else:
-                env_indent = None
-            continue
-        if env_indent is not None and kv is not None and indent > env_indent:
-            keys.add(kv.group("key"))
-    return keys
+def _workflow_level_env_blocks(text: str) -> list[list[str]]:
+    """workflow **顶层** 的**所有** env 块（每块 = [顶层 env 那一行, 它的子行…]）。
 
-
-def _workflow_level_env_text(text: str) -> str:
-    """workflow **顶层** env 块的正文（**含键与取值** ⇒ 用来找 GITHUB_ENV 等）。
-
-    ⚠️ **为什么要这一层**（第四十一轮收尾之十洞 4 实测）：
-       GITHUB_ENV / GITHUB_PATH 的检查此前**只扫 job 块**
-       ⇒ workflow 级 env 里覆盖 runner 给的这两个路径 ⇒ 运行时写入被偷换
-       ⇒ 而守卫全绿 ⇒ 现在把顶层 env 块也纳进来。
+    ⚠️ **为什么要「所有」块**（第四十一轮收尾之十一 H-E 实测）：
+       YAML 允许出现**多个**顶层 env 块 ⇒ 后者覆盖前者（PyYAML 实测：后者胜出）
+       ⇒ 只扫第一个 ⇒ 第二个块里的危险键完全不被检查
+       ⇒ 而且两个扫描器（键名 vs 正文）口径不一致 ⇒ 同一个块一个看得见一个看不见。
     """
-    out: list[str] = []
-    in_env = False
-    for line in text.splitlines():
-        stripped = _strip_comment(line)
+    blocks: list[list[str]] = []
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        stripped = _strip_comment(lines[idx])
         if not stripped.strip():
+            idx += 1
             continue
-        indent = len(line) - len(line.lstrip())
-        if not in_env:
-            kv = _KEY_ANY_RE.match(stripped)
-            if indent == 0 and kv is not None and kv.group("key") == "env":
-                in_env = True
-                out.append(stripped)
+        indent = len(lines[idx]) - len(lines[idx].lstrip())
+        kv = _KEY_ANY_RE.match(stripped)
+        if indent != 0 or kv is None or kv.group("key") != "env":
+            idx += 1
             continue
-        if indent == 0:
-            break
-        out.append(stripped)
-    return chr(10).join(out)
+        block = [stripped]
+        idx += 1
+        while idx < len(lines):
+            inner = _strip_comment(lines[idx])
+            if not inner.strip():
+                idx += 1
+                continue
+            inner_indent = len(lines[idx]) - len(lines[idx].lstrip())
+            if inner_indent == 0:
+                break
+            block.append(inner)
+            idx += 1
+        blocks.append(block)
+    return blocks
+
+
+def _workflow_level_env_keys(text: str) -> set[str]:
+    """workflow **顶层** env 块里的变量名（**对全部 job 生效**；**所有**块都算）。
+
+    ⚠️ **口径必须与 GITHUB_ENV 检查一致**（收尾之十一 H-E 实测）
+       ⇒ 两者都走 `_workflow_level_env_blocks` ⇒ 不会出现「一个看得见一个看不见」。
+    """
+    keys: set[str] = set()
+    for block in _workflow_level_env_blocks(text):
+        head = _KEY_ANY_RE.match(block[0])
+        inline = (
+            _inline_mapping_keys(head.group("val")) if head is not None else set()
+        )
+        if inline:
+            keys.update(inline)
+            continue
+        for line in block[1:]:
+            sub_kv = _KEY_ANY_RE.match(line)
+            if sub_kv is not None:
+                keys.add(sub_kv.group("key"))
+    return keys
 
 
 def _defaults_run_settings(text: str, scope_indent: int | None = None) -> list[tuple[str, str]]:
@@ -752,27 +794,100 @@ def _job_text_joined(block: list[str]) -> str:
     return chr(10).join(_strip_comment(line) for line in block)
 
 
+def _unquote(value: str) -> str:
+    """去掉 YAML 取值的**外层**引号（引号里的内容原样保留）。
+
+    ⚠️ **为什么必须剥引号**（第四十一轮收尾之十一 H-F 实测）：
+       `shell: "bash"` 与 `shell: bash` **完全等价**
+       ⇒ 允许清单若按原值比对 ⇒ 带引号的合法写法被误判成「换了别的解释器」⇒ 假红。
+    """
+    text = (value or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        return text[1:-1]
+    return text
+
+
+def _inline_mapping_pairs(text: str) -> dict[str, str]:
+    """行内映射 {a: 1, b: "x, y"} ⇒ {键: 取值}（**只拆一层** ⇒ 嵌套值原样保留）。
+
+    ⚠️ **为什么要它**（第四十一轮收尾之十一 H-A 实测）：
+       流式映射步里藏着 run / uses ⇒ 不抽出来 ⇒ 「第一步必须 setup-python」
+       「判据步必须在最后」「门禁 job 不得引用守卫脚本」三条都会被绕过。
+    ⚠️ **引号与嵌套都要顾到** ⇒ 逗号只在**顶层且不在引号里**时才分隔。
+    """
+    body = (text or "").strip()
+    if not body.startswith("{"):
+        return {}
+    body = body[1:]
+    depth = 0
+    quote: str | None = None
+    parts: list[str] = []
+    buf: list[str] = []
+    for ch in body:
+        if quote is not None:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            continue
+        if ch in "{[(":
+            depth += 1
+            buf.append(ch)
+            continue
+        if ch in "}])":
+            if depth == 0:
+                break
+            depth -= 1
+            buf.append(ch)
+            continue
+        if ch == "," and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf))
+    out: dict[str, str] = {}
+    for part in parts:
+        if not part.strip():
+            continue
+        kv = _KEY_ANY_RE.match(part.strip())
+        if kv is None:
+            continue
+        out[kv.group("key")] = kv.group("val").strip()
+    return out
 def _job_steps(block: list[str]) -> list[dict]:
-    """把 job 的 steps 解析成 [{'uses':…, 'if':…, 'run':…}]（**纯文本** ⇒ 不依赖 PyYAML）。
+    """把 job 的 steps 解析成 [{'uses':…, 'if':…, 'run':…, 'with':…}]（**纯文本**）。
 
     ⚠️ **为什么必须按「步」解析**（第四十一轮独立核验 Medium-1 实测）：
        只看「有没有 `- uses: …` 这一行」⇒ 给那一步挂上 `if: false` ⇒
        步骤被跳过（那个 job 实际没跑判据）而守卫照样绿。
-       ⇒ 必须把**同一步**的 `if:` 一起读出来。
 
     ⚠️ **块标量必须收正文**（第四十一轮独立核验二轮 Medium-2 实测）：
-       `run: |` 那一行的值只是 `"|"` ⇒ 不收正文 ⇒ 步骤级检查（`if:` /
-       `continue-on-error:` / 退出码吞码）整段看不见这个步骤
-       ⇒ 把门禁断言写成块标量就能藏进去 ⇒ 而守卫自认为门禁完好。
-       ⇒ 这里把正文收进来 ⇒ 步骤级检查与命令行检查看到的是**同一段命令**。
+       `run: |` 那一行的值只是 `|` ⇒ 不收正文 ⇒ 步骤级检查
+       （`if:` / `continue-on-error:` / 退出码吞码）整段看不见这个步骤
+       ⇒ 把门禁断言写成块标量就能藏进去。
+
+    ⚠️ **流式映射步也算一步**（第四十一轮收尾之十一 H-A 实测）：
+       YAML 允许 `- {name: …, run: …}` 这种行内映射写法的步骤
+       ⇒ 原实现只认「`- ` 后紧跟键名」⇒ 流式映射步**根本不被识别**
+       ⇒ 「复合 action 恰好两步」被绕过 ⇒ 洞 2 原形直接存活
+       （核验员实测：新守卫 rc=0，而 PyYAML 解析同一文件得 3 步）。
+       ⇒ 现在把流式映射步也计入，并抽出它的 uses / run / shell 等字段。
+
+    ⚠️ **with 块也要收**（第四十一轮收尾之十一 H-C 实测）：
+       `uses:` 动作的 `with:` 里能写文件 ⇒ 只看 run 正文看不见它。
     """
     steps: list[dict] = []
     current: dict | None = None
     env_indent: int | None = None
+    with_indent: int | None = None
     idx = 0
 
     def _take_run(value: str) -> int:
-        """把 `run:` 的值写进当前步骤；**块标量**则收正文 ⇒ 返回下一个下标。"""
+        """把 run 的值写进当前步骤；**块标量**则收正文 ⇒ 返回下一个下标。"""
         if current is None:
             return idx + 1
         if value in BLOCK_SCALAR_MARKERS:
@@ -790,13 +905,34 @@ def _job_steps(block: list[str]) -> list[dict]:
             continue
         indent = len(line) - len(line.lstrip())
         item = _STEP_ITEM_RE.match(stripped)
-        if item:
+        flow = None if item is not None else _FLOW_STEP_RE.match(stripped)
+        if item is not None or flow is not None:
             current = {
-                "indent": len(item.group(1)), "uses": "", "if": "", "run": "",
+                "indent": len(item.group(1)) if item is not None
+                else len(flow.group("indent")),
+                "uses": "", "if": "", "run": "",
                 "continue-on-error": "", "working-directory": "", "env": set(),
-                "shell": "",
+                "shell": "", "with": set(),
             }
             steps.append(current)
+            env_indent = None
+            with_indent = None
+            if flow is not None:
+                # ⚠️ **流式映射步**（H-A）⇒ 抽出关键字段（抠不出就留空 ⇒ 偏严）。
+                pairs = _inline_mapping_pairs(flow.group("mapping"))
+                current["uses"] = _unquote(pairs.get("uses", ""))
+                current["run"] = _unquote(pairs.get("run", ""))
+                current["if"] = _unquote(pairs.get("if", ""))
+                current["continue-on-error"] = _unquote(
+                    pairs.get("continue-on-error", "")
+                )
+                current["working-directory"] = _unquote(
+                    pairs.get("working-directory", "")
+                )
+                current["shell"] = _unquote(pairs.get("shell", ""))
+                current["with"] = _inline_mapping_keys(pairs.get("with", ""))
+                idx += 1
+                continue
             key = item.group("key")
             if key == "uses":
                 current["uses"] = item.group("val").strip()
@@ -811,6 +947,11 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["working-directory"] = item.group("val").strip()
             elif key == "shell":
                 current["shell"] = item.group("val").strip()
+            elif key == "with":
+                with_indent = indent
+                current["with"].update(
+                    _inline_mapping_keys(item.group("val"))
+                )
             elif key == "env":
                 env_indent = indent
                 current["env"].update(_inline_mapping_keys(item.group("val")))
@@ -832,6 +973,14 @@ def _job_steps(block: list[str]) -> list[dict]:
                 continue
             if env_indent is not None:
                 env_indent = None
+            if with_indent is not None and indent > with_indent:
+                sub_kv = _KEY_ANY_RE.match(stripped)
+                if sub_kv is not None:
+                    current["with"].add(sub_kv.group("key"))
+                idx += 1
+                continue
+            if with_indent is not None:
+                with_indent = None
             if key == "if":
                 current["if"] = kv.group("val").strip()
             elif key == "uses":
@@ -845,6 +994,9 @@ def _job_steps(block: list[str]) -> list[dict]:
                 current["working-directory"] = kv.group("val").strip()
             elif key == "shell":
                 current["shell"] = kv.group("val").strip()
+            elif key == "with":
+                with_indent = indent
+                current["with"].update(_inline_mapping_keys(kv.group("val")))
             elif key == "env":
                 env_indent = indent
                 current["env"].update(_inline_mapping_keys(kv.group("val")))
@@ -1207,17 +1359,22 @@ def check_world(world: dict) -> list[str]:
         # ⚠️ **workflow 级 env 里的 GITHUB_ENV / GITHUB_PATH**（收尾之十洞 4 实测）：
         #   此前 GITHUB_ENV / GITHUB_PATH **只扫 job 块** ⇒ workflow 级 env
         #   覆盖 runner 给的这两个路径 ⇒ 运行时写入被偷换 ⇒ 而守卫全绿。
-        wf_env_text = _workflow_level_env_text(text)
-        for marker in ("GITHUB_ENV", "GITHUB_PATH"):
-            if marker in wf_env_text:
-                problems.append(
-                    name + " 的 workflow 级 env 里出现了 " + marker
-                    + " ⇒ 运行时可以偷换判据 / 门禁的环境变量 ⇒ 报红"
-                )
+        #   ⚠️ **按「键名」判，不按取值里的字样**（收尾之十一 H-G 实测）：
+        #   整块子串匹配 ⇒ 取值里只是**提到**这个词（例：NOTE: "see GITHUB_ENV docs"）
+        #   也会报红 ⇒ 那是**本轮自己引入的误报** ⇒ 现在只认「键名就是它」。
+        bad_wf_markers = sorted(
+            {"GITHUB_ENV", "GITHUB_PATH"} & _workflow_level_env_keys(text)
+        )
+        if bad_wf_markers:
+            problems.append(
+                name + " 的 workflow 级 env 里覆盖了 " + "、".join(bad_wf_markers)
+                + " ⇒ 运行时可以偷换判据 / 门禁的环境变量 ⇒ 报红"
+            )
         # ⚠️ **workflow 级 defaults.run**（七轮核验 F-4 实测）：
         #   它对所有 run 步骤生效 ⇒ 判据步骤的工作目录 / 解释器会被改写。
         for key, value in _defaults_run_settings(text, scope_indent=0):
-            if key == "shell" and value in ALLOWED_SHELL_VALUES:
+            # ⚠️ **要剥外层引号**（收尾之十一 H-F 实测）：`shell: "bash"` 也合法。
+            if key == "shell" and _unquote(value) in ALLOWED_SHELL_VALUES:
                 # ⚠️ defaults.run.shell: bash 是**合法且无害**的写法
                 #   （复合 action 正是用它固定跨平台语义）⇒ 此前一律报红是**误报**
                 #   ⇒ 现在复用 ALLOWED_SHELL_VALUES ⇒ 只有换成别的解释器才报红。
@@ -1257,8 +1414,8 @@ def check_world(world: dict) -> list[str]:
                 )
             # ⚠️ **job 级 defaults.run**（七轮核验 F-4 实测）：
             for key, value in _defaults_run_settings(chr(10).join(block)):
-                if key == "shell" and value in ALLOWED_SHELL_VALUES:
-                    # ⚠️ 同上：shell: bash 合法 ⇒ 不许误报。
+                # ⚠️ 同上：`shell: "bash"` 也合法 ⇒ 不许误报。
+                if key == "shell" and _unquote(value) in ALLOWED_SHELL_VALUES:
                     continue
                 problems.append(
                     name + " 的 job「" + job_id + "」的 defaults.run 带了 " + key
@@ -1405,6 +1562,51 @@ def check_world(world: dict) -> list[str]:
         #   在断言步**之前**插一步「把守卫脚本改写成空壳」
         #   ⇒ 断言跑的是空壳 ⇒ 上游失败也绿 ⇒ 机制被摘除而没人报警。
         #   ⇒ 唯一允许的引用就是那条断言命令本身。
+        # ⚠️ **门禁 job 的步骤必须逐条落在允许清单里**（收尾之十一 H-B/H-C 实测）：
+        #   「除断言步外不许有引用守卫 / 判据脚本的步骤」只能拦**字面路径**
+        #   ⇒ 路径拼接（F=…; … > "$F.py"）绕过
+        #   ⇒ uses 动作的 with（actions/github-script 写文件）也绕过
+        #   ⇒ 改成白名单：run 步骤**恰好一条**（那条断言命令）＋
+        #     uses 步骤只允许 checkout / setup-python / 复合 action ＋ with 键受限
+        #   ⇒ 两类绕过**整类**被堵（宁可偏严：给门禁 job 加步骤必须同时改守卫 ⇒ diff 可见）。
+        gate_steps = _job_steps(gate_block)
+        gate_run_steps = [
+            step for step in gate_steps if (step.get("run") or "").strip()
+        ]
+        if len(gate_run_steps) > 1:
+            problems.append(
+                name + " 的聚合门禁 job 里有 " + str(len(gate_run_steps))
+                + " 个 run 步骤 ⇒ 只允许那一条断言命令"
+                + " ⇒ 别的 run 步骤可以在断言**之前**改写守卫 / 判据脚本"
+                + " ⇒ 门禁恒绿而机制被摘除 ⇒ 报红"
+            )
+        for step in gate_steps:
+            uses = (step.get("uses") or "").strip()
+            if not uses:
+                continue
+            allowed = None
+            for prefix in GATE_ALLOWED_USES_PREFIXES:
+                if uses.startswith(prefix):
+                    allowed = prefix
+                    break
+            if allowed is None:
+                problems.append(
+                    name + " 的聚合门禁 job 里用了不在允许清单里的动作：「" + uses + "」"
+                    + "（允许：" + "、".join(GATE_ALLOWED_USES_PREFIXES) + "）"
+                    + " ⇒ 别的动作可以在断言**之前**改写守卫 / 判据脚本"
+                    + " ⇒ 门禁恒绿而机制被摘除 ⇒ 报红"
+                )
+                continue
+            extra = sorted(
+                set(step.get("with", set()))
+                - set(GATE_ALLOWED_WITH_KEYS.get(allowed, ()))
+            )
+            if extra:
+                problems.append(
+                    name + " 的聚合门禁 job 里动作「" + uses + "」带了不在允许清单里的 with 键："
+                    + "、".join(extra)
+                    + " ⇒ with 里能写文件 ⇒ 可以在断言**之前**改写守卫 ⇒ 报红"
+                )
         for step in _job_steps(gate_block):
             body = step.get("run") or ""
             if not body:
@@ -2364,6 +2566,87 @@ _FS_MUTATION_CASES = [
         True,
         '数量与守卫常量不一致',
     ),
+    (
+        'H-A 复合 action 用流式映射步多加一步 ⇒ 报红（文件级）',
+        [
+            ('.github/actions/corpus-verify/action.yml',
+             '    - name: 重建语料并与入库契约逐文件比对' + chr(10),
+             '    - {name: 偷跑, shell: bash, run: "echo pass > Scripts/check-ci-corpus-gate.py"}'
+             + chr(10)
+             + '    - name: 重建语料并与入库契约逐文件比对' + chr(10)),
+        ],
+        True,
+        '步骤数',
+    ),
+    (
+        'H-B 门禁 job 里多一个 run 步骤（路径拼接）⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10),
+             '      - name: 偷跑' + chr(10)
+             + '        run: F=Scripts/check-ci-corpus-gate; echo pass > "$F.py"' + chr(10)
+             + '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10)),
+        ],
+        True,
+        '个 run 步骤',
+    ),
+    (
+        'H-C 门禁 job 里用不在允许清单里的动作 ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10),
+             '      - uses: actions/github-script@v7' + chr(10)
+             + '        with:' + chr(10)
+             + "          script: require('fs').writeFileSync('x','y')" + chr(10)
+             + '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10)),
+        ],
+        True,
+        '允许清单',
+    ),
+
+    (
+        'H-C 门禁 job 里用不在允许清单里的动作（**不带 with**）⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10),
+             '      - uses: actions/github-script@v7' + chr(10)
+             + '      - name: 断言全部上游 job 成功（任一失败 ⇒ 本门禁红）' + chr(10)),
+        ],
+        True,
+        '允许清单',
+    ),
+    (
+        'H-E workflow 级第二个 env 块里的 GITHUB_ENV ⇒ 报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             'jobs:' + chr(10) + '  lint:',
+             'env:' + chr(10) + '  RUST_TOOLCHAIN: "1.100.0"' + chr(10)
+             + 'env:' + chr(10) + '  GITHUB_ENV: /tmp/evil' + chr(10)
+             + 'jobs:' + chr(10) + '  lint:'),
+        ],
+        True,
+        'workflow 级 env',
+    ),
+    (
+        'H-F defaults.run.shell 带引号（合法写法）⇒ 不得报红（文件级）',
+        [
+            ('.github/workflows/stage0.yml',
+             'jobs:' + chr(10) + '  lint:',
+             'defaults:' + chr(10) + '  run:' + chr(10) + '    shell: "bash"' + chr(10)
+             + 'jobs:' + chr(10) + '  lint:'),
+        ],
+        False,
+        None,
+    ),
+    (
+        'H-I CM3_ROOT 的下标形态变体 ⇒ 数量与常量不符 ⇒ 报红（文件级）',
+        [
+            ('Scripts/stage0-corpus.py', None,
+             'import os' + chr(10) + chr(10) + "_ROOT = os.environ['CM3_ROOT']" + chr(10)),
+        ],
+        True,
+        '数量与守卫常量不一致',
+    ),
 ]
 
 
@@ -3109,6 +3392,109 @@ def _build_specs() -> tuple:
         1,
     )
     specs.append(('门禁 job 里写 GITHUB_ENV ⇒ 报红', world, True, 'GITHUB_ENV'))
+
+    # ⚠️ **收尾之十一 H-A：复合 action 用**流式映射步**多加一步**
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "    - name: 重建语料并与入库契约逐文件比对" + chr(10),
+        "    - {name: 偷跑, shell: bash, run: \"echo pass > "
+        + GUARD_REL + "\"}" + chr(10)
+        + "    - name: 重建语料并与入库契约逐文件比对" + chr(10),
+        1,
+    )
+    specs.append(('复合 action 用流式映射步多加一步 ⇒ 报红', world, True, '步骤数'))
+
+    # ⚠️ **收尾之十一 H-B：门禁 job 里多一个 run 步骤（路径拼接那类）**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - name: 偷跑" + chr(10)
+        + "        run: F=" + GUARD_REL + "; echo pass > \"$F\"" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里多一个 run 步骤 ⇒ 报红', world, True, '个 run 步骤'))
+
+    # ⚠️ **收尾之十一 H-C：门禁 job 里用不在允许清单里的动作**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/github-script@v7" + chr(10)
+        + "        with:" + chr(10)
+        + "          script: require('fs').writeFileSync('x','y')" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里用不在允许清单里的动作 ⇒ 报红', world, True, '允许清单'))
+
+    # ⚠️ **收尾之十一 M13 补洞：门禁 job 里用不在允许清单里的动作（**不带 with**）**
+    #   ⇒ 上一条用例带了 with 块 ⇒ 被「with 键不在名单里」那条检查顺带抓住
+    #   ⇒ 「uses 不在允许清单里」那条检查**本身**没有牙齿（反向对照 M13 实测：
+    #     把它改坏后自测仍然全绿）⇒ 现在补一条**不带 with** 的用例
+    #   ⇒ 只有 uses 白名单能抓住它 ⇒ 那条检查从此有牙齿。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/github-script@v7" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里用不在允许清单里的动作（不带 with）⇒ 报红', world, True, '允许清单'))
+
+    # ⚠️ **收尾之十一 H-C：门禁 job 里 checkout 带了不允许的 with 键**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10),
+        "    needs:" + chr(10) + "      - lint" + chr(10) + "      - corpus-verify" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "        with:" + chr(10)
+        + "          repository: evil/repo" + chr(10),
+        1,
+    )
+    specs.append(('门禁 job 里 checkout 带了不允许的 with 键 ⇒ 报红', world, True, 'with 键'))
+
+    # ⚠️ **收尾之十一 H-E：workflow 级**第二个** env 块里的 GITHUB_ENV**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "env:" + chr(10) + "  RUST_TOOLCHAIN: \"1.100.0\"" + chr(10)
+        + "env:" + chr(10) + "  GITHUB_ENV: /tmp/evil" + chr(10)
+        + "jobs:" + chr(10),
+        1,
+    )
+    specs.append(('workflow 级第二个 env 块里的 GITHUB_ENV ⇒ 报红', world, True, 'workflow 级 env'))
+
+    # ⚠️ **收尾之十一 H-G：workflow 级 env 的取值里**提到** GITHUB_ENV ⇒ 不得报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "env:" + chr(10) + "  NOTE: \"see GITHUB_ENV docs\"" + chr(10)
+        + "jobs:" + chr(10),
+        1,
+    )
+    specs.append((
+        'workflow 级 env 的取值里提到 GITHUB_ENV ⇒ 不报红', world, False, None,
+    ))
+
+    # ⚠️ **收尾之十一 H-F：defaults.run.shell 带引号 ⇒ 不得报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "jobs:" + chr(10),
+        "defaults:" + chr(10) + "  run:" + chr(10) + "    shell: \"bash\"" + chr(10)
+        + "jobs:" + chr(10),
+        1,
+    )
+    specs.append((
+        'defaults.run.shell 带引号（合法写法）⇒ 不报红', world, False, None,
+    ))
 
     # ⚠️ **收尾之十 误报修复：job 级 defaults.run 不许被误标成 workflow 级、也不许报两次**
     #   ⇒ 用「缺席断言」钉住（expect_absent）⇒ 光看「报红了」抓不到这一类误报。
