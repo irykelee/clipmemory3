@@ -485,23 +485,27 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（43 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=43 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（49 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=49 -->
 >
-> ⚠️ **二轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
->   ① **任一 shell 控制运算符**（`|` / `;` / `&` ⇒ `|| true` / `; true` / `|| :` / `|| exit 0` 同一类）
->      出现在判据命令 / 门禁断言命令 / action 内的 run ⇒ 一律报红（**按运算符判，不按拼法判**）；
->   ② `continue-on-error` 非显式假值（`true` / `yes` / `on` / 表达式）（判据步骤 / 门禁断言 / 门禁 job 级）⇒ 一律报红；
->   ③ 非门禁 job 的 **job 级** `if:` ⇒ 报红（整个 job 可能被跳过 ⇒ 它的判据永不执行）；
->   ④ 门禁 job 的 `if:` 必须**恰好**是 `always()`（多一个条件也报红）；
->   ⑤ 根 `.gitattributes` 里的 `!text`（会把 `-text` 取反）⇒ 报红；
->   ⑥ 受保护目录下出现**第二个** `.gitattributes` ⇒ 报红；
->   ⑦ 换行保护**问 git**（`git check-attr text` 必须是 `unset`）⇒ 权威判据；
->   ⑧ CI 上只剩 `--self-test` 调用（静态验收从未在 CI 执行）⇒ 报红；
->   ⑨ 步骤解析**块标量感知**（`run: |` 的正文也要收进来）⇒ 写成块标量藏 `if:` / `continue-on-error:` 也会被抓。
+> ⚠️ **三轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条钉死）：
+>   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——
+>      ⇒ **不再用黑名单**（黑名单只覆盖子类：`set +e` / `if … then … fi` / `echo` 诱饵**不含任何运算符**照样逃逸）⇒ 改为**允许清单**；
+>   ② **门禁断言命令必须逐字等于** `python3 Scripts/check-ci-corpus-gate.py --gate` ⇒ 同上（`--self-test` 与 echo 诱饵都不算数）；
+>   ③ **复合 action 的判据命令必须逐字等于**那一条 ⇒ 且**每个 action 步骤**的 `if:` / `continue-on-error:` 一律报红（步级解析）；
+>   ④ `continue-on-error` 非显式假值（`true` / `yes` / `on` / 表达式）（判据步骤 / 门禁断言 / 门禁 job 级 / action 步骤级 / 非门禁 job 级）⇒ 一律报红；
+>   ⑤ 非门禁 job 的 **job 级** `if:` / `continue-on-error:` ⇒ 报红（整个 job 可能被跳过 ⇒ 它的判据永不执行）；
+>   ⑥ 门禁 job 的 `if:` 必须**恰好**是 `always()`（多一个条件也报红）；
+>   ⑦ 根 `.gitattributes` 里的 `!text`（会把 `-text` 取反）⇒ 报红；
+>   ⑧ 受保护目录下出现**第二个** `.gitattributes` ⇒ 报红；
+>   ⑨ 换行保护**问 git**（`git check-attr text` 必须是 `unset`）⇒ 权威判据；
+>   ⑩ CI 上只剩 `--self-test` 调用（静态验收从未在 CI 执行）⇒ 报红；
+>   ⑪ 步骤解析**块标量感知**（`run: |` 的正文也要收进来）⇒ 写成块标量藏 `if:` / `continue-on-error:` 也会被抓。
 > ⇒ ⚠️ **残余缺口（如实登记）**：
->   · **非 git 工作树**的纯文件副本里，⑦ 跑不了 ⇒ 退化为文本判据（⑤⑥ 仍在）
+>   · **非 git 工作树**的纯文件副本里，⑨ 跑不了 ⇒ 退化为文本判据（⑦⑧ 仍在）
 >     ⇒ **具体逃逸形态**：`**/*.sha256 text` 这类**后行覆盖**写法在纯文件副本里不被发现
 >       （只有 git 权威核对看得见它）⇒ 权威核对只在 CI（永远是 git 检出）里发生；
+>   · **允许清单偏严（误报不是漏报）**：像 `2>&1` / `&>/dev/null` 这类**保留退出码**的写法也会被报红
+>     ⇒ 代价：改判据时得写成逐字那一条；收益：不留逃逸面；
 >   · 文档里复述的**语料实测数字**（`corpus_sha256` 等）与 **README 正文里的 job id**
 >     **仍未被机器对账**（前轮遗留；机器绑定的只有上面那两块 `cm3-ci-jobs:*` 清单块）。
 
