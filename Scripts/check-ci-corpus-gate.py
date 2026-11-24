@@ -39,8 +39,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-#: 仓库根（可用 CM3_ROOT 覆盖 ⇒ 自测与变异套件能在临时副本上跑）。
-ROOT = Path(os.environ.get("CM3_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
+#: 仓库根（**只从脚本自身位置推导** ⇒ 没有环境变量入口）。
+#: ⚠️ **为什么删掉 CM3_ROOT 覆盖**（第四十一轮独立核验五轮 F-1 实测）：
+#:    原来认 CM3_ROOT ⇒ workflow 可以在 env 里把它指向**另一棵合规树**
+#:    ⇒ 守卫给替身树开绿灯，而真实仓的机制被摘掉 ⇒ 守卫仍全绿
+#:    ⇒ 与「伪造门禁输入」同族（机器看不见 ⇒ 改动无声）。
+#:    ⇒ 现在守卫只能审**自己所在的树**（FS 装置把守卫脚本**复制**进副本里跑
+#:    ⇒ 根自动指向副本 ⇒ 仍然可测）。
+ROOT = Path(__file__).resolve().parents[1]
 
 #: 复合 action 的路径（**判据的单一真源**）。
 ACTION_REL = ".github/actions/corpus-verify/action.yml"
@@ -123,6 +129,9 @@ PROTECTED_DIR_PREFIX = "fixtures/"
 
 #: workflow 目录。
 WORKFLOW_DIR = ".github/workflows"
+
+#: 代码变更类触发器（CI 必须在**代码变更时**跑 ⇒ 否则门禁形同虚设）。
+CODE_CHANGE_TRIGGERS = frozenset(("push", "pull_request", "merge_group"))
 
 
 # ── 纯文本解析（**不依赖 PyYAML**）────────────────────────────────────────────
@@ -463,6 +472,59 @@ def _job_steps(block: list[str]) -> list[dict]:
     return steps
 
 
+def _workflow_triggers(text: str) -> set[str]:
+    """workflow 的**触发器**集合（顶层 on: 块 / 行内数组）。
+
+    ⚠️ **为什么必须查**（第四十一轮独立核验五轮 F-2 实测）：
+       守卫原来**完全不解析** on: ⇒ 把 push / pull_request 撤掉、只留 workflow_dispatch
+       ⇒ CI 在代码变更时**根本不跑** ⇒ 「任一 job 失败都能阻断合并」被一行改动静默废掉
+       ⇒ 而守卫全绿 ⇒ 与本轮同族（机器看不见 ⇒ 改动无声）。
+    """
+    lines = text.splitlines()
+    triggers: set[str] = set()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            idx += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent != 0:
+            idx += 1
+            continue
+        match = _KEY_RE.match(stripped)
+        if not match or match.group("key") != "on":
+            idx += 1
+            continue
+        value = match.group("val").strip()
+        if value.startswith("["):
+            for item in value.strip("[]").split(","):
+                name = item.strip().strip(chr(39) + chr(34))
+                if name:
+                    triggers.add(name)
+            return triggers
+        if value:
+            triggers.add(value.strip(chr(39) + chr(34)))
+            return triggers
+        j = idx + 1
+        while j < len(lines):
+            child = lines[j]
+            child_stripped = _strip_comment(child)
+            if not child_stripped.strip():
+                j += 1
+                continue
+            child_indent = len(child) - len(child.lstrip())
+            if child_indent == 0:
+                break
+            if child_indent == 2:
+                child_match = _KEY_RE.match(child_stripped)
+                if child_match:
+                    triggers.add(child_match.group("key"))
+            j += 1
+        return triggers
+    return triggers
+
 def _job_env_keys(block: list[str]) -> set[str]:
     """job 里出现过的环境变量名（**步骤级与 job 级都算** ⇒ 后者对全部步骤生效）。"""
     keys: set[str] = set()
@@ -631,6 +693,23 @@ def check_world(world: dict) -> list[str]:
     for name in sorted(workflows):
         text = workflows[name]
         jobs = _workflow_jobs(text)
+        # ⚠️ **触发器必须覆盖代码变更**（第四十一轮独立核验五轮 F-2 实测）：
+        #   守卫原来**完全不解析** on: ⇒ 把 push / pull_request 撤掉、只留 workflow_dispatch
+        #   ⇒ CI 在代码变更时**根本不跑** ⇒ 「任一 job 失败都能阻断合并」被一行改动废掉
+        #   ⇒ 而守卫全绿 ⇒ 现在必须至少有一个**代码变更类**触发器。
+        triggers = _workflow_triggers(text)
+        if not (triggers & CODE_CHANGE_TRIGGERS):
+            problems.append(
+                name + " 的触发器里没有代码变更类的（push / pull_request / merge_group）"
+                + "（实际：" + ("、".join(sorted(triggers)) or "（没有 on: 块）") + "）"
+                + " ⇒ 代码变更时 CI **不跑** ⇒ 门禁形同虚设"
+            )
+        # ⚠️ **不许改根**（第四十一轮独立核验五轮 F-1 实测）：
+        if _env_values(text, "CM3_ROOT"):
+            problems.append(
+                name + " 里给 CM3_ROOT 赋值 ⇒ 守卫曾用它改根（该入口已移除）"
+                + " ⇒ 这行会让**审计者以为**守卫在看别的树 ⇒ 报红"
+            )
         if not jobs:
             problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
             continue
@@ -761,6 +840,17 @@ def check_world(world: dict) -> list[str]:
                     name + " 的聚合门禁 job 的断言步骤带了 continue-on-error"
                     + " ⇒ 门禁红也不算失败 ⇒ 那盏红灯拦不住任何人"
                 )
+        # ⚠️ **门禁 job 里不许写 GITHUB_ENV / GITHUB_PATH**（第四十一轮独立核验五轮 F-4 实测）：
+        #   runner 会把 GITHUB_ENV 的写入并进**后续步骤**的 env 上下文
+        #   ⇒ 门禁的输入可以被**运行时偷换** ⇒ 守卫的静态层看不见。
+        for step in _job_steps(gate_block):
+            body = step["run"] or ""
+            for marker in ("GITHUB_ENV", "GITHUB_PATH"):
+                if marker in body:
+                    problems.append(
+                        name + " 的聚合门禁 job 里有步骤写了 " + marker
+                        + " ⇒ 运行时可以偷换门禁的环境变量 ⇒ 门禁输入不可信 ⇒ 报红"
+                    )
         gate_env_keys = _job_env_keys(gate_block)
         for var in GATE_ENV_VARS:
             if var not in gate_env_keys:
@@ -1091,13 +1181,23 @@ def _make_fs_repo() -> str:
     return tmp
 
 
-def _fs_mutation_case(mutations: list, expect_red: bool, expect_substr: str | None):
+def _fs_mutation_case(mutations: list):
     """跑一个**文件级**突变用例（改坏真实文件 ⇒ 守卫必须报红）。"""
 
-    def _run() -> tuple[bool, str]:
+    def _run() -> tuple[int, str]:
         root = _make_fs_repo()
+        env_extra: dict[str, str] = {}
         try:
             for rel, old, new in mutations:
+                if rel == "__ENV__":
+                    env_extra[old] = new
+                    continue
+                if rel == "__ENV_TREE__":
+                    # ⚠️ **替身树**：一棵**完全合规**的副本
+                    #    ⇒ 若守卫还会读 CM3_ROOT，它就会去审替身树 ⇒ 变绿
+                    #    ⇒ 所以这条用例能钉住「守卫只审自己所在的树」。
+                    env_extra["CM3_ROOT"] = _make_fs_repo()
+                    continue
                 path = os.path.join(root, rel)
                 if old is None:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1107,27 +1207,15 @@ def _fs_mutation_case(mutations: list, expect_red: bool, expect_substr: str | No
                 with open(path, encoding="utf-8") as handle:
                     text = handle.read()
                 if old not in text:
-                    return False, "前提不成立：" + rel + " 里找不到 " + repr(old[:40])
+                    return -1, "前提不成立：" + rel + " 里找不到 " + repr(old[:40])
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(text.replace(old, new, 1))
             proc = subprocess.run(
                 [sys.executable, "-B", os.path.join(root, GUARD_REL)],
                 capture_output=True, text=True, cwd=root,
-                env=dict(os.environ, CM3_ROOT=root, PYTHONDONTWRITEBYTECODE="1"),
+                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **env_extra),
             )
-            out = proc.stdout + proc.stderr
-            red = proc.returncode != 0
-            if red != expect_red:
-                return False, (
-                    "期望" + ("报红" if expect_red else "绿")
-                    + "，实际 rc=" + str(proc.returncode)
-                    + "：" + out.replace(chr(10), " / ")[:400]
-                )
-            if expect_substr is not None and expect_substr not in out:
-                return False, (
-                    "报红了但理由不对（期望含「" + expect_substr + "」）：" + out[:400]
-                )
-            return True, ""
+            return proc.returncode, proc.stdout + proc.stderr
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -1430,6 +1518,47 @@ _FS_MUTATION_CASES = [
         False,
         None,
     ),
+    (
+        'F-1c workflow 的代码变更触发器被撤掉（文件级）',
+        [
+            ('.github/workflows/stage0.yml', 'on:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n', 'on:\n  workflow_dispatch:\n'),
+        ],
+        True,
+        '触发器',
+    ),
+    (
+        'F-1d workflow 里给 CM3_ROOT 赋值（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    env:\n      CM3_ROOT: /tmp/另一棵树\n'),
+        ],
+        True,
+        'CM3_ROOT',
+    ),
+    (
+        'F-4b 门禁 job 里写 GITHUB_ENV（文件级）',
+        [
+            ('.github/workflows/stage0.yml', '        run: python3 Scripts/check-ci-corpus-gate.py --gate', '        run: |\n          echo 偷换 >> $GITHUB_ENV\n'),
+        ],
+        True,
+        'GITHUB_ENV',
+    ),
+    (
+        'F-1e 环境变量 CM3_ROOT 仍被设置 ⇒ 报红（该入口已移除）',
+        [
+            ('__ENV__', 'CM3_ROOT', '/tmp/另一棵树'),
+        ],
+        True,
+        'CM3_ROOT',
+    ),
+    (
+        'F-1f CM3_ROOT 指向**合规替身树** ⇒ 守卫仍须审自己那棵树（报红）',
+        [
+            ('.github/actions/corpus-verify/action.yml', '  using: composite\n', '  using: docker\n'),
+            ('__ENV_TREE__', '', ''),
+        ],
+        True,
+        'runs.using',
+    ),
 
 ]
 
@@ -1442,7 +1571,7 @@ def _build_fs_specs() -> tuple:
        ⇒ 纯文本 world 自测碰不到它 ⇒ 必须真的建一个目录、真的列一遍。
     """
 
-    def _yaml_suffix_is_discovered() -> tuple[bool, str]:
+    def _yaml_suffix_is_discovered() -> tuple[int, str]:
         tmp = tempfile.mkdtemp(prefix="cm3-ci-gate-fs-")
         try:
             for name in ("a.yml", "b.yaml"):
@@ -1451,17 +1580,19 @@ def _build_fs_specs() -> tuple:
             found = {path.name for path in _discover_workflow_files(Path(tmp))}
             missing = sorted({"a.yml", "b.yaml"} - found)
             if missing:
-                return False, (
+                return -1, (
                     "没发现 " + "、".join(missing)
                     + " ⇒ .yaml 后缀的 workflow 会逃过守卫的三条约束"
                 )
-            return True, ""
+            return 0, ""
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    specs = [("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered)]
+    specs = [
+        ("「.yaml 后缀的 workflow 也会被发现」⇒ 不能逃过守卫", _yaml_suffix_is_discovered, None, None),
+    ]
     for case_name, mutations, expect_red, expect_substr in _FS_MUTATION_CASES:
-        specs.append((case_name, _fs_mutation_case(mutations, expect_red, expect_substr)))
+        specs.append((case_name, _fs_mutation_case(mutations), expect_red, expect_substr))
     return tuple(specs)
 
 
@@ -1885,6 +2016,31 @@ def _build_specs() -> tuple:
     ], corpus_continue_on_error=True, corpus_continue_on_error_value="~")
     specs.append(("continue-on-error 写成 ~（YAML null）⇒ 不报红", world, False, None))
 
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        'on:\n  push:\n    branches: [main]',
+        'on:\n  workflow_dispatch:',
+        1,
+    )
+    specs.append(('workflow 的代码变更触发器被撤掉 ⇒ 报红', world, True, '触发器'))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        '    steps:',
+        '    env:\n      CM3_ROOT: /tmp/另一棵树\n    steps:',
+        1,
+    )
+    specs.append(('workflow 里给 CM3_ROOT 赋值 ⇒ 报红', world, True, 'CM3_ROOT'))
+
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        '        run: python3 Scripts/check-ci-corpus-gate.py --gate',
+        '        run: |\n          echo 偷换 >> $GITHUB_ENV',
+        1,
+    )
+    specs.append(('门禁 job 里写 GITHUB_ENV ⇒ 报红', world, True, 'GITHUB_ENV'))
+
+
     return tuple(specs)
 
 
@@ -1916,10 +2072,26 @@ def run_self_test() -> int:
                 continue
         if expect_red and not problems:
             failures.append("· " + name + " ⇒ 报红了但没有问题清单")
-    for name, fn in FS_SELF_TEST_SPECS:
-        ok, detail = fn()
-        if not ok:
-            failures.append("· " + name + " ⇒ " + detail)
+    for name, fn, expect_red, expect_substr in FS_SELF_TEST_SPECS:
+        rc, out = fn()
+        if expect_red is None:
+            if rc != 0:
+                failures.append("· " + name + " ⇒ " + out)
+            continue
+        red = rc != 0
+        if red != expect_red:
+            failures.append(
+                "· " + name + " ⇒ 期望" + ("报红" if expect_red else "不报红")
+                + "，实际" + ("报红" if red else "不报红")
+                + "（rc=" + str(rc) + "）"
+            )
+            continue
+        if expect_substr is not None and expect_substr not in out:
+            failures.append(
+                "· " + name + " ⇒ 报红了，但报的不是预期的理由（期望含「"
+                + expect_substr + "」，实际：" + out.replace(chr(10), " / ")[:400] + "）"
+            )
+            continue
     if failures:
         print("❌ 本守卫自测失败：")
         for item in failures:
@@ -2020,6 +2192,14 @@ def check_repo(root: Path) -> list[str]:
     }
     problems = check_world(world)
     problems.extend(_check_line_ending_protection_on_disk(root))
+    # ⚠️ **环境里还留着 CM3_ROOT ⇒ 报红**（第四十一轮独立核验五轮 F-1 实测）：
+    #   守卫的根**只从脚本自身位置推导** ⇒ 这个变量**完全无效**
+    #   ⇒ 留着它会让**审计者以为**守卫在看别的树 ⇒ 明着报红（fail-closed）。
+    if "CM3_ROOT" in os.environ:
+        problems.append(
+            "环境变量 CM3_ROOT 仍被设置 ⇒ 该入口已移除（守卫只审自己所在的树）"
+            + " ⇒ 它对守卫**完全无效**，留着只会误导审计者 ⇒ 报红"
+        )
     return problems
 
 
