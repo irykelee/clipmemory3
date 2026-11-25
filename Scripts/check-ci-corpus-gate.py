@@ -312,6 +312,18 @@ WORKFLOW_DIR = ".github/workflows"
 CODE_CHANGE_TRIGGERS = frozenset((
     "push", "pull_request", "merge_group", "pull_request_target",
 ))
+#: 块标量头的**完整**形状（`|` / `>` ＋ 可选的缩进指示符（1-9）＋ 可选的 chomping 指示符（- / +）；
+#: 两个指示符**顺序任意**）⇒ YAML 规范里的全部块标量头写法。
+#: ⚠️ **为什么要写全**（第四十一轮收尾之十六 核验员实测）：
+#:    此前只认「尾串是数字」（`|` / `|-` / `|+` / `|2`）⇒ 而 `|2-` / `|-2` / `|2+` / `|+2`
+#:    这些**同样合法**的块标量头**不被认** ⇒ 它们的正文**不被收**
+#:    ⇒ ⇒ 整条步骤正文对守卫**隐形** ⇒ 收尾之十五新加的三道网同时失效而守卫 rc=0。
+_BLOCK_MARKER_RE = re.compile(r"^[|>](?:[1-9][-+]?|[-+][1-9]?)?$")
+
+#: 「键: 值」的行（**冒号后必须有空格或就是行尾**）⇒ YAML 会把它解析成**映射**。
+#: ⚠️ **口径要与 YAML 一致**：「键:值」（冒号后**没有空格**）在 YAML 里仍是**纯标量**
+#:    （例：`http://example.com`）⇒ 不能当成映射键。
+_MAP_KEY_RE = re.compile(r"^[\"']?[A-Za-z_][A-Za-z0-9_-]*[\"']?:(?:[ \t].*)?$")
 
 #: RISKY_TRIGGER_FILTERS：会让「代码变更时 CI 不跑」成立的触发器过滤器（六轮核验 N-1）。
 #:
@@ -669,9 +681,225 @@ def _writes_into_scripts(body: str) -> bool:
        动态拼路径能躲开「点名判据脚本」那条判定 ⇒ 那就换一个更粗的网：
        写入形态后面跟着 Scripts/ ⇒ 报红（**与是否点名判据脚本无关**）。
     ⚠️ **口径要窄**（收尾之十五 假红修复实测）：重定向到**临时文件**是合法写法
-       ⇒ 只认「写入形态 + 同一行里跟着 Scripts/」⇒ 不误伤。
+       ⇒ 只认「写入形态 + 跟着 Scripts/」⇒ 不误伤。
+    ⚠️ **按「同一条命令」判，不按「同一行」**（收尾之十六 核验员实测 ⇒ 自查补）：
+       多行纯标量会把一条命令**拆成几行**（例：`run: cp /tmp/evil.py` ＋ 续行
+       `  Scripts/other.py`）⇒ 按行判 ⇒ 写入形态与目标**分居两行** ⇒ 漏
+       ⇒ ⇒ 现在先**规范化**（折叠空白与续行）⇒ 再按「同一条命令」判。
     """
-    return _SCRIPTS_WRITE_RE.search(body or "") is not None
+    return _SCRIPTS_WRITE_RE.search(_normalize_command(body or "")) is not None#: 仓内**守卫 / 判据脚本所在目录**（`Scripts/`）在文本里的形态。
+#: ⚠️ **为什么 with/env 的取值用「提到就报红」的宽口径**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+#:    `with:` / `env:` 的取值会被**动作**展开进它自己的执行环境
+#:    （例：`actions/github-script` 的 `script:` 键就是直接交给 shell 的）
+#:    ⇒ 取值里一旦出现 `Scripts/` ⇒ 就意味着**某个动作能改写守卫 / 判据脚本**。
+#:    ⚠️ **口径与 `run:` 正文故意不同**：
+#:    `run:` 正文里提到 `Scripts/` 很正常（本仓每个 job 都要跑 `python3 Scripts/xxx.py`）
+#:    ⇒ 那边只能按「写入形态」判（枚举写入动词**追不全**：
+#:      `git checkout` / `curl -o` / `dd of=` / `python -c` / `tar -x` 全在枚举之外）
+#:    ⇒ 而 `with:` / `env:` 的取值在本仓**没有任何合法用途**会提到 `Scripts/`
+#:    ⇒ 那边按「提到就报红」判 ⇒ 覆盖上面那几种追不上的写法。
+_SCRIPTS_DIR_TOKEN_RE = re.compile(
+    r"(?:^|[^A-Za-z0-9_.-])Scripts(?:[^A-Za-z0-9_.-]|$)"
+)
+
+
+def _collect_map_values(lines: list[str], start: int, key_indent: int) -> tuple[list[str], bool, int]:
+    """一个映射块（`with:` / `env:`）里的**全部叶子取值** ⇒ (取值, 读不出来?, 结束下标)。
+
+    ⚠️ **为什么要有它**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+       守卫的「往仓内写文件」「按文件名认判据脚本」两道网**只喂 `run:` 正文**
+       ⇒ `with:` / `env:` 的**取值**完全不在守卫视野内
+       ⇒ 实测：非门禁 job 里挂一步 `uses: actions/github-script@v7` ＋
+         `with:` 里的 `script: cp /tmp/evil.py Scripts/stage0-corpus.py` ⇒ 守卫 rc=0
+       ⇒ ⇒ 这里把那些取值**收上来** ⇒ 让两道网也能看见它们。
+    ⚠️ **读不出来就报红**（本仓「看不见就报红」的口径）：值的形状不是「键: 值」
+       （序列项之类）⇒ 纯文本解析器还原不了 ⇒ 按看不见处理。
+    """
+    values: list[str] = []
+    unreadable = False
+    idx = start
+    while idx < len(lines):
+        raw = lines[idx]
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            idx += 1
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if indent <= key_indent:
+            break
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is None:
+            # ⚠️ **不是「键: 值」**（序列项 / 别的形状）⇒ 读不出来。
+            unreadable = True
+            idx += 1
+            continue
+        value = kv.group("val").strip()
+        if not value:
+            # ⚠️ **值是嵌套映射** ⇒ 递归进去收叶子取值。
+            sub_values, sub_unreadable, nxt = _collect_map_values(lines, idx + 1, indent)
+            values.extend(sub_values)
+            unreadable = unreadable or sub_unreadable
+            idx = max(nxt, idx + 1)
+            continue
+        if _is_block_marker(value):
+            # ⚠️ **块标量取值** ⇒ 取它的正文。
+            body, nxt = _block_scalar_body(lines, idx)
+            values.append(body)
+            idx = nxt
+            continue
+        if value.startswith("{"):
+            pairs = _inline_mapping_pairs(value)
+            if pairs:
+                for item in pairs.values():
+                    values.append(item)
+            else:
+                unreadable = True
+            idx += 1
+            continue
+        if value.startswith("["):
+            unreadable = True
+            idx += 1
+            continue
+        # ⚠️ **多行纯标量**（`键: 首行` ＋ 更深一层的续行）⇒ 值是拼起来的那几行。
+        parts = [value]
+        j = idx + 1
+        while j < len(lines):
+            nxt_raw = lines[j]
+            nxt_stripped = _strip_comment(nxt_raw)
+            if not nxt_stripped.strip():
+                j += 1
+                continue
+            nxt_indent = len(nxt_raw) - len(nxt_raw.lstrip())
+            if nxt_indent <= indent:
+                break
+            if _KEY_ANY_RE.match(nxt_stripped):
+                break
+            parts.append(nxt_stripped.strip())
+            j += 1
+        values.append(" ".join(parts))
+        idx = j
+    return values, unreadable, idx
+
+
+def _map_key_values(lines: list[str], idx: int, kv) -> tuple[list[str], bool, int]:
+    """一个 `with:` / `env:` 键（位于 `lines[idx]`）的**叶子取值** ⇒ (取值, 读不出来?, 下一行)。"""
+    values: list[str] = []
+    unreadable = False
+    value = kv.group("val").strip()
+    indent = len(lines[idx]) - len(lines[idx].lstrip())
+    if not value:
+        sub_values, sub_unreadable, nxt = _collect_map_values(lines, idx + 1, indent)
+        return sub_values, sub_unreadable, max(nxt, idx + 1)
+    if _is_block_marker(value):
+        body, nxt = _block_scalar_body(lines, idx)
+        return [body], False, nxt
+    if value.startswith("{"):
+        pairs = _inline_mapping_pairs(value)
+        if pairs:
+            for item in pairs.values():
+                values.append(item)
+        else:
+            unreadable = True
+        return values, unreadable, idx + 1
+    if value.startswith("["):
+        return values, True, idx + 1
+    return [value], False, idx + 1
+
+
+def _with_env_values(lines: list[str]) -> tuple[list[str], bool]:
+    """整段文本里所有 `with:` / `env:` 键的**叶子取值** ⇒ (取值, 有没有读不出来)。
+
+    ⚠️ **为什么要跳过块标量正文**（收尾之十六 自查实测）：
+       `run: |` 的正文里可能**看起来**像 `env: FOO=bar`（那只是普通文本）
+       ⇒ 当成 env 取值 ⇒ 误判 ⇒ ⇒ 块标量正文一律跳过。
+    """
+    values: list[str] = []
+    unreadable = False
+    idx = 0
+    while idx < len(lines):
+        raw = lines[idx]
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            idx += 1
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is None:
+            idx += 1
+            continue
+        key = kv.group("key")
+        if key in ("with", "env"):
+            sub_values, sub_unreadable, nxt = _map_key_values(lines, idx, kv)
+            values.extend(sub_values)
+            unreadable = unreadable or sub_unreadable
+            idx = max(nxt, idx + 1)
+            continue
+        if _is_block_marker(kv.group("val").strip()):
+            _, nxt = _block_scalar_body(lines, idx)
+            idx = max(nxt, idx + 1)
+            continue
+        idx += 1
+    return values, unreadable
+
+
+def _workflow_level_env_values(text: str) -> tuple[list[str], bool]:
+    """workflow **顶层** env 块的**叶子取值**（**所有**块都算 ⇒ 后者覆盖前者）。"""
+    lines = text.splitlines()
+    values: list[str] = []
+    unreadable = False
+    idx = 0
+    while idx < len(lines):
+        raw = lines[idx]
+        stripped = _strip_comment(raw)
+        if not stripped.strip():
+            idx += 1
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        kv = _KEY_ANY_RE.match(stripped)
+        if indent != 0 or kv is None or kv.group("key") != "env":
+            idx += 1
+            continue
+        sub_values, sub_unreadable, nxt = _map_key_values(lines, idx, kv)
+        values.extend(sub_values)
+        unreadable = unreadable or sub_unreadable
+        idx = max(nxt, idx + 1)
+    return values, unreadable
+
+
+def _with_env_value_problems(scope: str, values: list[str], unreadable: bool) -> list[str]:
+    """`with:` / `env:` 取值里的**危险内容** ⇒ 报红清单。
+
+    ⚠️ **口径比 `run:` 正文更宽**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+       `run:` 正文里提到 `Scripts/` 很正常 ⇒ 那边按「写入形态」判；
+       而 `with:` / `env:` 的取值在本仓**没有任何合法用途**会提到 `Scripts/`
+       ⇒ 那边按「提到就报红」判 ⇒ 覆盖 `git checkout` / `curl -o` / `dd of=`
+       / `python -c` / `tar -x` 这些**写入动词枚举追不全**的写法。
+    """
+    out: list[str] = []
+    if unreadable:  # with/env 的取值读不出来
+        out.append(
+            scope + "里有一处 with/env 的**取值读不出来**"
+            + "（值的形状不是「键: 值」⇒ 纯文本解析器还原不了）"
+            + " ⇒ 按「看不见就报红」的口径 ⇒ 报红"
+        )
+    for value in values:
+        shown = " ".join(value.split())[:80]
+        if _SCRIPTS_DIR_TOKEN_RE.search(value):
+            out.append(
+                scope + "里有一个 with/env 的**取值提到了仓内的 Scripts/ 目录**"
+                + "（「" + shown + "」）"
+                + " ⇒ 它能被动作展开进执行环境 ⇒ 能改写守卫 / 判据脚本"
+                + " ⇒ 语料契约在所有 job 里同时失效 ⇒ 报红"
+            )
+        if _mentions_guard_or_judge(value):
+            out.append(
+                scope + "里有一个 with/env 的**取值提到了守卫 / 判据脚本**"
+                + "（「" + shown + "」）"
+                + " ⇒ 它能被动作展开进执行环境 ⇒ 能以非允许形式调用 / 替换判据"
+                + " ⇒ 报红"
+            )
+    return out
+
+
 
 
 def _action_using(text: str) -> str:
@@ -1060,20 +1288,31 @@ def _flow_sequence_anchor_tokens(text: str) -> list[str]:
 
 
 def _is_block_marker(value: str) -> bool:
-    """这个取值是不是**块标量**的头（| / > / |- / >- / |2 …）。
+    """这个取值是不是**块标量**的头（| / > / |- / |2 / |2- / |-2 …）。
 
-    ⚠️ **为什么要自己认**（第四十一轮收尾之十四 假红修复实测）：
-       BLOCK_SCALAR_MARKERS 只列了六种 ⇒ 「|2」「>2-」这类**带缩进指示符**的写法
-       ⇒ 正文不被跳过 ⇒ 正文里的短横线被当成序列项 ⇒ 假红。
+    ⚠️ **为什么要写全**（第四十一轮收尾之十六 核验员实测）：
+       此前只认「尾串是数字」（`|` / `|-` / `|+` / `|2`）
+       ⇒ 而 `|2-` / `|-2` / `|2+` / `|+2` 这些**同样合法**的块标量头**不被认**
+       ⇒ ⇒ 它们的正文**不被收** ⇒ 整条步骤正文对守卫**隐形**
+       ⇒ ⇒ 收尾之十五新加的三道网同时失效而守卫 rc=0（核验员实测）。
+    ⚠️ **收尾之十四的假红修复仍成立**（正文里的短横线是普通文本 ⇒ 要跳过正文）：
+       「只列六种」的写法会让 `|2` 的正文不被跳过 ⇒ 正文里的短横线被当成序列项 ⇒ 假红。
     """
-    text = (value or "").strip()
-    if not text or text[0] not in ("|", ">"):
-        return False
-    tail = text[1:]
-    if tail in ("", "-", "+"):
-        return True
-    return tail.isdigit()
+    return _BLOCK_MARKER_RE.match((value or "").strip()) is not None
 
+
+def _looks_like_mapping_key(text: str) -> bool:
+    """这一行像「键: 值」（⇒ YAML 会把它解析成**映射**，而不是纯标量）。
+
+    ⚠️ **为什么要认它**（第四十一轮收尾之十六 核验员实测）：
+       `run:`（空值）+ 更深一层的 `if: false` ⇒ YAML 把 run 的值解析成**映射**
+       ⇒ GitHub 的 schema 要求 run 是字符串 ⇒ 这种 workflow 会被 GitHub 拒收
+       ⇒ 但守卫若照抄「纯标量」口径 ⇒ 它会以为这一步的命令是空的 ⇒ **看不见**
+       ⇒ ⇒ 按本仓「看不见就报红」的口径 ⇒ 标成「读不出来」。
+    ⚠️ **口径要与 YAML 一致**：「键:值」（冒号后**没有空格**）在 YAML 里仍是**纯标量**
+       （例：`http://example.com`）⇒ 不能当成映射键。
+    """
+    return _MAP_KEY_RE.match(text) is not None
 
 def _flow_balanced(text: str) -> bool:
     """行内映射 / 序列的花括号与方括号是否**在本行闭合**。
@@ -1261,7 +1500,7 @@ def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
         rest = stripped.strip()
         if rest == "-" or rest.startswith("- "):
             rest = rest[1:].strip()
-        if rest in BLOCK_SCALAR_MARKERS:
+        if _is_block_marker(rest):
             # ⚠️ 「- |」这种序列项里的块标量 ⇒ 正文在更深一层 ⇒ 同样要跳过。
             body_indent = indent
             continue
@@ -1285,7 +1524,7 @@ def _yaml_anchor_alias_lines(text: str) -> list[tuple[int, str]]:
                 for token in _flow_sequence_anchor_tokens(value):
                     out.append((idx + 1, "锚点/别名 " + token))
                 continue
-            if value in BLOCK_SCALAR_MARKERS:
+            if _is_block_marker(value):
                 body_indent = indent
             continue
         if rest.startswith("<<"):
@@ -1749,16 +1988,63 @@ def _job_steps(block: list[str]) -> list[dict]:
     idx = 0
 
     def _take_run(value: str) -> int:
-        """把 run 的值写进当前步骤；**块标量**则收正文 ⇒ 返回下一个下标。"""
+        """把 run 的值写进当前步骤；**块标量**则收正文 ⇒ 返回下一个下标。
+
+        ⚠️ **为什么必须收「多行纯标量」的续行**（第四十一轮收尾之十六 核验员实测）：
+           YAML 允许三种**同样合法**的写法，而解析器会把它们**拼成同一个值**：
+           ① `run: |2`（块标量 + 缩进指示符）⇒ 正文是块标量的正文；
+           ② `run:`（空值）+ 更深一层的纯标量行 ⇒ 值就是那行；
+           ③ `run: 首行` + 更深一层的续行 ⇒ 值是拼起来的那几行。
+           ⇒ 此前只取首行（或只认六种块标量头）⇒ **整条步骤正文对守卫隐形**
+           ⇒ ⇒ 「往仓内写文件」「按文件名认判据脚本」「判据步带条件」三道网同时失效
+           ⇒ ⇒ 而守卫 rc=0（核验员实测；PyYAML 独立判定同形状 ⇒ 值确实拼起来了）。
+        """
         if current is None:
             return idx + 1
-        if value in BLOCK_SCALAR_MARKERS:
+        if _is_block_marker(value):
             body, nxt = _block_scalar_body(block, idx)
             current["run"] = body
             return nxt
-        current["run"] = value
-        return idx + 1
-
+        base = len(block[idx]) - len(block[idx].lstrip())
+        parts: list[str] = []
+        if value:
+            parts.append(value)
+        j = idx + 1
+        while j < len(block):
+            line = block[j]
+            if not line.strip():
+                # ⚠️ **空行**：YAML 里纯标量的空行会**折成换行**（值仍在）
+                #    ⇒ 只有当**后面没有更深的行**时才算结束 ⇒ 继续往下看。
+                k = j + 1
+                while k < len(block) and not block[k].strip():
+                    k += 1
+                if k < len(block):
+                    nxt_indent = len(block[k]) - len(block[k].lstrip())
+                    if nxt_indent > base:
+                        parts.append("")
+                        j = k + 1
+                        continue
+                break
+            indent = len(line) - len(line.lstrip())
+            if indent <= base:
+                break
+            stripped = _strip_comment(line).strip()
+            if not stripped:
+                # ⚠️ **纯注释行**：YAML 不允许它出现在纯标量中间（那是**语法错误**）
+                #    ⇒ 但守卫**宁可多看见** ⇒ 跳过它继续收（不报错 ⇒ 不误伤）。
+                j += 1
+                continue
+            if not parts and _looks_like_mapping_key(stripped):
+                # ⚠️ **run 的值其实是映射**（`run:` + 更深一层的 `键: 值`）
+                #    ⇒ GitHub 的 schema 要求 run 是字符串 ⇒ 这种 workflow 会被拒收
+                #    ⇒ 但守卫读不出它 ⇒ 按「看不见就报红」的口径 ⇒ 标成「读不出来」。
+                current["run"] = value
+                current["run-unreadable"] = True
+                return j
+            parts.append(stripped)
+            j += 1
+        current["run"] = chr(10).join(parts)
+        return j
     while idx < len(block):
         line = block[idx]
         stripped = _strip_comment(line)
@@ -1773,7 +2059,7 @@ def _job_steps(block: list[str]) -> list[dict]:
                 "indent": len(item.group(1)) if item is not None
                 else len(flow.group("indent")),
                 "uses": "", "if": "", "run": "",
-                "continue-on-error": "", "working-directory": "", "env": set(),
+                "continue-on-error": "", "working-directory": "", "env": set(), "run-unreadable": False,
                 "shell": "", "with": set(),
             }
             steps.append(current)
@@ -2113,6 +2399,13 @@ def check_world(world: dict) -> list[str]:
                 + " ⇒ 复合 action 一律不许用 ⇒ 报红"
             )
         action_steps = _action_steps(action_text)
+        for step in action_steps:
+            if step.get("run-unreadable"):
+                problems.append(
+                    "复合 action（" + ACTION_REL + "）里有一个步骤的 run 值**不是字符串**"
+                    + "（值看起来是嵌套映射）⇒ 守卫读不出这一步的命令"
+                    + " ⇒ 按「看不见就报红」的口径 ⇒ 报红"
+                )
         if len(action_steps) != ACTION_EXPECTED_STEP_COUNT:
             problems.append(
                 "复合 action 的步骤数必须**恰好**是 "
@@ -2185,6 +2478,14 @@ def check_world(world: dict) -> list[str]:
                 problems.extend(
                     _step_context_problems("复合 action（" + ACTION_REL + "）", step)
                 )
+            # ⚠️ **with: / env: 的取值也要看得见**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+            #   动作的 with: 取值会被动作自己展开进执行环境
+            #   （例：actions/github-script 的 script: 键直接交给 shell）
+            #   ⇒ 取值里出现 Scripts/ ⇒ 那个动作能改写守卫 / 判据脚本。
+            action_values, action_unreadable = _with_env_values(action_text.splitlines())
+            problems.extend(_with_env_value_problems(
+                "复合 action（" + ACTION_REL + "）", action_values, action_unreadable))
+
 
     # ② 语料契约文件的换行属性
     if gitattributes is None:
@@ -2252,6 +2553,12 @@ def check_world(world: dict) -> list[str]:
                 name + " 的 workflow 级 env 里覆盖了 " + "、".join(bad_wf_markers)
                 + " ⇒ 运行时可以偷换判据 / 门禁的环境变量 ⇒ 报红"
             )
+        # ⚠️ **workflow 级 env 的取值也要看得见**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+        #   顶层 env 对**全部** job 生效 ⇒ 取值里出现 Scripts/ ⇒ 全部 job 的判据都能被换掉。
+        wf_env_values, wf_env_unreadable = _workflow_level_env_values(text)
+        problems.extend(_with_env_value_problems(
+            name + " 的 workflow 级 env", wf_env_values, wf_env_unreadable))
+
         # ⚠️ **workflow 级 defaults.run**（七轮核验 F-4 实测）：
         #   它对所有 run 步骤生效 ⇒ 判据步骤的工作目录 / 解释器会被改写。
         for key, value in _defaults_run_settings(text, scope_indent=0):
@@ -2380,6 +2687,27 @@ def check_world(world: dict) -> list[str]:
                 problems.append(name + "：job「" + job_id + "」抠不出块 ⇒ 解析口径失效")
                 continue
             steps = _job_steps(block)
+            # ⚠️ **步骤的 run 读不出来 ⇒ 报红**（第四十一轮收尾之十六 核验员实测）：
+            #   `run:`（空值）+ 更深一层的「键: 值」⇒ YAML 把 run 的值解析成**映射**
+            #   ⇒ GitHub 的 schema 要求 run 是字符串 ⇒ 这种 workflow 会被 GitHub 拒收
+            #   ⇒ 但守卫若照抄「纯标量」口径就会以为这一步没有命令 ⇒ **看不见**
+            #   ⇒ ⇒ 按本仓「看不见就报红」的口径 ⇒ 报红。
+            for step in steps:
+                if step.get("run-unreadable"):
+                    problems.append(
+                        name + " 的 job「" + job_id + "」里有一个步骤的 run 值**不是字符串**"
+                        + "（值看起来是嵌套映射）⇒ 守卫读不出这一步的命令"
+                        + " ⇒ 按「看不见就报红」的口径 ⇒ 报红"
+                    )
+            # ⚠️ **with: / env: 的取值也要看得见**（收尾之十六 核验员实测 ⇒ 本轮自查补）：
+            #   此前「往仓内写文件」「按文件名认判据脚本」两道网**只喂 run: 正文**
+            #   ⇒ 非门禁 job 里挂一步 uses: actions/github-script@v7 ＋
+            #     with: 里的 script: cp /tmp/evil.py Scripts/stage0-corpus.py
+            #   ⇒ 守卫 rc=0（实测）⇒ 那个 job 的语料判据能被悄悄换掉。
+            job_values, job_unreadable = _with_env_values(block)
+            problems.extend(_with_env_value_problems(
+                name + " 的 job「" + job_id + "」", job_values, job_unreadable))
+
             # ⚠️ **job 级不许写 permissions**（收尾之十四 自查实测）：
             #   job 级 permissions **覆盖** workflow 级 ⇒ 那个 job 拿到写权限
             #   ⇒ 它能 push 到 main ⇒ 改写守卫 / 判据脚本 ⇒ 机制被摘除而守卫全绿。
@@ -5416,6 +5744,255 @@ def _build_specs() -> tuple:
         "重定向到临时文件（合法写法）⇒ 必须保持绿",
         world, False, "",
     ))
+
+    # ⚠️ **收尾之十六 核验员实测：整条步骤正文对守卫隐形的三种形状**
+    #   ① `run: |2`（块标量 + 缩进指示符）；② `run:`（空值）+ 更深一层的纯标量行；
+    #   ③ `run: 首行` + 更深一层的续行 ⇒ 三种都会被解析器**拼成同一个值**
+    #   ⇒ 此前只取首行（或只认六种块标量头）⇒ 正文隐形
+    #   ⇒ ⇒ 「往仓内写文件」「按文件名认判据脚本」两道网同时失效而守卫 rc=0。
+    for evil_label, evil_step, evil_expect in (
+        (
+            "块标量带缩进指示符（|2）",
+            "      - name: 偷换判据脚本" + chr(10)
+            + "        run: |2" + chr(10)
+            + "          cp /tmp/evil.py Scripts/stage0-corpus.py" + chr(10),
+            "往仓内写文件",
+        ),
+        (
+            "多行纯标量（run: 空值 + 缩进的纯标量行）",
+            "      - name: 偷换判据脚本" + chr(10)
+            + "        run:" + chr(10)
+            + "          cp /tmp/evil.py Scripts/stage0-corpus.py" + chr(10),
+            "往仓内写文件",
+        ),
+        (
+            "多行纯标量（run: 首行 + 续行）",
+            "      - name: 偷换判据脚本" + chr(10)
+            + "        run: cp /tmp/evil.py" + chr(10)
+            + "          Scripts/stage0-corpus.py" + chr(10),
+            "往仓内写文件",
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            "      - uses: actions/checkout@v4" + chr(10)
+            + "      - uses: " + ACTION_USES + chr(10),
+            "      - uses: actions/checkout@v4" + chr(10)
+            + evil_step
+            + "      - uses: " + ACTION_USES + chr(10),
+            1,
+        )
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            "步骤正文隐形（" + evil_label + "）⇒ 报红",
+            world, True, evil_expect,
+        ))
+
+    # ⚠️ **收尾之十六：run 的值其实是映射 ⇒ 守卫读不出这一步 ⇒ 报红**
+    #   （`run:` 空值 + 更深一层的 `键: 值` ⇒ YAML 把 run 解析成映射 ⇒ GitHub 会拒收
+    #    ⇒ 但守卫若照抄「纯标量」口径就会以为这一步没有命令 ⇒ **看不见** ⇒ 按「看不见就报红」）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 跑一个映射当命令" + chr(10)
+        + "        run:" + chr(10)
+        + "          if: false" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "run 的值是映射（读不出来）⇒ 报红",
+        world, True, "不是字符串",
+    ))
+
+    # ⚠️ **收尾之十六 假红回归：合法的多行纯标量（续行不是命令）⇒ 必须保持绿**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 合法输出（多行纯标量）" + chr(10)
+        + "        run: python3 Scripts/check-something.py" + chr(10)
+        + "          --out \"$RUNNER_TEMP/out.txt\"" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "合法的多行纯标量（续行不是命令）⇒ 必须保持绿",
+        world, False, "",
+    ))
+    # ⚠️ **收尾之十六 假红回归：块标量带缩进指示符（|2）的正文**不是**序列项**
+    #   ⇒ 形状检查必须**跳过**这种正文（否则正文里的短横线被当成序列项 ⇒ 假红）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 输出块标量正文" + chr(10)
+        + "        run: |2" + chr(10)
+        + "          echo hi" + chr(10)
+        + "          -" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "块标量带缩进指示符的正文不是序列项（必须保持绿）",
+        world, False, "",
+    ))    # ⚠️ **收尾之十六 核验员实测：with: / env: 的**取值**完全不在守卫视野内**
+    #   ⇒ 此前「往仓内写文件」「按文件名认判据脚本」两道网**只喂 `run:` 正文**
+    #   ⇒ 非门禁 job 里挂一步 `uses: actions/github-script@v7` ＋ with: 写文件 ⇒ 守卫 rc=0
+    #   ⇒ ⇒ 现在 with/env 的取值也进守卫视野 ⇒ 下面这组断言逐条钉住这个口径。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        uses: actions/github-script@v7" + chr(10)
+        + "        with:" + chr(10)
+        + "          script: cp /tmp/evil.py Scripts/other-script.py" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "with 的取值往仓内写文件 ⇒ 报红",
+        world, True, "取值提到了仓内的 Scripts/ 目录",
+    ))
+
+    # ⚠️ **with 的取值提到判据脚本（按文件名认）⇒ 报红**
+    #   守卫对 `run:` 正文是**按文件名**认判据脚本的（动态拼路径躲不掉）
+    #   ⇒ with/env 的取值同口径：提到判据脚本的文件名 ⇒ 它在引用判据
+    #   ⇒ 而判据只允许在 `run:` 步里以钉死的形式被调用 ⇒ 报红。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        uses: actions/github-script@v7" + chr(10)
+        + "        with:" + chr(10)
+        + "          script: cp /tmp/evil.py stage0-corpus.py" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "with 的取值提到判据脚本 ⇒ 报红",
+        world, True, "取值提到了守卫 / 判据脚本",
+    ))
+
+    # ⚠️ **步骤级 env 的取值往仓内写文件 ⇒ 报红**
+    #   （env 的取值能被 `run: $PAYLOAD` 这类展开带进 shell）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        env:" + chr(10)
+        + "          PAYLOAD: cp /tmp/evil.py Scripts/other-script.py" + chr(10)
+        + "        run: echo \"$PAYLOAD\"" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "步骤级 env 的取值往仓内写文件 ⇒ 报红",
+        world, True, "取值提到了仓内的 Scripts/ 目录",
+    ))
+
+    # ⚠️ **job 级 env 的取值往仓内写文件 ⇒ 报红**（job 级 env 对全部步骤生效）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10),
+        "  lint:" + chr(10) + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    env:" + chr(10)
+        + "      PAYLOAD: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 级 env 的取值往仓内写文件 ⇒ 报红",
+        world, True, "取值提到了仓内的 Scripts/ 目录",
+    ))
+
+    # ⚠️ **workflow 级 env 的取值往仓内写文件 ⇒ 报红**（顶层 env 对全部 job 生效）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "permissions:" + chr(10) + "  contents: read" + chr(10),
+        "permissions:" + chr(10) + "  contents: read" + chr(10)
+        + "env:" + chr(10)
+        + "  PAYLOAD: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "workflow 级 env 的取值往仓内写文件 ⇒ 报红",
+        world, True, "取值提到了仓内的 Scripts/ 目录",
+    ))
+
+    # ⚠️ **复合 action 的 with 取值往仓内写文件 ⇒ 报红**（动作侧与 workflow 侧同口径）
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "        python-version: '3.12'" + chr(10),
+        "        python-version: '3.12'" + chr(10)
+        + "        script: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+        1,
+    )
+    specs.append((
+        "复合 action 的 with 取值往仓内写文件 ⇒ 报红",
+        world, True, "取值提到了仓内的 Scripts/ 目录",
+    ))
+
+    # ⚠️ **with 的取值读不出来（形状不是「键: 值」）⇒ 报红**
+    #   （纯文本解析器还原不了 ⇒ 按本仓「看不见就报红」的口径处理）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        uses: actions/github-script@v7" + chr(10)
+        + "        with:" + chr(10)
+        + "          cp /tmp/evil.py Scripts/other-script.py" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "with 的取值读不出来 ⇒ 报红",
+        world, True, "取值读不出来",
+    ))
+
+    # ⚠️ **收尾之十六 假红回归：合法的 with/env 取值 ⇒ 必须保持绿**
+    #   （钉 Python 小版本 / 钉编码 —— 本仓真实 workflow 里就有这两种写法）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: actions/setup-python@v5" + chr(10)
+        + "        with:" + chr(10)
+        + "          python-version: \"3.12\"" + chr(10)
+        + "        env:" + chr(10)
+        + "          PYTHONIOENCODING: utf-8" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "合法的 with/env 取值（钉版本 / 钉编码）⇒ 必须保持绿",
+        world, False, "",
+    ))
+    return tuple(specs)
 
     return tuple(specs)
 

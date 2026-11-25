@@ -736,7 +736,7 @@ MUTATIONS = (
         'source',
         'M48 收尾之十五：往仓内 Scripts/ 写文件的检查失效',
         'Scripts/check-ci-corpus-gate.py',
-        '    return _SCRIPTS_WRITE_RE.search(body or "") is not None',
+        '    return _SCRIPTS_WRITE_RE.search(_normalize_command(body or "")) is not None',
         '    return False',
         '往仓内 Scripts/ 写文件',
         'self-test',
@@ -804,7 +804,123 @@ MUTATIONS = (
         '提到守卫 / 判据脚本',
         'static',
     ),
-)
+    (
+        'source',
+        'M51 收尾之十六：形状检查不再跳过带缩进指示符的块标量正文',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if _is_block_marker(value):' + chr(10) + '            body_min_indent = indent',
+        '        if value in BLOCK_SCALAR_MARKERS:' + chr(10) + '            body_min_indent = indent',
+        '块标量带缩进指示符的正文不是序列项',
+        'self-test',
+    ),
+    (
+        'source',
+        'M52 收尾之十六：多行纯标量的续行不再收进 run',
+        'Scripts/check-ci-corpus-gate.py',
+        '        current["run"] = chr(10).join(parts)\n        return j\n',
+        '        current["run"] = value\n        return idx + 1\n',
+        '步骤正文隐形（多行纯标量',
+        'self-test',
+    ),
+    (
+        'source',
+        'M53 收尾之十六：「run 读不出来」的检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '                if step.get("run-unreadable"):\n                    problems.append(\n                        name + " 的 job「" + job_id + "」里有一个步骤的 run 值**不是字符串**"',
+        '                if False:\n                    problems.append(\n                        name + " 的 job「" + job_id + "」里有一个步骤的 run 值**不是字符串**"',
+        'run 的值是映射（读不出来）',
+        'self-test',
+    ),
+    (
+        'file',
+        'W30 收尾之十六：块标量带缩进指示符（|2）藏住步骤正文（改 workflow）',
+        '.github/workflows/design-guard.yml',
+        '      - name: 令牌对比度实测 + 文档同步\n',
+        '      - name: 偷换判据脚本\n        run: |2\n          cp /tmp/evil.py Scripts/stage0-corpus.py\n      - name: 令牌对比度实测 + 文档同步\n',
+        '往仓内写文件',
+        'static',
+    ),
+    (
+        'file',
+        'W31 收尾之十六：多行纯标量（run: 空值 + 缩进的纯标量行）藏住步骤正文（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '  lint:\n    name: fmt + clippy\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ./.github/actions/corpus-verify\n',
+        '  lint:\n    name: fmt + clippy\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: 偷换判据脚本\n        run:\n          cp /tmp/evil.py Scripts/stage0-corpus.py\n      - uses: ./.github/actions/corpus-verify\n',
+        '往仓内写文件',
+        'static',
+    ),
+    (
+        'file',
+        'W32 收尾之十六：多行纯标量（run: 首行 + 续行）藏住步骤正文（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '  lint:\n    name: fmt + clippy\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ./.github/actions/corpus-verify\n',
+        '  lint:\n    name: fmt + clippy\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: 偷换判据脚本\n        run: cp /tmp/evil.py\n          Scripts/stage0-corpus.py\n      - uses: ./.github/actions/corpus-verify\n',
+        '提到守卫 / 判据脚本',
+        'static',
+    ),    (
+        'source',
+        'M54 收尾之十六：with/env 取值提到仓内 Scripts/ 目录的检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if _SCRIPTS_DIR_TOKEN_RE.search(value):',
+        '        if False:',
+        'with 的取值往仓内写文件',
+        'self-test',
+    ),
+    (
+        'source',
+        'M55 收尾之十六：with/env 取值提到守卫 / 判据脚本的检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if _mentions_guard_or_judge(value):',
+        '        if False:',
+        'with 的取值提到判据脚本',
+        'self-test',
+    ),
+    (
+        'source',
+        'M56 收尾之十六：with/env 取值读不出来的检查失效',
+        'Scripts/check-ci-corpus-gate.py',
+        '    if unreadable:  # with/env 的取值读不出来',
+        '    if False:  # with/env 的取值读不出来',
+        'with 的取值读不出来',
+        'self-test',
+    ),
+    (
+        'file',
+        'W33 收尾之十六：with 的取值往仓内写文件（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - run: cargo fmt --all --check' + chr(10),
+        '      - run: cargo fmt --all --check' + chr(10)
+        + '      - name: 偷换判据脚本' + chr(10)
+        + '        uses: actions/github-script@v7' + chr(10)
+        + '        with:' + chr(10)
+        + '          script: cp /tmp/evil.py Scripts/stage0-corpus.py' + chr(10),
+        '取值提到了仓内的 Scripts/ 目录',
+        'static',
+    ),
+    (
+        'file',
+        'W34 收尾之十六：步骤级 env 的取值往仓内写文件（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - run: cargo fmt --all --check' + chr(10),
+        '      - run: cargo fmt --all --check' + chr(10)
+        + '      - name: 偷换判据脚本' + chr(10)
+        + '        env:' + chr(10)
+        + '          PAYLOAD: cp /tmp/evil.py Scripts/stage0-corpus.py' + chr(10)
+        + '        run: echo \"$PAYLOAD\"' + chr(10),
+        '取值提到了仓内的 Scripts/ 目录',
+        'static',
+    ),
+    (
+        'file',
+        'W35 收尾之十六：复合 action 的 with 取值往仓内写文件（改 action）',
+        '.github/actions/corpus-verify/action.yml',
+        "        python-version: '3.12'" + chr(10),
+        "        python-version: '3.12'" + chr(10)
+        + "        script: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+        '取值提到了仓内的 Scripts/ 目录',
+        'static',
+    ),)
+
 
 
 def _expect_hit(out: str, expect: str, mode: str) -> bool:
