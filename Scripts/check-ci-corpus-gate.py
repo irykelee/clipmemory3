@@ -259,10 +259,37 @@ GATE_RUN_EXACT = GUARD_RUN_EXACT + " --gate"
 #:    ⇒ 那个 job 的语料判据被摘除 ⇒ 而每个 job 都带判据 ⇒ 语料契约在**所有** job 里同时失效
 #:    ⇒ 而守卫自测**零覆盖**这条 ⇒ 现在**每个** job 里凡是提到守卫 / 判据脚本路径的步骤
 #:    ⇒ 都必须**恰好**是允许的调用形式 ⇒ 否则报红。
+#: **判据脚本**（语料重建 / 校验）的**唯一**合法调用形式（**逐字相等**）。
+#: ⚠️ **为什么参数也要钉**（第四十一轮收尾之十五 Medium-1 实测）：
+#:    此前只认「形状」（python3 <脚本> [参数…]）⇒ 参数不校验
+#:    ⇒ verify --manifest /tmp/evil.json --files /tmp/evil.sha256 这种**伪造判据调用**
+#:    照样放行 ⇒ 与「动态拼路径」那条组合时，判据脚本可被换成任意实现。
+JUDGE_GENERATE_RUN_EXACT = (
+    "python3 " + JUDGE_REL + " generate --out \"$RUNNER_TEMP/corpus\""
+)
+
 ALLOWED_JUDGE_INVOCATIONS = (
     GUARD_RUN_EXACT,
     GUARD_RUN_EXACT + " " + GUARD_SELF_TEST_FLAG,
     GATE_RUN_EXACT,
+    JUDGE_GENERATE_RUN_EXACT,
+)
+
+#: 守卫 / 判据脚本的**文件名**（不含目录 ⇒ 动态拼路径也躲不掉）。
+#: ⚠️ **为什么按文件名认**（第四十一轮收尾之十五 High-2 实测）：
+#:    只认完整路径 ⇒ 动态拼路径（cp /tmp/evil.py "$D/stage0-corpus.py"）就躲掉了判定
+#:    ⇒ 而它照样能把判据脚本换成空壳 ⇒ 守卫 rc=0（核验员实测）。
+GUARD_BASENAME = os.path.basename(GUARD_REL)
+JUDGE_BASENAME = os.path.basename(JUDGE_REL)
+
+#: 「写入形态 + 目标是仓内 `Scripts/` 目录」的形态（**同一行**才算）。
+#: ⚠️ **为什么要限定「同一行且目标是 Scripts/」**（收尾之十五 假红修复实测）：
+#:    粗口径（正文提到 Scripts/ **且**带写入形态）会把合法写法判红 ——
+#:    例如把 harness 的标记重定向到 `$RUNNER_TEMP/harness-markers.txt` 的那一步
+#:    （正文里有 > 也提到 Scripts/，但写的是临时文件）⇒ 真仓假红。
+#:    ⇒ 现在只认「写入形态后面跟着 Scripts/」这一种（同一条命令内）。
+_SCRIPTS_WRITE_RE = re.compile(
+    r"(?:>>?|cp |mv |tee |rm |install |rsync |sed -i)[^\n;|]{0,120}?Scripts/"
 )
 
 #: 复合 action 里的判据命令（同样必须**逐字**是这一条 ⇒ 杜绝诱饵步骤）。
@@ -304,7 +331,6 @@ RISKY_TRIGGER_FILTERS = frozenset((
 _JOB_ID_RE = re.compile(r"^  ['\"]?(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)['\"]?:[ \t]*$")
 _USES_RE = re.compile(r"^[ \t]*-[ \t]+uses:[ \t]*(?P<action>[^ \t#]+)")
 _RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
-_NEEDS_RE = re.compile(r"^    needs:[ \t]*(?P<value>.*)$")
 _STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"]?:[ \t]*(?P<val>.*)$")
 _KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
 #: ⚠️ **带引号的键名**（YAML 合法：「PATH」: /tmp/evil 与 PATH: /tmp/evil 等价）
@@ -329,8 +355,6 @@ _JOB_HEADER_VALUE_RE = re.compile(
 #:    而 PyYAML 解析同一文件得 3 步 ⇒ 洞 2 原形直接存活）。
 _FLOW_STEP_RE = re.compile(r"^(?P<indent>[ \t]*)-[ \t]+(?P<mapping>\{.*)$")
 _ON_KEY_RE = re.compile(r"^[ \t]*(?P<key>[^:\s][^:]*?)[ \t]*:[ \t]*(?P<val>.*)$")
-_IF_RE = re.compile(r"^    if:[ \t]*(?P<value>.*)$")
-_CONTINUE_RE = re.compile(r"^    continue-on-error:[ \t]*(?P<value>.*)$")
 
 
 def _strip_comment(line: str) -> str:
@@ -356,22 +380,49 @@ def _strip_comment(line: str) -> str:
     return "".join(out).rstrip()
 
 
-def _workflow_jobs(text: str) -> list[str]:
-    """抠出 workflow 里的 job id 列表。
+def _jobs_block_range(text: str) -> tuple[int, int]:
+    """workflow 里 `jobs:` 块的行范围 ⇒ (起始下标, 结束下标**不含**)。
 
-    ⚠️ **只认 `jobs:` 之后、缩进正好两格的键** ⇒ 顶层 `on:` / `env:` / `permissions:`
-       下面那些两格键（`push:` / `contents:` …）不会被误认成 job。
+    ⚠️ **为什么必须有这个范围**（第四十一轮收尾之十五 Critical-1 实测）：
+       此前 job 块的搜索**扫描整份文件**找第一个形如 job 头的行
+       ⇒ 而顶层 `run-name: |` 这种**合法**块标量的正文里若有两空格的
+       `token-contrast:` ⇒ 它**抢在真 job 之前**
+       ⇒ ⇒ 那个 job 的**全部**逐 job 检查（判据必接 / job 级 permissions /
+       container / runner 标签白名单 / job 级 env / 判据路径步骤 / GITHUB_ENV）
+       **一次性失效**而守卫 rc=0（核验员实测 ⇒ 对照组 7 条报红 / 实验组 0 条）
+       ⇒ ⇒ 现在 job 块的搜索**只发生在 `jobs:` 块内**。
     """
     lines = text.splitlines()
-    start: int | None = None
+    start = -1
     for idx, line in enumerate(lines):
         if _strip_comment(line) == "jobs:":
-            start = idx + 1
+            start = idx
             break
-    if start is None:
+    if start < 0:
+        return -1, -1
+    end = len(lines)
+    for idx in range(start + 1, len(lines)):
+        stripped = _strip_comment(lines[idx])
+        if not stripped.strip():
+            continue
+        if len(lines[idx]) - len(lines[idx].lstrip()) == 0:
+            end = idx
+            break
+    return start, end
+
+
+def _workflow_jobs(text: str) -> list[str]:
+    """抠出 workflow 里的 job id 列表（**只认 `jobs:` 块内缩进正好两格的键**）。
+
+    ⚠️ 顶层 `on:` / `env:` / `permissions:` 下面那些两格键
+       （`push:` / `contents:` …）不在 `jobs:` 块内 ⇒ 不会被误认成 job。
+    """
+    lines = text.splitlines()
+    start, end = _jobs_block_range(text)
+    if start < 0:
         return []
     ids: list[str] = []
-    for line in lines[start:]:
+    for line in lines[start + 1:end]:
         stripped = _strip_comment(line)
         if not stripped.strip():
             continue
@@ -386,18 +437,26 @@ def _workflow_jobs(text: str) -> list[str]:
 
 
 def _job_block(text: str, job_id: str) -> list[str]:
-    """抠出某个 job 的整块（**不含**下一个 job 的头）。"""
+    """抠出某个 job 的整块（**不含**下一个 job 的头）。
+
+    ⚠️ **搜索范围必须限定在 `jobs:` 块内**（收尾之十五 Critical-1 实测）：
+       扫整份文件 ⇒ 顶层块标量正文里的同名两空格键会**抢在真 job 之前**
+       ⇒ ⇒ 那个 job 的全部逐 job 检查一次性失效而守卫 rc=0。
+    """
     lines = text.splitlines()
-    start: int | None = None
-    for idx, line in enumerate(lines):
-        match = _JOB_ID_RE.match(_strip_comment(line))
+    block_start, block_end = _jobs_block_range(text)
+    if block_start < 0:
+        return []
+    start = -1
+    for idx in range(block_start + 1, block_end):
+        match = _JOB_ID_RE.match(_strip_comment(lines[idx]))
         if match and match.group("id") == job_id:
             start = idx
             break
-    if start is None:
+    if start < 0:
         return []
     out: list[str] = []
-    for line in lines[start + 1:]:
+    for line in lines[start + 1:block_end]:
         stripped = _strip_comment(line)
         if stripped.strip():
             if not line.startswith("  "):
@@ -405,6 +464,36 @@ def _job_block(text: str, job_id: str) -> list[str]:
             if _JOB_ID_RE.match(stripped):
                 break
         out.append(line)
+    return out
+
+
+def _shadowed_job_ids(text: str, job_ids: list[str]) -> list[tuple[str, list[int]]]:
+    """在 jobs: 块**之外**、却与某个 job **同名**的键 ⇒ [(job id, 行号)]。
+
+    ⚠️ **为什么必须查**（第四十一轮收尾之十五 Critical-1 实测）：
+       顶层 run-name: | 这种**合法**块标量的正文里放两空格的 token-contrast:
+       ⇒ 旧实现按整份文件找 job 头 ⇒ **抢在真 job 之前**
+       ⇒ ⇒ 那个 job 的全部逐 job 检查（判据必接 / permissions / container /
+       runner 标签 / env / 判据路径步骤 / GITHUB_ENV）**一次性失效**而守卫 rc=0
+       ⇒ ⇒ 现在 job 块搜索已限定在 jobs 块内（真洞已堵）
+       ⇒ ⇒ 这里再额外报红 ⇒ 遮蔽形态当场暴露。
+    ⚠️ **为什么按「同名」而不是「任何两空格键」**：顶层 on: / env: / permissions:
+       下面那些两格键（push: / contents: …）**合法** ⇒ 不能一律报红。
+    """
+    lines = text.splitlines()
+    start, end = _jobs_block_range(text)
+    known = set(job_ids)
+    out: list[tuple[str, list[int]]] = []
+    for idx, line in enumerate(lines):
+        if start <= idx < end:
+            continue
+        match = _JOB_ID_RE.match(_strip_comment(line))
+        if match is None:
+            continue
+        job_id = match.group("id")
+        if job_id not in known:
+            continue
+        out.append((job_id, [idx + 1]))
     return out
 
 
@@ -418,58 +507,96 @@ def _job_uses_actions(block: list[str]) -> list[str]:
     return out
 
 
+def _job_body_key_index(block: list[str], key: str) -> int:
+    """job 体那一层出现某个键的行下标（**没有就 -1**）。
+
+    ⚠️ **为什么必须按实际缩进找**（第四十一轮收尾之十五 High-1 实测）：
+       此前 job 级 if / continue-on-error / needs 用的是**写死四格**的正则
+       ⇒ 而 job 体在 YAML 里缩进是自由的（写成六格完全合法）
+       ⇒ ⇒ if: false / continue-on-error: true 就对守卫**隐形**
+       ⇒    ⇒ 整个 job 被 GitHub 跳过 / 失败被吞 ⇒ 而守卫 rc=0（核验员实测）
+       ⇒ ⇒ 现在统一按 _job_body_indent() 取缩进 ⇒ 不再写死。
+    """
+    body = _job_body_indent(block)
+    for idx, line in enumerate(block):
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != body:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None and kv.group("key") == key:
+            return idx
+    return -1
+
+
+def _job_body_key_value(block: list[str], key: str) -> str:
+    """job 体那一层某个键的取值（**没有就空串**）。"""
+    idx = _job_body_key_index(block, key)
+    if idx < 0:
+        return ""
+    kv = _KEY_ANY_RE.match(_strip_comment(block[idx]))
+    if kv is None:
+        return ""
+    return kv.group("val").strip()
+
+
 def _job_needs(block: list[str]) -> list[str]:
-    """job 级 `needs:` 的条目（**只认缩进四格的键** ⇒ 不含步骤里的同名键）。"""
+    """job 级 needs: 的条目（**按 job 体实际缩进找** ⇒ 不含步骤里的同名键）。
+
+    ⚠️ **为什么不能写死四格**（收尾之十五 High-1 实测）：job 体缩进是自由的
+       ⇒ 写死四格 ⇒ needs: 写成六格时**整条依赖关系隐形**
+       ⇒ ⇒ 门禁的 needs: 漏了上游 job 而守卫看不见。
+    """
+    idx = _job_body_key_index(block, "needs")
+    if idx < 0:
+        return []
     out: list[str] = []
-    idx = 0
-    while idx < len(block):
-        match = _NEEDS_RE.match(_strip_comment(block[idx]))
-        if match:
-            value = match.group("value").strip()
-            if value.startswith("[") and value.endswith("]"):
-                for item in value[1:-1].split(","):
-                    item = item.strip().strip("'\"")
-                    if item:
-                        out.append(item)
-            elif value:
-                out.append(value.strip("'\""))
-            else:
-                base = len(block[idx]) - len(block[idx].lstrip())
-                j = idx + 1
-                while j < len(block):
-                    nxt = block[j]
-                    if not nxt.strip():
-                        j += 1
-                        continue
-                    indent = len(nxt) - len(nxt.lstrip())
-                    if indent <= base:
-                        break
-                    item = _strip_comment(nxt).strip()
-                    if item.startswith("- "):
-                        out.append(item[2:].strip().strip("'\""))
-                    j += 1
-                idx = j
-                continue
-        idx += 1
+    kv = _KEY_ANY_RE.match(_strip_comment(block[idx]))
+    value = kv.group("val").strip() if kv is not None else ""
+    if value.startswith("[") and value.endswith("]"):
+        for item in value[1:-1].split(","):
+            item = item.strip().strip("'\"")
+            if item:
+                out.append(item)
+        return out
+    if value:
+        out.append(value.strip("'\""))
+        return out
+    base = len(block[idx]) - len(block[idx].lstrip())
+    j = idx + 1
+    while j < len(block):
+        nxt = block[j]
+        if not nxt.strip():
+            j += 1
+            continue
+        indent = len(nxt) - len(nxt.lstrip())
+        if indent <= base:
+            break
+        item = _strip_comment(nxt).strip()
+        if item.startswith("- "):
+            out.append(item[2:].strip().strip("'\""))
+        j += 1
     return out
 
 
 def _job_if(block: list[str]) -> str:
-    """job 级 `if:` 的取值（**只认缩进四格的键**）。"""
-    for line in block:
-        match = _IF_RE.match(_strip_comment(line))
-        if match:
-            return match.group("value").strip()
-    return ""
+    """job 级 if: 的取值（**按 job 体实际缩进找**）。
+
+    ⚠️ **为什么不能写死四格**（收尾之十五 High-1 实测）：job 体写成六格时
+       ⇒ if: false 对守卫隐形 ⇒ 整个 job 被 GitHub 跳过 ⇒ 判据永不执行。
+    """
+    return _job_body_key_value(block, "if")
 
 
 def _job_continue_on_error(block: list[str]) -> str:
-    """job 级 `continue-on-error:` 的取值（**只认缩进四格的键**）。"""
-    for line in block:
-        match = _CONTINUE_RE.match(_strip_comment(line))
-        if match:
-            return match.group("value").strip()
-    return ""
+    """job 级 continue-on-error: 的取值（**按 job 体实际缩进找**）。
+
+    ⚠️ **为什么不能写死四格**（收尾之十五 High-1 实测）：job 体写成六格时
+       ⇒ continue-on-error: true 对守卫隐形 ⇒ 该 job 的失败被吞
+       ⇒ ⇒ 聚合门禁看到 success ⇒ 「任一 job 失败都能阻断合并」被废掉。
+    """
+    return _job_body_key_value(block, "continue-on-error")
 
 
 def _is_true(value: str) -> bool:
@@ -523,23 +650,28 @@ def _normalize_command(text: str) -> str:
     return " ".join(joined.split())
 
 
-def _is_plain_judge_invocation(command: str) -> bool:
-    """判据脚本的**纯调用**形式（只带参数 ⇒ 不许任何 shell 运算符 / 命令替换）。
+def _mentions_guard_or_judge(body: str) -> bool:
+    """正文里提到了守卫 / 判据脚本（**按文件名** ⇒ 动态拼路径也躲不掉）。
 
-    ⚠️ **为什么必须是白名单而不是黑名单**（第四十一轮收尾之十四 自查实测）：
-       黑名单式的「危险字符」永远漏（还有 tee / cp / python -c / …）
-       ⇒ 改成**只认一种形状**：「python3 <判据脚本> [参数…]」
-       ⇒ 参数里不许出现重定向 / 管道 / 连接符 / 命令替换 ⇒ 改不动脚本。
+    ⚠️ **为什么按文件名而不是完整路径**（第四十一轮收尾之十五 High-2 实测）：
+       完整路径可被动态拼出来 ⇒ 形如 cp /tmp/evil.py "$D/stage0-corpus.py" 的命令里
+       没有「Scripts/stage0-corpus.py」这个**完整**路径 ⇒ 判定漏掉
+       ⇒ 而文件名（stage0-corpus.py）**照样出现** ⇒ 按文件名认就躲不掉。
     """
-    text = (command or "").strip()
-    prefix = "python3 " + JUDGE_REL
-    if not text.startswith(prefix):
-        return False
-    rest = text[len(prefix):]
-    for bad in ("<", ">", "|", ";", "&", chr(96), "$("):
-        if bad in rest:
-            return False
-    return True
+    text = body or ""
+    return GUARD_BASENAME in text or JUDGE_BASENAME in text
+
+
+def _writes_into_scripts(body: str) -> bool:
+    """这条命令**把东西写进仓内的 Scripts/ 目录** ⇒ 报红。
+
+    ⚠️ **为什么要有这条**（收尾之十五 High-2 实测）：
+       动态拼路径能躲开「点名判据脚本」那条判定 ⇒ 那就换一个更粗的网：
+       写入形态后面跟着 Scripts/ ⇒ 报红（**与是否点名判据脚本无关**）。
+    ⚠️ **口径要窄**（收尾之十五 假红修复实测）：重定向到**临时文件**是合法写法
+       ⇒ 只认「写入形态 + 同一行里跟着 Scripts/」⇒ 不误伤。
+    """
+    return _SCRIPTS_WRITE_RE.search(body or "") is not None
 
 
 def _action_using(text: str) -> str:
@@ -2224,6 +2356,18 @@ def check_world(world: dict) -> list[str]:
         if not jobs:
             problems.append(name + "：抠不出任何 job ⇒ 解析口径失效（不许静默放过）")
             continue
+        # ⚠️ **jobs 块外不许出现与某个 job 同名的键**（收尾之十五 Critical-1 实测）：
+        #   顶层 run-name: | 的正文里放两空格的 token-contrast: ⇒ **遮蔽**真 job
+        #   ⇒ 那个 job 的全部逐 job 检查一次性失效而守卫 rc=0（核验员实测）
+        #   ⇒ ⇒ job 块的搜索已限定在 jobs 块内（真洞已堵）
+        #   ⇒ ⇒ 这里再**额外报红** ⇒ 任何「同名键遮蔽」形态都当场暴露（fail-closed）。
+        for job_id, rows in _shadowed_job_ids(text, jobs):
+            problems.append(
+                name + " 的 job「" + job_id + "」在 jobs: 块**之外**也出现了同名键（第 "
+                + "、".join(str(row) for row in rows) + " 行）"
+                + " ⇒ 它可能**遮蔽**真 job ⇒ 那个 job 的逐 job 检查会整体失效"
+                + " ⇒ 报红"
+            )
         duplicates = sorted({job for job in jobs if jobs.count(job) > 1})
         if duplicates:
             problems.append(
@@ -2305,16 +2449,24 @@ def check_world(world: dict) -> list[str]:
                 body = step.get("run") or ""
                 if not body:
                     continue
-                if GUARD_REL not in body and JUDGE_REL not in body:
+                # ⚠️ **往仓内写文件 ⇒ 报红**（收尾之十五 High-2 实测）：
+                #   动态拼路径能躲开「点名判据脚本」那条判定
+                #   ⇒ 那就换一个更粗的网：正文提到 Scripts/ 且带写入形态 ⇒ 报红。
+                if _writes_into_scripts(body):
+                    problems.append(
+                        name + " 的 job「" + job_id + "」里有一个步骤要往仓内写文件"
+                        + "（正文提到了 Scripts/ 目录且带写入形态）"
+                        + " ⇒ 它能改写守卫 / 判据脚本 ⇒ 门禁恒绿而机制被摘除 ⇒ 报红"
+                    )
+                if not _mentions_guard_or_judge(body):
                     continue
                 normalized = _normalize_command(body)
                 if normalized in ALLOWED_JUDGE_INVOCATIONS:
                     continue
-                if _is_plain_judge_invocation(normalized):
-                    continue
                 problems.append(
                     name + " 的 job「" + job_id + "」里有一个步骤提到守卫 / 判据脚本"
-                    + "（" + (GUARD_REL if GUARD_REL in body else JUDGE_REL) + "）"
+                    + "（" + (GUARD_BASENAME if GUARD_BASENAME in body else JUDGE_BASENAME)
+                    + "）"
                     + " 但它**不是**允许的调用形式：「" + normalized + "」"
                     + " ⇒ 它可以在判据**之前**把脚本换成空壳 ⇒ 语料契约形同虚设 ⇒ 报红"
                 )
@@ -2799,6 +2951,46 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
         lines.append("      - uses: actions/checkout@v4")
         lines.append("      - uses: " + ACTION_USES)
     return chr(10).join(lines) + chr(10)
+
+
+def _reindent_job(text: str, job_id: str, extra_lines: list[str]) -> str:
+    """把某个 job 的体**多缩进两格**，并在头部插入若干行（自测用）。
+
+    ⚠️ **为什么要有它**（第四十一轮收尾之十五 High-1 实测）：
+       job 体在 YAML 里缩进是**自由**的（写成六格完全合法）
+       ⇒ 而守卫此前对 job 级 if / continue-on-error / needs 写死四格
+       ⇒ ⇒ 缩进一变就隐形 ⇒ 现在按实际缩进找 ⇒ 用例必须覆盖「非四格」这个形态。
+    """
+    lines = text.splitlines()
+    head = "  " + job_id + ":"
+    start = lines.index(head)
+    end = len(lines)
+    for idx in range(start + 1, len(lines)):
+        if not lines[idx].strip():
+            continue
+        if len(lines[idx]) - len(lines[idx].lstrip()) <= 2:
+            end = idx
+            break
+    body = ["  " + line if line.strip() else line for line in lines[start + 1:end]]
+    return chr(10).join(lines[:start + 1] + extra_lines + body + lines[end:]) + chr(10)
+
+
+def _remove_corpus_action(text: str, job_id: str) -> str:
+    """把某个 job 的**语料判据步骤**删掉（自测用 => 造「该 job 没接判据」的形态）。
+
+    ⚠️ **为什么要有它**（第四十一轮收尾之十五 Critical-1 实测）：
+       若 job 块的搜索**退回整份文件** => 顶层块标量里的同名键会**遮蔽**真 job
+       => => 守卫看的是遮蔽块（合规）=> 真 job 自身的违规被**完全遮掉**
+       => => 用例必须能断言「遮蔽形态下真 job 的违规仍报得出来」。
+    """
+    lines = text.splitlines()
+    head = "  " + job_id + ":"
+    start = lines.index(head)
+    target = "      - uses: " + ACTION_USES
+    for idx in range(start + 1, len(lines)):
+        if lines[idx] == target:
+            return chr(10).join(lines[:idx] + lines[idx + 1:]) + chr(10)
+    return text
 
 
 def _doc_text(workflows: dict[str, str]) -> str:
@@ -5073,6 +5265,156 @@ def _build_specs() -> tuple:
     specs.append((
         "job 级 permissions ⇒ 报红",
         world, True, "job 级 permissions",
+    ))
+
+    # ⚠️ **收尾之十五 Critical-1：jobs 块外的同名键遮蔽真 job ⇒ 报红**
+    #   顶层 run-name: | 的正文里放两空格的 <job id>: ⇒ 旧实现按整份文件找 job 头
+    #   ⇒ 抢在真 job 之前 ⇒ 那个 job 的全部逐 job 检查一次性失效而守卫 rc=0。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = (
+        "run-name: |" + chr(10)
+        + "  corpus-verify:" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + world["workflows"]["stage0.yml"]
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "jobs 块外的同名键遮蔽真 job ⇒ 报红",
+        world, True, "同名键",
+    ))
+
+    # ⚠️ **收尾之十五 Critical-1（再深一层）：同名键遮蔽真 job 时，
+    #   **真 job 自身的违规**仍必须报得出来**
+    #   => 若 job 块的搜索退回整份文件 => 守卫看的是遮蔽块（合规）
+    #   => => 真 job 的「没接语料判据」被完全遮掉 => 用例必须能抓住这一层。
+    world = _clone_world(_base_world())
+    stage0 = _remove_corpus_action(world["workflows"]["stage0.yml"], "corpus-verify")
+    world["workflows"]["stage0.yml"] = (
+        "run-name: |" + chr(10)
+        + "  corpus-verify:" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + stage0
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "遮蔽真 job ⇒ 真 job 自身的判据缺失仍报红",
+        world, True, "没有接语料判据",
+    ))
+
+    # ⚠️ **收尾之十五 High-1：job 体缩进不是四格时，job 级条件仍看得见**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _reindent_job(
+        world["workflows"]["stage0.yml"], "corpus-verify", ["      if: false"],
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 体缩进不是四格时的 job 级条件 ⇒ 报红",
+        world, True, "带了 job 级条件",
+    ))
+
+    # ⚠️ **收尾之十五 High-1：job 体缩进不是四格时，continue-on-error 仍看得见**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = _reindent_job(
+        world["workflows"]["stage0.yml"], "corpus-verify",
+        ["      continue-on-error: true"],
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 体缩进不是四格时的 job 级 continue-on-error ⇒ 报红",
+        world, True, "带了 job 级 continue-on-error",
+    ))
+
+    # ⚠️ **收尾之十五 High-2：动态拼路径改写判据脚本 ⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        run: D=Script; cp /tmp/evil.py \"$D/stage0-corpus.py\"" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "动态拼路径改写判据脚本 ⇒ 报红",
+        world, True, "提到守卫 / 判据脚本",
+    ))
+
+    # ⚠️ **收尾之十五 Medium-1：伪造的判据调用（参数不符）⇒ 报红**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + "      - name: 伪造判据调用" + chr(10)
+        + "        run: python3 " + JUDGE_REL
+        + " verify --manifest /tmp/evil.json --files /tmp/evil.sha256" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "伪造的判据调用（参数不符）⇒ 报红",
+        world, True, "提到守卫 / 判据脚本",
+    ))
+
+    # ⚠️ **收尾之十五：往仓内 Scripts/ 写文件 ⇒ 报红**（与是否点名判据脚本无关）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + "      - name: 往仓内写文件" + chr(10)
+        + "        run: cp /tmp/evil.py Scripts/some-other-script.py" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "往仓内 Scripts/ 写文件 ⇒ 报红",
+        world, True, "往仓内写文件",
+    ))
+
+    # ⚠️ **收尾之十五 假红回归：重定向到**临时文件**⇒ 必须保持绿**
+    #   （粗口径「提到 Scripts/ 且带写入形态」会把这条合法写法判红 ⇒ 收紧成
+    #    「写入形态后面跟着 Scripts/」才不误伤）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "  corpus-verify:" + chr(10) + "    name: corpus-verify" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10) + "    steps:" + chr(10)
+        + "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10)
+        + "      - name: 输出到临时文件（合法）" + chr(10)
+        + "        run: python3 Scripts/check-some-thing.py > \"$RUNNER_TEMP/out.txt\"" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "重定向到临时文件（合法写法）⇒ 必须保持绿",
+        world, False, "",
     ))
 
     return tuple(specs)
