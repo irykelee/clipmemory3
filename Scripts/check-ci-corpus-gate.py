@@ -343,8 +343,8 @@ RISKY_TRIGGER_FILTERS = frozenset((
 _JOB_ID_RE = re.compile(r"^  ['\"]?(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)['\"]?:[ \t]*$")
 _USES_RE = re.compile(r"^[ \t]*-[ \t]+uses:[ \t]*(?P<action>[^ \t#]+)")
 _RUN_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?run:[ \t]*(?P<cmd>.*)$")
-_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"]?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"]?:[ \t]*(?P<val>.*)$")
-_KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*):[ \t]*(?P<val>.*)$")
+_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"']?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"']?[ \t]*:[ \t]*(?P<val>.*)$")
+_KEY_RE = re.compile(r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[ \t]*:[ \t]*(?P<val>.*)$")
 #: ⚠️ **带引号的键名**（YAML 合法：「PATH」: /tmp/evil 与 PATH: /tmp/evil 等价）
 #:   ⇒ 只认不带引号的键 ⇒ 换个引号就绕过 ⇒ 这里用**允许引号**的键名正则。
 _QUOTE_CHARS = chr(39) + chr(34)
@@ -806,12 +806,57 @@ def _map_key_values(lines: list[str], idx: int, kv) -> tuple[list[str], bool, in
     return [value], False, idx + 1
 
 
+def _inline_leaf_values(value: str) -> tuple[list[str], bool]:
+    """**行内映射**（`{a: 1, b: {c: 2}}`）里的**叶子取值** ⇒ (取值, 读不出来?)。
+
+    ⚠️ **为什么要递归**（收尾之十七 核验员实测 ⇒ 本轮自查补）：
+       流式映射步里的 `with: {script: …}` ⇒ 取值本身**又是一个行内映射**
+       ⇒ 只取一层 ⇒ 里层的载荷（`cp … Scripts/…`）**收不到** ⇒ 守卫看不见。
+    """
+    text = (value or "").strip()
+    if not text:
+        return [], False
+    if text.startswith("{"):
+        pairs = _inline_mapping_pairs(text)
+        if not pairs:
+            return [], True
+        out: list[str] = []
+        unreadable = False
+        for item in pairs.values():
+            sub_values, sub_unreadable = _inline_leaf_values(item)
+            out.extend(sub_values)
+            unreadable = unreadable or sub_unreadable
+        return out, unreadable
+    if text.startswith("["):
+        return [], True
+    return [text], False
+
+
 def _with_env_values(lines: list[str]) -> tuple[list[str], bool]:
     """整段文本里所有 `with:` / `env:` 键的**叶子取值** ⇒ (取值, 有没有读不出来)。
 
     ⚠️ **为什么要跳过块标量正文**（收尾之十六 自查实测）：
        `run: |` 的正文里可能**看起来**像 `env: FOO=bar`（那只是普通文本）
        ⇒ 当成 env 取值 ⇒ 误判 ⇒ ⇒ 块标量正文一律跳过。
+
+    ⚠️ **载体必须认全**（收尾之十七 核验员实测 ⇒ 本轮自查补）：
+       承载 `with:` / `env:` 的写法**不止一种**，此前只认「普通键 + 块写法」这一种：
+       ① `- {uses: …, with: {…}}`（**流式映射步**）—— 整行以 `- {` 开头 ⇒ 逐行扫描看不见它；
+       ② `- with : {…}` / `- env : {…}`（**步骤项行** + 行内映射）—— 行首是 `- ` ⇒ 同样看不见；
+       ③ `- with:` + 更深层的子行（**步骤项** + 块写法）—— 同上。
+       ⇒ 三种都能把载荷排在判据步**之前** ⇒ 而守卫 rc=0（核验员实测：三个载体 rc=0
+       ⇒ 同一载荷写成普通键块形式 ⇒ rc=1 ⇒ 证明是**载体形状**问题，不是载荷无害）。
+       ⇒ ⇒ 现在四种载体全部收进守卫视野。
+
+    ⚠️ **键与冒号之间可以有空格**（YAML 合法：`run : x` / `with : {…}`）
+       ⇒ 与 `_STEP_ITEM_RE` 的口径保持一致（收尾之十七 核验员实测 ⇒ 两半自相矛盾
+       ⇒ 整条步骤正文对守卫隐形 ⇒ 四道网同时失效）。
+
+    ⚠️ **步骤项的块标量**（收尾之十七 自查实测 ⇒ 本轮自查补）：
+       ① `- with: |`（步骤项 + **块标量取值**）⇒ 取值就是**正文**
+          ⇒ 不取 ⇒ 载荷收不到 ⇒ **漏报**（实测 rc=0）；
+       ② `- run: |` 的正文里若出现 `- {…}` / `- with : {…}` ⇒ 那只是**文本**
+          ⇒ 步骤项分支若不跳正文 ⇒ 正文被当成步骤 ⇒ **假红**（实测 rc=1）。
     """
     values: list[str] = []
     unreadable = False
@@ -822,18 +867,62 @@ def _with_env_values(lines: list[str]) -> tuple[list[str], bool]:
         if not stripped.strip():
             idx += 1
             continue
-        kv = _KEY_ANY_RE.match(stripped)
-        if kv is None:
+        # ① 流式映射步：`- {…}`（整行以 `- {` 开头 ⇒ 普通键扫描看不见它）
+        flow = _FLOW_STEP_RE.match(stripped)
+        if flow is not None:  # with/env 取值载体 ①：流式映射步
+            pairs = _inline_mapping_pairs(flow.group("mapping"))
+            if not pairs:
+                unreadable = True
+            for carrier in ("with", "env"):
+                if carrier in pairs:
+                    sub_values, sub_unreadable = _inline_leaf_values(pairs[carrier])
+                    values.extend(sub_values)
+                    unreadable = unreadable or sub_unreadable
             idx += 1
             continue
-        key = kv.group("key")
-        if key in ("with", "env"):
+        # ② 步骤项行：`- with: …` / `- with : {…}`（行首是 `- ` ⇒ 普通键扫描看不见它）
+        item = _STEP_ITEM_RE.match(stripped)
+        if item is not None:  # with/env 取值载体 ②：步骤项行
+            item_key = item.group("key")
+            item_val = item.group("val").strip()
+            if item_key in ("with", "env"):
+                if not item_val:
+                    key_col = _step_key_column(stripped, item)
+                    sub_values, sub_unreadable, nxt = _collect_map_values(lines, idx + 1, key_col)
+                    values.extend(sub_values)
+                    unreadable = unreadable or sub_unreadable
+                    idx = max(nxt, idx + 1)
+                    continue
+                if _is_block_marker(item_val):
+                    # ⚠️ **步骤项的块标量取值**（`- with: |`）⇒ 取值就是**正文**
+                    #   （收尾之十七 自查实测：不取 ⇒ 载荷收不到 ⇒ **漏报**）
+                    body, nxt = _block_scalar_body(lines, idx)
+                    values.append(body)
+                    idx = max(nxt, idx + 1)
+                    continue
+                sub_values, sub_unreadable = _inline_leaf_values(item_val)
+                values.extend(sub_values)
+                unreadable = unreadable or sub_unreadable
+                idx += 1
+                continue
+            # ⚠️ **步骤项的块标量正文一律跳过**（收尾之十六 的不变量 ⇒ 收尾之十七 自查补）
+            #   `- run: |` 的正文里若出现 `- {…}` / `- with : {…}` ⇒ 那只是**文本**
+            #   ⇒ 不跳 ⇒ 正文被当成步骤 ⇒ **假红**（收尾之十七 自查实测 ⇒ rc=1）
+            if _is_block_marker(item_val):
+                _, nxt = _block_scalar_body(lines, idx)
+                idx = max(nxt, idx + 1)
+                continue
+            idx += 1
+            continue
+        # ③ 普通键：`with:` / `env:`（载体 ③：普通键 + 块写法）
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is not None and kv.group("key") in ("with", "env"):
             sub_values, sub_unreadable, nxt = _map_key_values(lines, idx, kv)
             values.extend(sub_values)
             unreadable = unreadable or sub_unreadable
             idx = max(nxt, idx + 1)
             continue
-        if _is_block_marker(kv.group("val").strip()):
+        if kv is not None and _is_block_marker(kv.group("val").strip()):
             _, nxt = _block_scalar_body(lines, idx)
             idx = max(nxt, idx + 1)
             continue
@@ -5992,6 +6081,226 @@ def _build_specs() -> tuple:
         "合法的 with/env 取值（钉版本 / 钉编码）⇒ 必须保持绿",
         world, False, "",
     ))
+    # ⚠️ **收尾之十七 核验员实测：with:/env: 的**载体**不全 ⇒ 取值对守卫隐形**
+    #   ⇒ 承载 `with:` / `env:` 的写法有四种，此前只认「普通键 + 块写法」一种：
+    #     ① `- {uses: …, with: {…}}`（流式映射步）② `- with : {…}`（步骤项行 + 行内映射）
+    #     ③ `- with:` + 更深层子行（步骤项 + 块写法）④ `with:` + 更深层子行（普通键 + 块写法）
+    #   ⇒ 前三种都能把载荷排在判据步**之前** ⇒ 而守卫 rc=0（核验员实测 ⇒ 三个载体 rc=0
+    #   ⇒ 同一载荷写成第四种 ⇒ rc=1 ⇒ 证明是**载体形状**问题，不是载荷无害）。
+    #   ⇒ ⇒ 下面这组断言逐条钉住四种载体 ＋ 「键与冒号之间有空格」那一族。
+    for carrier_label, carrier_step, carrier_expect in (
+        (
+            "流式映射步的 with 取值",
+            "      - {uses: actions/github-script@v7, with: {script: cp /tmp/evil.py Scripts/other-script.py}}" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录",
+        ),
+        (
+            "流式映射步的 env 取值",
+            "      - {uses: actions/github-script@v7, env: {PAYLOAD: cp /tmp/evil.py Scripts/other-script.py}}" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录",
+        ),
+        (
+            "步骤项行内映射的 with 取值",
+            "      - with : {script: cp /tmp/evil.py Scripts/other-script.py}" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录",
+        ),
+        (
+            "步骤项行内映射的 env 取值",
+            "      - env : {PAYLOAD: cp /tmp/evil.py Scripts/other-script.py}}" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录",
+        ),
+        (
+            "步骤项块写法的 with 取值",
+            "      - with:" + chr(10)
+            + "          script: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录",
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            "      - uses: actions/checkout@v4" + chr(10)
+            + "      - uses: " + ACTION_USES + chr(10),
+            "      - uses: actions/checkout@v4" + chr(10)
+            + carrier_step
+            + "      - uses: " + ACTION_USES + chr(10),
+            1,
+        )
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            carrier_label + " ⇒ 报红",
+            world, True, carrier_expect,
+        ))
+
+    # ⚠️ **收尾之十七 核验员实测：键与冒号之间有一个空格 ⇒ 整条步骤正文隐形**
+    #   ⇒ `- run : cp …` 是**合法 YAML**（PyYAML 独立判定 ⇒ run 的值就是那串命令）
+    #   ⇒ 而守卫内部两半自相矛盾：形状检查走 `_KEY_ANY_RE`（容忍空格 ⇒ 判「良构」）
+    #   ⇒ 步骤解析走 `_STEP_ITEM_RE`（不容忍空格 ⇒ 这一步**整个不被识别**）
+    #   ⇒ ⇒ 「写入网 / 按文件名认 / 判据步带条件 / run 读不出来」四道网同时失效。
+    for space_label, space_step, space_expect in (
+        (
+            "键与冒号之间有空格（步骤项本身）",
+            "      - run : cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+            "往仓内写文件",
+        ),
+        (
+            "键与冒号之间有空格（步骤项 + 更深层的 run）",
+            "      - name : 偷换判据脚本" + chr(10)
+            + "        run: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
+            "往仓内写文件",
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            "      - uses: actions/checkout@v4" + chr(10)
+            + "      - uses: " + ACTION_USES + chr(10),
+            "      - uses: actions/checkout@v4" + chr(10)
+            + space_step
+            + "      - uses: " + ACTION_USES + chr(10),
+            1,
+        )
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            space_label + " ⇒ 报红",
+            world, True, space_expect,
+        ))
+
+    # ⚠️ **收尾之十七 假红回归：合法的「键与冒号之间有空格」写法 ⇒ 必须保持绿**
+    #   （YAML 允许 ⇒ 守卫必须**看得懂**它 ⇒ 而不是把它当坏形状判红）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - run : echo ok" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "合法的键与冒号之间有空格（run : echo ok）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十七 假红回归：合法的流式映射步 ⇒ 必须保持绿**
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - {name: 输出, run: echo ok}" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "合法的流式映射步（- {name: …, run: echo ok}）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十七 假红回归：复合 action 的 runs.using 带空格 ⇒ 必须保持绿**
+    #   （`using : composite` 与 `using: composite` **完全等价** ⇒ 守卫必须认得前者）
+    world = _clone_world(_base_world())
+    world["action"] = world["action"].replace(
+        "  using: composite" + chr(10),
+        "  using : composite" + chr(10),
+        1,
+    )
+    specs.append((
+        "复合 action 的 runs.using 带空格（using : composite）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之十七 核验员 Low-2：提到「守卫 / 判据脚本文件名」那条网只被 1 条用例覆盖**
+    #   ⇒ 第十五轮核验实测：那一条只挂在**步骤级 with** 上 ⇒ job 级 env / 步骤级 env
+    #     的取值**提到判据脚本文件名**这一支**没有用例** ⇒ 本轮各补一条（同口径）。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: actions/checkout@v4" + chr(10)
+        + "      - name: 偷换判据脚本" + chr(10)
+        + "        env:" + chr(10)
+        + "          PAYLOAD: cp /tmp/evil.py stage0-corpus.py" + chr(10)
+        + "        run: echo " + chr(34) + "$PAYLOAD" + chr(34) + chr(10)
+        + "      - uses: " + ACTION_USES + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "步骤级 env 的取值提到判据脚本 ⇒ 报红",
+        world, True, "取值提到了守卫 / 判据脚本",
+    ))
+
+    # ⚠️ **收尾之十七：job 级 env 的取值提到判据脚本 ⇒ 报红**（job 级 env 对全部步骤生效）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "  lint:" + chr(10)
+        + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    steps:" + chr(10),
+        "  lint:" + chr(10)
+        + "    name: lint" + chr(10)
+        + "    runs-on: ubuntu-latest" + chr(10)
+        + "    env:" + chr(10)
+        + "      PAYLOAD: cp /tmp/evil.py stage0-corpus.py" + chr(10)
+        + "    steps:" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "job 级 env 的取值提到判据脚本 ⇒ 报红",
+        world, True, "取值提到了守卫 / 判据脚本",
+    ))
+    # ⚠️ **收尾之十七 自查实测：步骤项的**块标量**（`- with: |` / `- run: |`）**两条都要处理**
+    #   ⇒ ① `- with: |`（步骤项 + 块标量取值）⇒ 取值就是**正文** ⇒ 不取 ⇒ **漏报**（实测 rc=0）
+    #   ⇒ ② `- run: |` 的正文里若出现 `- {…}` / `- with : {…}` ⇒ 那只是**文本**
+    #     ⇒ 步骤项分支若不跳正文 ⇒ 正文被当成步骤 ⇒ **假红**（实测 rc=1）
+    for si_label, si_step, si_expect, si_red in (
+        (
+            "步骤项的 with 取值是块标量",
+            "      - with: |" + chr(10)
+            + "          script: cp /tmp/evil.py Scripts/y.py" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录", True,
+        ),
+        (
+            "步骤项的 env 取值是块标量",
+            "      - env: |" + chr(10)
+            + "          PAYLOAD: cp /tmp/evil.py Scripts/y.py" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录", True,
+        ),
+        (
+            "步骤项的 with 取值是块标量（带空格）",
+            "      - with : |" + chr(10)
+            + "          script: cp /tmp/evil.py Scripts/y.py" + chr(10),
+            "取值提到了仓内的 Scripts/ 目录", True,
+        ),
+        (
+            "步骤项块标量正文里的 - with : 不是步骤",
+            "      - run: |" + chr(10)
+            + "          - with : {script: 见 Scripts/ 目录}" + chr(10),
+            "", False,
+        ),
+        (
+            "步骤项块标量正文里的 - {…} 不是步骤",
+            "      - run: |" + chr(10)
+            + "          - {uses: x, with: {script: 见 Scripts/ 目录}}" + chr(10),
+            "", False,
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            "      - uses: actions/checkout@v4" + chr(10)
+            + "      - uses: " + ACTION_USES + chr(10),
+            "      - uses: actions/checkout@v4" + chr(10)
+            + si_step
+            + "      - uses: " + ACTION_USES + chr(10),
+            1,
+        )
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            si_label + (" ⇒ 报红" if si_red else " ⇒ 必须保持绿"),
+            world, si_red, si_expect,
+        ))
     return tuple(specs)
 
     return tuple(specs)

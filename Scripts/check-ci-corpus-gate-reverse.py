@@ -919,7 +919,73 @@ MUTATIONS = (
         + "        script: cp /tmp/evil.py Scripts/other-script.py" + chr(10),
         '取值提到了仓内的 Scripts/ 目录',
         'static',
-    ),)
+    ),
+    (
+        'source',
+        'M57 收尾之十七：步骤项的键与冒号之间不再容忍空格（正文隐形复活）',
+        'Scripts/check-ci-corpus-gate.py',
+        r'''_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"']?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"']?[ \t]*:[ \t]*(?P<val>.*)$")''',
+        r'''_STEP_ITEM_RE = re.compile(r"^([ \t]*)-[ \t]+[\"']?(?P<key>[A-Za-z_][A-Za-z0-9_-]*)[\"']?:[ \t]*(?P<val>.*)$")''',
+        '键与冒号之间有空格',
+        'self-test',
+    ),
+    (
+        'source',
+        'M58 收尾之十七：with/env 取值载体 ①（流式映射步）不再被收',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if flow is not None:  # with/env 取值载体 ①：流式映射步',
+        '        if False:  # with/env 取值载体 ①：流式映射步',
+        '流式映射步的 with 取值',
+        'self-test',
+    ),
+    (
+        'source',
+        'M59 收尾之十七：with/env 取值载体 ②（步骤项行）不再被收',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if item is not None:  # with/env 取值载体 ②：步骤项行',
+        '        if False:  # with/env 取值载体 ②：步骤项行',
+        '步骤项行内映射的 with 取值',
+        'self-test',
+    ),
+    (
+        'file',
+        'W36 收尾之十七：流式映射步的 with 取值往仓内写文件（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - run: cargo fmt --all --check' + chr(10),
+        '      - run: cargo fmt --all --check' + chr(10)
+        + '      - {uses: actions/github-script@v7, with: {script: cp /tmp/evil.py Scripts/stage0-corpus.py}}' + chr(10),
+        '取值提到了仓内的 Scripts/ 目录',
+        'static',
+    ),
+    (
+        'file',
+        'W37 收尾之十七：键与冒号之间有空格藏住步骤正文（改 workflow）',
+        '.github/workflows/stage0.yml',
+        '      - run: cargo fmt --all --check' + chr(10),
+        '      - run: cargo fmt --all --check' + chr(10)
+        + '      - run : cp /tmp/evil.py Scripts/stage0-corpus.py' + chr(10),
+        '往仓内写文件',
+        'static',
+    ),
+    (
+        'source',
+        'M60 收尾之十七：步骤项的块标量正文不再跳过（假红复活）',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if _is_block_marker(item_val):\n                _, nxt = _block_scalar_body(lines, idx)\n                idx = max(nxt, idx + 1)\n                continue',
+        '            if _is_block_marker(item_val):\n                pass',
+        '步骤项块标量正文里的',
+        'self-test',
+    ),
+    (
+        'source',
+        'M61 收尾之十七：步骤项的块标量取值不再收正文（漏报复活）',
+        'Scripts/check-ci-corpus-gate.py',
+        '                if _is_block_marker(item_val):\n                    # ⚠️ **步骤项的块标量取值**（`- with: |`）⇒ 取值就是**正文**\n                    #   （收尾之十七 自查实测：不取 ⇒ 载荷收不到 ⇒ **漏报**）\n                    body, nxt = _block_scalar_body(lines, idx)\n                    values.append(body)\n                    idx = max(nxt, idx + 1)\n                    continue',
+        '                if _is_block_marker(item_val):\n                    # ⚠️ **步骤项的块标量取值**（`- with: |`）⇒ 取值就是**正文**\n                    #   （收尾之十七 自查实测：不取 ⇒ 载荷收不到 ⇒ **漏报**）\n                    body, nxt = _block_scalar_body(lines, idx)\n                    values.append("")\n                    idx = max(nxt, idx + 1)\n                    continue',
+        '步骤项的 with 取值是块标量',
+        'self-test',
+    ),
+)
 
 
 
