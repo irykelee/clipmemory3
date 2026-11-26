@@ -80,7 +80,7 @@ jobs:
   # ⚠️ **聚合门禁**（第四十一轮）：同 stage0.yml 的口径 ——
   #   把「任一 job 失败」收敛成**一个**红灯（平台强制仍不可用 ⇒ 仍靠人看）。
   ci-gate:
-    name: 聚合门禁（任一 job 失败即红）
+    name: 聚合门禁 · design-guard（任一 job 失败即红）
     if: always()
     needs:
       - main-window-layout

@@ -494,8 +494,13 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >     ⇒ commit `9d7cbcd6`：stage0 run `45583590330` ⇒ **13/13 job 真跑**（steps 6–20，runner_id 非 0）
 >       且**全部 success**；design-guard run `45583590364` ⇒ 3/3 success
 >     ⇒ 「性能语料契约校验」job（6 步）**真跑且 success** ⇒ 语料判据在真实 runner 上**成立**
->     ⇒ 「聚合门禁（任一 job 失败即红）」job **真跑 9 步**（等到最后一个上游结束后才起）且通过
->     ⇒ 且该 commit 的 `.github/` 与 HEAD **逐字节一致** ⇒ ⇒ **HEAD 的 workflow 接线已被真实 CI 验证过**
+>     ⇒ 「聚合门禁（任一 job 失败即红）」job（**该 run 当时的旧显示名** ⇒ 收尾之二十八 已改名）
+>       **真跑 9 步**（等到最后一个上游结束后才起）且通过
+>     ⇒ ⚠️ **收尾之二十八 订正**：该 commit 的 `.github/` 与 HEAD **不再逐字节一致**
+>       ⇒ 差的只有**两个聚合门禁 job 的显示名**（`git diff --stat 9d7cbcd6 HEAD -- .github/` ⇒ 那两行 `name:`）
+>       ⇒ ⇒ **接线本身没动**（job 集合 / 判据 / `needs:` / `if:` 全部未变）
+>         ⇒ ⇒ **HEAD 的接线仍被真实 CI 验证过**
+>       ⇒ ⇒ 但**新显示名尚未在真实 CI 上跑过**（只影响 required check 的**可区分性**，不影响行为）
 >     ⇒ ✅ **「任一 job 失败 ⇒ 聚合门禁转红」在真实 CI 上实证过 2 次**
 >       （`11942b41` run `45289511740`、`fe0bf7aa` run `45290122114` 的 stage0 侧）
 >       ⇒ 上游「文档手写数字 ↔ 实测值同步」失败 ⇒ 聚合门禁 job 的
@@ -504,6 +509,19 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >       ⇒ ⇒ **门禁从未漏放**：33 次通过里「有上游失败却仍绿」= **0**
 >       ⇒ ⇒ 口径补全：**聚合门禁 job 只存在于 54 个 run**（真红 2 ＋ 真绿 33 ＋ 从未启动 19）
 >         ⇒ 另 **73 个 run**（2026-11-15 ～ 2026-11-23T12:49Z）**早于该 job 引入** ⇒ 那一段没有它
+>   ⇒ ⇒ ⚠️ **收尾之二十八 新登记 ＋ 已修：两个聚合门禁 job 的显示名曾完全相同**
+>     ⇒ 旧名：两个 workflow 的 `ci-gate` job **都**叫「聚合门禁（任一 job 失败即红）」
+>       ⇒ CI 上报的两个 check run **同名且同 App**（`github-actions`, app_id 15368）
+>         ⇒ 在 branch protection 的 required checks 里**无法区分**
+>     ⇒ **官方依据**（GitHub 官方文档《About protected branches》原文）：
+>       「If you use branch protection rules that require specific status checks, make sure that
+>       **job names are unique across all workflows**. Using the same job name in multiple workflows
+>       can cause **ambiguous status check results and block pull requests from being merged**.」
+>     ⇒ ⇒ **本轮已改**：`stage0.yml` ⇒「聚合门禁 · stage0（任一 job 失败即红）」、
+>       `design-guard.yml` ⇒「聚合门禁 · design-guard（任一 job 失败即红）」
+>       ⇒ **job id 仍是 `ci-gate`**（守卫按 id 认 ⇒ **守卫实现一行未改**）
+>     ⇒ ⇒ ⚠️ **动手顺序**：**先改名 ⇒ 再开 branch protection** ⇒ 否则会踩上面那条「同名 ⇒ 歧义」
+>     ⇒ ⇒ 仍**无法**在本机实证（私有仓 + 套餐 ⇒ branch protection API **403**）
 >   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
