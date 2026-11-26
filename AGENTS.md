@@ -482,17 +482,20 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >    ⇒ 「任一 job 失败」收敛成**一个**红灯 ⇒ 合并前只看它。
 > ⇒ ⚠️ **残余缺口（如实登记）**：平台强制仍然不可用 ⇒ **那盏红灯仍靠人看**
 > ⇒ 门禁强度取决于流程，不取决于平台。
-> ⇒ ⚠️ **收尾之二十二 补（Low-2 订正 ＋ 零证据登记）**：
->   **最近四个 commit 在 CI 侧零证据** ⇒ 观测到的两次 workflow run：
->   stage0 run `45739020710` ＋ design-guard run `45739020645`
->   ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
+> ⇒ ⚠️ **收尾之二十二 补（Low-2 订正 ＋ 零证据登记）**（**收尾之二十三 订正「该 commit 自身」**）：
+>   **CI 侧零证据** ⇒ 平台在额度未恢复期间**拒跑每一个新 commit 的 job**
+>     ⇒ ⇒ **观测到的实例**：stage0 run `45747172686` ＋ design-guard run `45747172498`（commit `0ba65cb`）
+>       ⇒ ⇒ 本 commit 推上去后会得到**另一组** run ⇒ 形态相同 ⇒ **本 commit 在 CI 侧同样零证据**
+>   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
->   ⇒ ⇒ 平台注解原文：`The job was not started because recent account payments have failed or your spending limit needs to be increased.`
+>   ⇒ ⇒ 平台注解原文（**只引首句**）：`The job was not started because recent account payments have failed or your spending limit needs to be increased.`
+>     ⇒ ⇒ ⇒ 完整注解**还有后半句**（提示去 `Billing & plans`）⇒ 本条**不是全文** ⇒ 勿当完整引文用
 >   ⇒ ⇒ ⇒ ⚠️ **收尾之二十一 的提交信息写的「13/13」是错的**（13 只是 stage0 一侧）
 >     ⇒ 正确口径是 **16** ⇒ 本条即订正
 >   ⇒ ⇒ ⇒ **归因**：平台侧（账单 / 额度）⇒ **不是本仓代码缺陷**
->     ⇒ 但后果是：**这些 commit 在 CI 侧没有任何证据**
+>     ⇒ 但后果是：**本 commit 及其后每一个 commit 在 CI 侧都没有任何证据**
+>       （**直到额度恢复为止** ⇒ 届时本条需**重测并订正**）
 >     ⇒ ⇒ ⇒ 本仓**没有** self-hosted runner ⇒ 本机无法替代 CI 侧证据
 >   ⇒ ⇒ ⚠️ 措辞纪律：不得把「本地全量实证」写成「CI 已强制」⇒ 平台强制仍然不可用；
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
