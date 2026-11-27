@@ -95,6 +95,35 @@ def run_guard(root: str, mode: str) -> tuple[int, str]:
 MUTATIONS = (
     (
         'file',
+        'M105 收尾之三十一：job 级显示名取值写成块标量',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: |-' + chr(10)
+        + '      聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
+    (
+        'file',
+        'M106 收尾之三十一：job 级显示名取值带 YAML 标签',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: !!str 聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
+    (
+        'file',
+        'M107 收尾之三十一：job 级显示名取值写成多行标量',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: 聚合门禁 ·' + chr(10)
+        + '      stage0（任一 job 失败即红）' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
+    (
+        'file',
         'M102 收尾之三十：job 级 name 键写成「name :」（冒号前空格）',
         '.github/workflows/design-guard.yml',
         '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),

@@ -1889,6 +1889,56 @@ def _job_body_explicit_key_shapes(block: list[str]) -> list[str]:
     return out
 
 
+def _job_display_unreadable_reason(block: list[str]) -> str | None:
+    """job 级 name 的取值是不是**守卫读不全** ⇒ [原因] / None。
+
+    ⚠️ **为什么必须有它**（收尾之三十一 实测 ⇒ 第二十七轮核验 F-1 High）：
+       「name: |-」「name: >-」「name: !!str X」与「多行 plain scalar」
+       在 YAML 里与普通标量**完全等价**（PyYAML 实测解析出同一个字符串）
+       ⇒ 而守卫只读**第一行字面** ⇒ 取到的是「|-」/「> -」/「!!str X」/半截文本
+       ⇒ ⇒ 一个 workflow 用这种写法、另一个用普通标量 ⇒ 守卫认为两者不同名
+       ⇒ ⇒ 而 GitHub 侧上报名**逐字节相同** ⇒ 同名静默复发 ⇒ 守卫 rc=0 放行
+    ⇒ ⇒ 现在按 fail-closed 口径（**读不出 ⇒ 当场报红**）处理。
+    ⚠️ **只报「读不全」，不猜真值** ⇒ 免得自己实现 YAML 标量语义又出偏差。
+    ⚠️ **加引号的取值不算**（「"|"」「"!!str"」都是普通字符串）⇒ 不误伤。
+    """
+    if not block:
+        return None
+    indent = _job_body_indent(block)
+    for idx, line in enumerate(block):
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != indent:
+            continue
+        kv = _KEY_ANY_RE.match(stripped)
+        if kv is None or kv.group("key") != "name":
+            continue
+        raw = kv.group("val").strip()
+        quoted = (len(raw) >= 2 and raw[0] == raw[-1]
+                  and raw[0] in (chr(39), chr(34)))
+        value = raw[1:-1].strip() if quoted else raw
+        if not quoted:
+            if _is_block_marker(value):
+                return ("取值是**块标量**（" + value + "）⇒ 守卫读不到它的正文")
+            if value.startswith("!"):
+                return ("取值带 **YAML 标签**（" + value.split()[0]
+                        + "）⇒ 守卫不解析标签")
+        # ⚠️ **更深的缩进非空行** ⇒ 多行标量 / 嵌套结构
+        #   ⇒ 合法 YAML 下这种续行既不是序列项也不是键 ⇒ 只可能是标量续行
+        for nxt in block[idx + 1:]:
+            nxt_stripped = _strip_comment(nxt)
+            if not nxt_stripped.strip():
+                continue
+            if len(nxt) - len(nxt.lstrip()) > indent:
+                nxt_rest = nxt_stripped.strip()
+                if not nxt_rest.startswith("-") and _KEY_ANY_RE.match(nxt_stripped) is None:
+                    return "取值是**多行标量 / 嵌套结构** ⇒ 守卫只读到第一行"
+            break
+        return None
+    return None
+
+
 def _workflow_level_env_blocks(text: str) -> list[list[str]]:
     """workflow **顶层** 的**所有** env 块（每块 = [顶层 env 那一行, 它的子行…]）。
 
@@ -2686,6 +2736,19 @@ def check_world(world: dict) -> list[str]:
                     + shape + "）⇒ 守卫是纯文本解析器 ⇒ 读不出这个 job 的键"
                     + " ⇒ 显示名唯一性判据对它无效 ⇒ 报红"
                 )
+            # ⚠️ **显示名的「取值」也必须读得全**（收尾之三十一 实测）：
+            #   块标量（| / >）/ YAML 标签（!）/ 多行标量 ⇒ 守卫取不到真值
+            #   ⇒ 两个 workflow 可以用这些写法藏住同名 ⇒ 同名静默复发
+            #   ⇒ 按 fail-closed 口径 ⇒ 当场报红
+            #   ⇒ 并**跳过判重** ⇒ 不再谎称「显示名重复」（原先两侧都写块标量会假红）
+            unreadable = _job_display_unreadable_reason(block)
+            if unreadable:
+                problems.append(
+                    wf_name + " 的 job「" + job_id + "」的显示名**读不全**（"
+                    + unreadable + "）⇒ 守卫取不到它的真值"
+                    + " ⇒ 显示名唯一性判据对它无效 ⇒ 报红"
+                )
+                continue
             display, implicit = _job_display_name(wf_text, job_id)
             seen_display.setdefault(display, []).append(
                 wf_name + " 的 job「" + job_id + "」"
@@ -4644,6 +4707,31 @@ def _build_specs() -> tuple:
         "job 级用 YAML 显式键 ? name ⇒ 守卫读不出 ⇒ 报红",
         world, True, "显示名唯一性判据对它无效",
     ))
+
+    # ⚠️ **收尾之三十一（第二十七轮核验 F-1 High + 自主对抗扫描）**：
+    #   显示名的「**取值**」写成形变体时，守卫取不到真值
+    #   ⇒ 一个 workflow 用块标量 / 标签 / 多行标量、另一个用普通标量
+    #   ⇒ 守卫认为两者不同名 ⇒ 而 GitHub 侧上报名**逐字节相同** ⇒ 同名静默复发
+    #   ⇒ ⇒ 现在按 fail-closed 口径（读不全 ⇒ 当场报红）。
+    for _value, _label in (
+        ("    name: |-" + chr(10) + "      聚合门禁 · stage0（任一 job 失败即红）",
+         "块标量"),
+        ("    name: !!str 聚合门禁 · stage0（任一 job 失败即红）",
+         "YAML 标签"),
+        ("    name: 聚合门禁 ·" + chr(10) + "      stage0（任一 job 失败即红）",
+         "多行标量"),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["design-guard.yml"] = (
+            world["workflows"]["design-guard.yml"].replace(
+                "    name: 聚合门禁 · design-guard（任一 job 失败即红）",
+                _value,
+            )
+        )
+        specs.append((
+            "job 级显示名取值是「" + _label + "」⇒ 守卫读不全 ⇒ 报红",
+            world, True, "显示名**读不全**",
+        ))
 
 
     world = _clone_world(_base_world())

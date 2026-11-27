@@ -553,6 +553,19 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >     ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
 >     ⇒ ⚠️ **仍不在守卫口径内**：**表达式展开后**才产生的同名（沿用上一条）
 >       ＋ **大小写敏感性未实证**（GitHub 侧 check 名是否大小写敏感 ⇒ 未实证 ⇒ 属**推断**）
+>   ⇒ ⇒ ✅ **收尾之三十一 已修（第二十七轮核验 F-1，High）：显示名的「取值」也必须读得全**
+>     ⇒ 第二十七轮独立核验判 **FAIL**：**High 1**（上一轮只修了**键侧**，**取值侧**没修）
+>       ⇒ §name: |-§ / §name: >-§ / §name: !!str X§ / **多行 plain scalar**
+>         ⇒ 在 YAML 里与普通标量**完全等价**（PyYAML 实测解析出同一个字符串）
+>         ⇒ 而守卫只读**第一行字面** ⇒ 取到的是「|-」/「> -」/「!!str X」/半截文本
+>         ⇒ ⇒ 一个 workflow 用这种写法、另一个用普通标量 ⇒ 守卫认为两者不同名
+>         ⇒ ⇒ 而 GitHub 侧上报名**逐字节相同** ⇒ 同名静默复发 ⇒ 守卫 rc=0 放行
+>         ⇒ ⇒ 实测**四种形态全部 rc=0**（收尾之三十一 复核一致）
+>     ⇒ 修法：取值**读不全**（块标量 / YAML 标签 / 多行标量）⇒ 按 fail-closed **当场报红**
+>       ⇒ 并**跳过判重** ⇒ 不再谎称「显示名重复」（原先两侧都写块标量会假红）
+>       ⇒ ⚠️ **取舍**：本轮**不**自己实现 YAML 标量语义（块标量正文 ＋ chomping ＋ 折叠）
+>         ⇒ 改用「读不出 ⇒ 报红」⇒ 方向是**偏严**（可能假红）⇒ 当前仓内 workflow 无此写法 ⇒ 零影响
+>     ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
 >   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
@@ -568,8 +581,8 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（257 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=257 -->
->    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：104 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=104 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（260 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=260 -->
+>    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：107 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=107 -->
 >
 > ⚠️ **七轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条加固；每条仍有残余面 ⇒ 见「残余缺口」）：
 >   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——
