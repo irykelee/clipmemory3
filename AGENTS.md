@@ -500,7 +500,8 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >       ⇒ 差的只有**两个聚合门禁 job 的显示名**（`git diff --stat 9d7cbcd6 HEAD -- .github/` ⇒ 那两行 `name:`）
 >       ⇒ ⇒ **接线本身没动**（job 集合 / 判据 / `needs:` / `if:` 全部未变）
 >         ⇒ ⇒ **HEAD 的接线仍被真实 CI 验证过**
->       ⇒ ⇒ 但**新显示名尚未在真实 CI 上跑过**（只影响 required check 的**可区分性**，不影响行为）
+>       ⇒ ⇒ 但**带新显示名的门禁 job 尚未真正执行过**（**已上报 check run，但从未启动**）
+>         ⇒ ⇒ 只影响 required check 的**可区分性**，不影响行为
 >     ⇒ ✅ **「任一 job 失败 ⇒ 聚合门禁转红」在真实 CI 上实证过 2 次**
 >       （`11942b41` run `45289511740`、`fe0bf7aa` run `45290122114` 的 stage0 侧）
 >       ⇒ 上游「文档手写数字 ↔ 实测值同步」失败 ⇒ 聚合门禁 job 的
@@ -522,6 +523,20 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >       ⇒ **job id 仍是 `ci-gate`**（守卫按 id 认 ⇒ **守卫实现一行未改**）
 >     ⇒ ⇒ ⚠️ **动手顺序**：**先改名 ⇒ 再开 branch protection** ⇒ 否则会踩上面那条「同名 ⇒ 歧义」
 >     ⇒ ⇒ 仍**无法**在本机实证（私有仓 + 套餐 ⇒ branch protection API **403**）
+>   ⇒ ⇒ ✅ **收尾之二十九 已修（第二十五轮核验 F-3）：显示名唯一性现在由机器保证**
+>     ⇒ 守卫新增判据：**全仓 job 的显示名必须全局唯一**（跨所有 workflow）
+>       ⇒ 同名 ⇒ **当场报红**
+>     ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
+>     ⇒ ⚠️ **口径**（收尾之二十九 自主对抗扫描**实测**后补全）：
+>       这条管的是**显示名**（GitHub 上报的 check 名）的唯一性
+>       ⇒ **有显式 `name:` 的 job** 按那个名字算
+>       ⇒ **没有显式 `name:` 的 job 按 job id 算**（GitHub 上报 check 名缺省取 job id）
+>       ⇒ ⇒ 两个 workflow 的门禁 job id **都**叫 `ci-gate`
+>         ⇒ 若两边的 `name:` 行**都被删掉** ⇒ 上报的两个 check **同名** ⇒ 歧义
+>         ⇒ 守卫**当场报红**（实测：两个 workflow 的 `name:` 行都删掉 ⇒ rc=1）
+>       ⇒ ⚠️ **仍不在守卫口径内**：**表达式展开后**才产生的同名
+>         （`name: ${{ matrix.x }}` 这类）⇒ 守卫按**字面**判重
+>         ⇒ GitHub 侧的真实展开行为**未实证** ⇒ 属**推断**
 >   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
@@ -537,8 +552,8 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（251 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=251 -->
->    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：98 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=98 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（253 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=253 -->
+>    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：101 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=101 -->
 >
 > ⚠️ **七轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条加固；每条仍有残余面 ⇒ 见「残余缺口」）：
 >   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——

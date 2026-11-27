@@ -95,6 +95,35 @@ def run_guard(root: str, mode: str) -> tuple[int, str]:
 MUTATIONS = (
     (
         'source',
+        'M101 收尾之二十九：没有显式 name: 的 job 不按 job id 计入判重',
+        'Scripts/check-ci-corpus-gate.py',
+        '    #   ⇒ ⇒ 现在缺省按 job id 计入 ⇒ 那一族当场报红。' + chr(10)
+        + '    return job_id, True' + chr(10),
+        '    return None' + chr(10),
+        '两个 workflow 的门禁都没有显式 name:',
+        'self-test',
+    ),
+    (
+        'source',
+        'M99 收尾之二十九：不再检查 job 显示名是否全局唯一',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if len(seen_display[display]) > 1:' + chr(10),
+        '        if False:' + chr(10),
+        '两个 workflow 的 job 显示名相同',
+        'self-test',
+    ),
+    (
+        'file',
+        'M100 收尾之二十九：两个聚合门禁的显示名改回同名',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: 聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '重复（跨 workflow 或同一 workflow 内）',
+        'static',
+    ),
+
+    (
+        'source',
         'M1 洞 1：job 级 env 遇步骤项就 break（还原旧行为）',
         'Scripts/check-ci-corpus-gate.py',
         '        if in_steps:\n            # ⚠️ steps 块整体跳过（**含它的子键**）⇒ 步骤级 env 归 _job_steps 管。\n            if indent > body_indent:\n                continue\n            in_steps = False\n',

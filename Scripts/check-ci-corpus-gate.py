@@ -1817,6 +1817,41 @@ def _job_body_indent(block: list[str]) -> int:
     return 0
 
 
+def _job_display_name(text: str, job_id: str) -> tuple[str, bool] | None:
+    """job 的**显示名**（job 级 `name:`）⇒ 跨 workflow 的唯一性检查要用。
+
+    ⚠️ **只看 job 级那一层**（用 `_job_body_indent` 定缩进）
+       ⇒ 步骤里的 `name:` / `with:` 里的 `name:` 不会被误当成 job 显示名。
+    ⚠️ **为什么需要它**（收尾之二十八 第二十五轮核验 F-3 实测）：
+       GitHub 的 required status checks 按**名字**匹配
+       ⇒ 两个 workflow 里同名的 job ⇒ 结果**歧义**
+       ⇒ 官方文档明写「job names must be unique across all workflows」。
+    ⚠️ **返回值**：(显示名, 是否缺省) ⇒ 缺省那族在报红消息里**单独标注**
+       ⇒ 自测才能断言「报的是缺省那一条」而不是别的理由。
+    ⚠️ **缺省按 job id 计入**（收尾之二十九 自主对抗扫描实测）⇒ 见函数体注释。
+    """
+    block = _job_block(text, job_id)
+    if block:
+        indent = _job_body_indent(block)
+        for line in block:
+            stripped = _strip_comment(line)
+            if not stripped.strip():
+                continue
+            if len(line) - len(line.lstrip()) != indent:
+                continue
+            match = re.match(r"name:\s*(.+)$", stripped.strip())
+            if match:
+                return match.group(1).strip().strip(chr(39) + chr(34)), False
+    # ⚠️ **缺省必须按 job id 计入**（收尾之二十九 自主对抗扫描实测）：
+    #   GitHub 上报 check run 的名字，在 job **没有显式 name:** 时取 **job id**
+    #   ⇒ 两个 workflow 的同名 job id（两个都叫 ci-gate）且都删掉 name: 行
+    #   ⇒ 上报的两个 check **同名** ⇒ 歧义 ⇒ 必须报红
+    #   ⚠️ **旧实现漏掉这一族**（只认显式 name: ⇒ 读不到就跳过）
+    #   ⇒ 实测：把两个 workflow 门禁的 name: 行删掉 ⇒ 旧守卫 **rc=0**（放行）
+    #   ⇒ ⇒ 现在缺省按 job id 计入 ⇒ 那一族当场报红。
+    return job_id, True
+
+
 def _workflow_level_env_blocks(text: str) -> list[list[str]]:
     """workflow **顶层** 的**所有** env 块（每块 = [顶层 env 那一行, 它的子行…]）。
 
@@ -2592,6 +2627,35 @@ def check_world(world: dict) -> list[str]:
                 + " ⇒ 换行转换重新打开 ⇒ Windows 检出字节又变了 ⇒ 校验假红"
             )
 
+    # ②.5 跨 workflow：job 的**显示名**必须**全局唯一**
+    #   ⚠️ **为什么**（收尾之二十八 第二十五轮核验 F-3 实测）：把两个聚合门禁的
+    #     显示名改开之后，实测：把任一个改回旧名 ⇒ **守卫 rc=0**
+    #     ⇒ 没有任何判据看得见这件事 ⇒ 同名会**静默复发**。
+    #   ⚠️ **为什么是「全局」而不只是「门禁之间」**：GitHub 的 required status
+    #     checks 按**名字**匹配 ⇒ 任何两个同名 job 都会歧义
+    #     ⇒ 官方文档明写「job names must be unique across all workflows」。
+    seen_display: dict[str, list[str]] = {}
+    for wf_name in sorted(workflows):
+        wf_text = workflows[wf_name]
+        for job_id in _workflow_jobs(wf_text):
+            entry = _job_display_name(wf_text, job_id)
+            if entry is None:
+                continue
+            display, implicit = entry
+            seen_display.setdefault(display, []).append(
+                wf_name + " 的 job「" + job_id + "」"
+                + ("（没有显式 name: ⇒ 按 job id 计入）" if implicit else "")
+            )
+    for display in sorted(seen_display):
+        if len(seen_display[display]) > 1:
+            problems.append(
+                "job 的**显示名**「" + display + "」重复（跨 workflow 或同一 workflow 内）："
+                + "、".join(seen_display[display])
+                + " ⇒ GitHub 的 required status checks 按**名字**匹配"
+                + "（官方文档：job names must be unique across all workflows）"
+                + " ⇒ 同名 ⇒ 结果歧义 ⇒ 报红"
+            )
+
     # ③ 每个 workflow：每个 job 都接判据 ＋ 聚合门禁覆盖全部上游
     for name in sorted(workflows):
         text = workflows[name]
@@ -3288,7 +3352,7 @@ def _wf_text(job_specs: list[dict], *, gate_needs: list[str] | None = None,
     for spec in job_specs:
         job_id = spec["id"]
         lines.append("  " + job_id + ":")
-        lines.append("    name: " + job_id)
+        lines.append("    name: " + str(spec.get("name", job_id)))
         lines.append("    runs-on: ubuntu-latest")
         if job_if and job_id in job_if and job_id != GATE_JOB_ID:
             lines.append("    if: " + job_if[job_id])
@@ -3424,12 +3488,12 @@ def _base_world() -> dict:
     stage0 = _wf_text([
         {"id": "lint"},
         {"id": "corpus-verify"},
-        {"id": GATE_JOB_ID},
+        {"id": GATE_JOB_ID, "name": "聚合门禁 · stage0（任一 job 失败即红）"},
     ], workflow_name="stage0.yml")
     design = _wf_text([
         {"id": "main-window-layout"},
         {"id": "token-contrast"},
-        {"id": GATE_JOB_ID},
+        {"id": GATE_JOB_ID, "name": "聚合门禁 · design-guard（任一 job 失败即红）"},
     ], workflow_name="design-guard.yml")
     workflows = {"stage0.yml": stage0, "design-guard.yml": design}
     return {
@@ -4468,6 +4532,38 @@ def _build_specs() -> tuple:
     ], corpus_if="false")
     specs.append(("语料判据步骤被 if: false 跳过 ⇒ 报红", world, True, "不许被跳过"))
 
+    # ⚠️ **收尾之二十九（第二十五轮核验 F-3）**：job 显示名必须**全局唯一**
+    #   ⇒ GitHub 的 required status checks 按**名字**匹配 ⇒ 同名 ⇒ 结果歧义
+    #   ⇒ 实测：收尾之二十八 之前把两个聚合门禁的显示名改开之后，
+    #     把任一个改回旧名 ⇒ 守卫 rc=0（没有任何判据看得见）⇒ 同名会静默复发。
+    world = _clone_world(_base_world())
+    world["workflows"]["design-guard.yml"] = (
+        world["workflows"]["design-guard.yml"].replace(
+            "    name: 聚合门禁 · design-guard（任一 job 失败即红）",
+            "    name: 聚合门禁 · stage0（任一 job 失败即红）",
+        )
+    )
+    specs.append(("两个 workflow 的 job 显示名相同 ⇒ 报红", world, True, "显示名"))
+
+    # ⚠️ **收尾之二十九（自主对抗扫描实测）**：**没有显式 name: 的 job**
+    #   ⇒ GitHub 上报 check 名**缺省取 job id**
+    #   ⇒ 两个 workflow 的同名 job id（两个都叫 ci-gate）且都删掉 name: 行
+    #   ⇒ 上报的 check **同名** ⇒ 歧义 ⇒ 必须报红。
+    #   ⚠️ **旧实现漏掉这一族**（只认显式 name: ⇒ 读不到就跳过）
+    #   ⇒ 实测：把两个 workflow 门禁的 name: 行删掉 ⇒ 旧守卫 **rc=0**（放行）。
+    world = _clone_world(_base_world())
+    for _wf_key in ("stage0.yml", "design-guard.yml"):
+        world["workflows"][_wf_key] = world["workflows"][_wf_key].replace(
+            "    name: 聚合门禁 · stage0（任一 job 失败即红）" + chr(10), ""
+        ).replace(
+            "    name: 聚合门禁 · design-guard（任一 job 失败即红）" + chr(10), ""
+        )
+    specs.append((
+        "两个 workflow 的门禁都没有显式 name: ⇒ 按 job id 判重 ⇒ 报红",
+        world, True, "按 job id 计入",
+    ))
+
+
     world = _clone_world(_base_world())
     world["workflows"]["stage0.yml"] = _wf_text([
         {"id": "lint"},
@@ -5331,8 +5427,8 @@ def _build_specs() -> tuple:
 
     world = _clone_world(_base_world())
     world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
-        "    name: ci-gate\n    runs-on: ubuntu-latest\n",
-        "    name: ci-gate\n    runs-on: my-runner\n",
+        "    name: 聚合门禁 · stage0（任一 job 失败即红）\n    runs-on: ubuntu-latest\n",
+        "    name: 聚合门禁 · stage0（任一 job 失败即红）\n    runs-on: my-runner\n",
         1,
     )
     world["doc"] = _doc_text(world["workflows"])
@@ -5343,8 +5439,8 @@ def _build_specs() -> tuple:
 
     world = _clone_world(_base_world())
     world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
-        "    name: ci-gate\n    runs-on: ubuntu-latest\n",
-        "    name: ci-gate\n    runs-on: ${{ matrix.os }}\n",
+        "    name: 聚合门禁 · stage0（任一 job 失败即红）\n    runs-on: ubuntu-latest\n",
+        "    name: 聚合门禁 · stage0（任一 job 失败即红）\n    runs-on: ${{ matrix.os }}\n",
         1,
     )
     world["doc"] = _doc_text(world["workflows"])
