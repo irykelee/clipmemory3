@@ -1931,9 +1931,15 @@ def _job_display_unreadable_reason(block: list[str]) -> str | None:
             if not nxt_stripped.strip():
                 continue
             if len(nxt) - len(nxt.lstrip()) > indent:
-                nxt_rest = nxt_stripped.strip()
-                if not nxt_rest.startswith("-") and _KEY_ANY_RE.match(nxt_stripped) is None:
-                    return "取值是**多行标量 / 嵌套结构** ⇒ 守卫只读到第一行"
+                # ⚠️ **不排除任何形态**（收尾之三十二 实测 ⇒ 第二十八轮核验 F-1 High）：
+                #   此前用两个 carve-out 排除：「续行不以横线开头」「续行不匹配键正则」
+                #   ⇒ 而**合法 YAML 的 plain scalar 续行恰好能落进这两个洞**
+                #     （横线**紧跟**文字 ⇒ 是标量内容；冒号后**无空格** ⇒ 也是标量内容）
+                #   ⇒ 守卫只读第一行 ⇒ 两个 workflow 可携带**逐字节相同**的 check 名
+                #   ⇒ ⇒ 同名静默复发 ⇒ 守卫 rc=0 放行（第二十八轮核验实测 rc=0）
+                #   ⇒ ⇒ 现在只要「name 之后有更深缩进的非空行」就报「读不全」
+                #   ⇒ ⇒ **零形状假设** ⇒ 不会再有「我以为合法 YAML 下不可能」的洞
+                return "取值是**多行标量 / 嵌套结构** ⇒ 守卫只读到第一行"
             break
         return None
     return None
@@ -4730,6 +4736,28 @@ def _build_specs() -> tuple:
         )
         specs.append((
             "job 级显示名取值是「" + _label + "」⇒ 守卫读不全 ⇒ 报红",
+            world, True, "显示名**读不全**",
+        ))
+
+    # ⚠️ **收尾之三十二（第二十八轮核验 F-1 High）**：上一轮那两个 carve-out
+    #   （续行不以横线开头 / 续行不匹配键正则）**恰好漏掉了合法 YAML 的标量续行**
+    #   ⇒ ⇒ 现在只要「name 之后有更深缩进的非空行」就报「读不全」
+    #   ⇒ ⇒ 这两条用例专门钉住「那两个 carve-out 不得回来」
+    for _value, _label in (
+        ("    name: 聚合门禁 · stage0（任一 job 失败即红）" + chr(10) + "      -x",
+         "续行以横线紧跟文字开头"),
+        ("    name: 聚合门禁 · stage0（任一 job 失败即红）" + chr(10) + "      k:v",
+         "续行含冒号且冒号后无空格"),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["design-guard.yml"] = (
+            world["workflows"]["design-guard.yml"].replace(
+                "    name: 聚合门禁 · design-guard（任一 job 失败即红）",
+                _value,
+            )
+        )
+        specs.append((
+            "job 级显示名取值是多行标量且「" + _label + "」⇒ 守卫读不全 ⇒ 报红",
             world, True, "显示名**读不全**",
         ))
 

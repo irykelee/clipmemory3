@@ -555,7 +555,7 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >       ＋ **大小写敏感性未实证**（GitHub 侧 check 名是否大小写敏感 ⇒ 未实证 ⇒ 属**推断**）
 >   ⇒ ⇒ ✅ **收尾之三十一 已修（第二十七轮核验 F-1，High）：显示名的「取值」也必须读得全**
 >     ⇒ 第二十七轮独立核验判 **FAIL**：**High 1**（上一轮只修了**键侧**，**取值侧**没修）
->       ⇒ §name: |-§ / §name: >-§ / §name: !!str X§ / **多行 plain scalar**
+>       ⇒ `name: |-` / `name: >-` / `name: !!str X` / **多行 plain scalar**
 >         ⇒ 在 YAML 里与普通标量**完全等价**（PyYAML 实测解析出同一个字符串）
 >         ⇒ 而守卫只读**第一行字面** ⇒ 取到的是「|-」/「> -」/「!!str X」/半截文本
 >         ⇒ ⇒ 一个 workflow 用这种写法、另一个用普通标量 ⇒ 守卫认为两者不同名
@@ -566,6 +566,22 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >       ⇒ ⚠️ **取舍**：本轮**不**自己实现 YAML 标量语义（块标量正文 ＋ chomping ＋ 折叠）
 >         ⇒ 改用「读不出 ⇒ 报红」⇒ 方向是**偏严**（可能假红）⇒ 当前仓内 workflow 无此写法 ⇒ 零影响
 >     ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
+>   ⇒ ⇒ ✅ **收尾之三十二 已修（第二十八轮核验 F-1，High）：「读不全」的判定改成零形状假设**
+>     ⇒ 第二十八轮独立核验判 **FAIL**：**High 1** / Low 1 / info 6（C15 主动对抗 FAIL）
+>       ⇒ 上一轮（收尾之三十一）的「多行标量」判定带**两个 carve-out**
+>         （续行不以横线开头 / 续行不匹配键正则）
+>       ⇒ 而**合法 YAML 的 plain scalar 续行恰好能落进这两个洞**
+>         （横线**紧跟**文字 ⇒ 是标量内容；冒号后**无空格** ⇒ 也是标量内容）
+>       ⇒ ⇒ 守卫只读第一行 ⇒ 两个 workflow 可携带**逐字节相同**的 check 名
+>         ⇒ ⇒ 同名静默复发 ⇒ 守卫 rc=0 放行
+>       ⇒ 核验员复现（**两个文件**都改）：一侧多行 ＋ 一侧单行
+>         ⇒ PyYAML 真值**逐字节相同** ⇒ 守卫 rc=0
+>         ⇒ **父提交同样 rc=0** ⇒ 属**长期缺口**，不是本轮引入
+>     ⇒ 修法：**零形状假设** ⇒ 只要 `name:` 之后有**更深缩进的非空行** ⇒ 报「读不全」
+>       ⇒ 顺带修掉第二十八轮核验 L-1（Low）：以横线开头的续行曾产出**理由错误**的「重复」假红
+>     ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
+>     ⇒ ⚠️ **教训**：**不要用「我以为合法 YAML 下不可能」去排除形态**
+>       ⇒ 守卫是纯文本解析器 ⇒ 读不出就报红 ⇒ 别去猜 YAML 语义
 >   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
@@ -581,8 +597,8 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 > ⇒ 机器对账（每个 job 是否都带判据 / 聚合门禁是否覆盖全部上游 /
 >    文档清单 ↔ workflow 实际 job 集合 / 判据与门禁**不许被降级** /
 >    换行保护**问 git**）：`Scripts/check-ci-corpus-gate.py`
->    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（260 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=260 -->
->    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：107 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=107 -->
+>    （在 stage0.yml 的 `doc-contracts` 里跑；守卫自测：`✅ 本守卫自测通过（262 组断言全部按预期）`）  <!-- cm3-count:ci-corpus-gate-self-tests=262 -->
+>    反向对照套件：`python3 Scripts/check-ci-corpus-gate-reverse.py`（**门禁守卫反向对照套件：109 条变异** ⇒ 改坏一处必须被抓）  <!-- cm3-count:ci-corpus-gate-reverse-mutations=109 -->
 >
 > ⚠️ **七轮独立核验后的守卫加固**（核验员在**仓库外副本**上实测过的绕过 ⇒ 逐条加固；每条仍有残余面 ⇒ 见「残余缺口」）：
 >   ① **判据命令必须逐字等于那一条允许的命令**（`python3 Scripts/stage0-corpus.py verify --manifest … --files …`）——

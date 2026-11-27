@@ -95,6 +95,26 @@ def run_guard(root: str, mode: str) -> tuple[int, str]:
 MUTATIONS = (
     (
         'file',
+        'M108 收尾之三十二：job 级显示名是多行标量且续行以横线紧跟文字开头',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: 聚合门禁 · stage0（任一 job 失败即红）' + chr(10)
+        + '      -x' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
+    (
+        'file',
+        'M109 收尾之三十二：job 级显示名是多行标量且续行含冒号',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name: 聚合门禁 · stage0（任一 job 失败即红）' + chr(10)
+        + '      k:v' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
+    (
+        'file',
         'M105 收尾之三十一：job 级显示名取值写成块标量',
         '.github/workflows/design-guard.yml',
         '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
