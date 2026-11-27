@@ -94,12 +94,40 @@ def run_guard(root: str, mode: str) -> tuple[int, str]:
 #: ⚠️ **真值由此清单现算**（len）⇒ 文档里不复述条数 ⇒ 不会腐烂。
 MUTATIONS = (
     (
+        'file',
+        'M102 收尾之三十：job 级 name 键写成「name :」（冒号前空格）',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    name : 聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '重复（跨 workflow 或同一 workflow 内）',
+        'static',
+    ),
+    (
+        'file',
+        'M103 收尾之三十：job 级 name 键写成「双引号 name」（键加引号）',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    "name": 聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '重复（跨 workflow 或同一 workflow 内）',
+        'static',
+    ),
+    (
+        'file',
+        'M104 收尾之三十：job 级用 YAML 显式键 ? name（守卫读不出）',
+        '.github/workflows/design-guard.yml',
+        '    name: 聚合门禁 · design-guard（任一 job 失败即红）' + chr(10),
+        '    ? name' + chr(10)
+        + '    : 聚合门禁 · stage0（任一 job 失败即红）' + chr(10),
+        '显示名唯一性判据对它无效',
+        'static',
+    ),
+    (
         'source',
         'M101 收尾之二十九：没有显式 name: 的 job 不按 job id 计入判重',
         'Scripts/check-ci-corpus-gate.py',
         '    #   ⇒ ⇒ 现在缺省按 job id 计入 ⇒ 那一族当场报红。' + chr(10)
         + '    return job_id, True' + chr(10),
-        '    return None' + chr(10),
+        '    return job_id, False' + chr(10),
         '两个 workflow 的门禁都没有显式 name:',
         'self-test',
     ),

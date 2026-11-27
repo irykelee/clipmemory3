@@ -1817,7 +1817,7 @@ def _job_body_indent(block: list[str]) -> int:
     return 0
 
 
-def _job_display_name(text: str, job_id: str) -> tuple[str, bool] | None:
+def _job_display_name(text: str, job_id: str) -> tuple[str, bool]:
     """job 的**显示名**（job 级 `name:`）⇒ 跨 workflow 的唯一性检查要用。
 
     ⚠️ **只看 job 级那一层**（用 `_job_body_indent` 定缩进）
@@ -1839,9 +1839,18 @@ def _job_display_name(text: str, job_id: str) -> tuple[str, bool] | None:
                 continue
             if len(line) - len(line.lstrip()) != indent:
                 continue
-            match = re.match(r"name:\s*(.+)$", stripped.strip())
-            if match:
-                return match.group(1).strip().strip(chr(39) + chr(34)), False
+            # ⚠️ **必须按 YAML 语义取键，不能按字面拼写**（收尾之三十 实测）：
+            #   「name: X」/「name : X」/「"name": X」/「'name': X」在 YAML 里
+            #   **完全等价**（PyYAML 实测四个写法解析出同一个键）
+            #   ⇒ 而上一版按字面「name:」匹配 ⇒ 后三种认不出
+            #   ⇒ ⇒ 两个 workflow 各用一种拼写写同一个显示名 ⇒ 守卫 rc=0 放行
+            #   ⇒ ⇒ 同名会静默复发（第二十六轮核验 F-1 High 实测）
+            #   ⇒ ⇒ 现在统一走 _KEY_ANY_RE（它本就认「键后空格」与「带引号的键」）
+            kv = _KEY_ANY_RE.match(stripped)
+            if kv is not None and kv.group("key") == "name":
+                value = kv.group("val").strip().strip(chr(39) + chr(34))
+                if value:
+                    return value, False
     # ⚠️ **缺省必须按 job id 计入**（收尾之二十九 自主对抗扫描实测）：
     #   GitHub 上报 check run 的名字，在 job **没有显式 name:** 时取 **job id**
     #   ⇒ 两个 workflow 的同名 job id（两个都叫 ci-gate）且都删掉 name: 行
@@ -1850,6 +1859,34 @@ def _job_display_name(text: str, job_id: str) -> tuple[str, bool] | None:
     #   ⇒ 实测：把两个 workflow 门禁的 name: 行删掉 ⇒ 旧守卫 **rc=0**（放行）
     #   ⇒ ⇒ 现在缺省按 job id 计入 ⇒ 那一族当场报红。
     return job_id, True
+
+
+def _job_body_explicit_key_shapes(block: list[str]) -> list[str]:
+    """job 体那一层的 YAML **显式键 / 合并键**写法 ⇒ [片段]。
+
+    ⚠️ **为什么必须有它**（收尾之三十 自主对抗扫描实测）：
+       「? name」+「: 值」是 YAML 的**显式键**写法 ⇒ 解析结果**就是** name 键
+       ⇒ GitHub 会取它当上报的 check 名
+       ⇒ 而守卫的键正则只认「行首键名:」⇒ 读不出 ⇒ 回落成 job id
+       ⇒ ⇒ 同一语义被当成不同 ⇒ **同名会静默复发**
+       ⇒ ⇒ 这类形状**一律报红**（fail-closed：读不出 ⇒ 不许静默放过）。
+    ⚠️ **只看 job 体那一层**（用 _job_body_indent 定缩进）
+       ⇒ 步骤正文里的问号 / 尖括号不是键 ⇒ 不误伤。
+    """
+    out: list[str] = []
+    if not block:
+        return out
+    indent = _job_body_indent(block)
+    for line in block:
+        stripped = _strip_comment(line)
+        if not stripped.strip():
+            continue
+        if len(line) - len(line.lstrip()) != indent:
+            continue
+        rest = stripped.strip()
+        if rest.startswith("?") or rest.startswith("<<"):
+            out.append(rest[:60])
+    return out
 
 
 def _workflow_level_env_blocks(text: str) -> list[list[str]]:
@@ -2638,10 +2675,18 @@ def check_world(world: dict) -> list[str]:
     for wf_name in sorted(workflows):
         wf_text = workflows[wf_name]
         for job_id in _workflow_jobs(wf_text):
-            entry = _job_display_name(wf_text, job_id)
-            if entry is None:
-                continue
-            display, implicit = entry
+            block = _job_block(wf_text, job_id)
+            # ⚠️ **YAML 显式键 / 合并键 ⇒ 守卫读不出这个 job 的键 ⇒ 报红**
+            #   （收尾之三十 自主对抗扫描实测：「? name」+「: 值」解析出来就是 name 键
+            #   ⇒ GitHub 会取它当 check 名 ⇒ 而守卫只认「行首键名:」
+            #   ⇒ 回落成 job id ⇒ 同一语义被当成不同 ⇒ 同名会静默复发）
+            for shape in _job_body_explicit_key_shapes(block):
+                problems.append(
+                    wf_name + " 的 job「" + job_id + "」用了 YAML 显式键 / 合并键（"
+                    + shape + "）⇒ 守卫是纯文本解析器 ⇒ 读不出这个 job 的键"
+                    + " ⇒ 显示名唯一性判据对它无效 ⇒ 报红"
+                )
+            display, implicit = _job_display_name(wf_text, job_id)
             seen_display.setdefault(display, []).append(
                 wf_name + " 的 job「" + job_id + "」"
                 + ("（没有显式 name: ⇒ 按 job id 计入）" if implicit else "")
@@ -4561,6 +4606,43 @@ def _build_specs() -> tuple:
     specs.append((
         "两个 workflow 的门禁都没有显式 name: ⇒ 按 job id 判重 ⇒ 报红",
         world, True, "按 job id 计入",
+    ))
+
+    # ⚠️ **收尾之三十（第二十六轮核验 F-1 High + 自主对抗扫描）**：
+    #   YAML 里「name: X」/「name : X」/「"name": X」/「'name': X」**完全等价**
+    #   ⇒ 守卫若按字面拼写取键 ⇒ 认不出后三种 ⇒ 回落成 job id
+    #   ⇒ ⇒ 两个 workflow 各用一种拼写写同一个显示名 ⇒ 同名静默复发 ⇒ 放行
+    #   ⇒ ⇒ 现在统一走 _KEY_ANY_RE ⇒ 三种拼写都能认出来 ⇒ 报红。
+    for _spell, _label in (
+        ("    name : ", "冒号前有空格"),
+        ('    "name": ', "键加双引号"),
+        ("    'name': ", "键加单引号"),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["design-guard.yml"] = (
+            world["workflows"]["design-guard.yml"].replace(
+                "    name: 聚合门禁 · design-guard（任一 job 失败即红）",
+                _spell + "聚合门禁 · stage0（任一 job 失败即红）",
+            )
+        )
+        specs.append((
+            "job 级 name 键写成「" + _label + "」⇒ 仍按那个显示名判重 ⇒ 报红",
+            world, True, "重复（跨 workflow 或同一 workflow 内）",
+        ))
+
+    # ⚠️ **收尾之三十 自主对抗扫描新增**：YAML **显式键**写法（? name + : 值）
+    #   ⇒ 解析出来就是 name 键 ⇒ GitHub 会取它当 check 名
+    #   ⇒ 守卫的键正则认不出 ⇒ 按 fail-closed 口径**当场报红**（不许静默放过）
+    world = _clone_world(_base_world())
+    world["workflows"]["design-guard.yml"] = (
+        world["workflows"]["design-guard.yml"].replace(
+            "    name: 聚合门禁 · design-guard（任一 job 失败即红）",
+            "    ? name" + chr(10) + "    : 聚合门禁 · stage0（任一 job 失败即红）",
+        )
+    )
+    specs.append((
+        "job 级用 YAML 显式键 ? name ⇒ 守卫读不出 ⇒ 报红",
+        world, True, "显示名唯一性判据对它无效",
     ))
 
 
