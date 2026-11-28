@@ -631,6 +631,26 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >     ⇒ ⇒ ⇒ ⇒ ⚠️ 其中「形状枚举非穷举」这一项**本轮已被再次验证**：核验员用几十种显示名与序列形态做枚举 ⇒ 抓出 F-1
 >     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **枚举式对抗扫描必须保留在每轮的核验清单里**（它抓到了别的轮次没抓到的族）
 >     ⇒ ⇒ 配套：**自测加了新用例** ＋ **反向对照加了新变异**（条数由清单现算 ⇒ 不在正文复述）
+
+>     ⇒ ⇒ ✅ **收尾之三十五 已办：仓库可见性改为 public ＋ 平台强制真正启用 ＋ CI 侧零证据期结束**
+>     ⇒ ⇒ **实测一：branch protection 的 403 消失**（改公开前，branch protection 与 rulesets 两个 API 都返回 403「Upgrade to GitHub Pro」）
+>     ⇒ ⇒ ⇒ 改公开后 GET 变成 **404「Branch not protected」**（不再是 403）⇒ PUT 成功
+>     ⇒ ⇒ ⇒ ⇒ required status checks = 两个**聚合门禁** job 名（`strict: true` / `app_id: 15368` = GitHub Actions）
+>     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **「任一 job 失败即阻断合并」从「靠人判断」变成平台强制**（本仓主线目标达成）
+>     ⇒ ⇒ **实测二：CI 侧零证据期结束**
+>     ⇒ ⇒ ⇒ 改公开后手动触发两个 workflow ⇒ job 的 **steps 全部大于零** / `runner_id` 非零 ⇒ 托管 runner 真跑
+>     ⇒ ⇒ ⇒ ⇒ design-guard 的三个 job 全绿（聚合门禁也绿）⇒ stage0 的全部 job 全绿
+>     ⇒ ⇒ **⚠️ 归因订正**：此前文档写「托管 runner 额度 / 账单耗尽 ⇒ 全部 job `steps=0`」⇒ **不准确**
+>     ⇒ ⇒ ⇒ billing API 实测：计费用量的 `netAmount` **恒为零** ⇒ 从未产生真实费用 ⇒ 冻结不是账单金额造成的
+>     ⇒ ⇒ ⇒ ⇒ 2.x（clipmemory）是**公开仓** ⇒ 它的 macOS 分钟**本来就免费** ⇒ 「账单被 macOS 烧穿」的说法不成立
+>     ⇒ ⇒ ⇒ ⇒ 公开仓在账号付费状态异常时**照常跑**（2.x 的 TSan run 实测 success）⇒ 冻结只卡**私有仓的计费 runner**
+>     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ clipmemory3 改公开 ⇒ 标准 runner 免费（官方文档明写）⇒ CI 恢复，且**不花钱**
+>     ⇒ ⇒ **零证据期的精确范围**：从收尾之三十二到收尾之三十四的每个 commit 在 CI 侧**仍无证据**（**不回填**）
+>     ⇒ ⇒ ⇒ 恢复的起点是本轮之后的 commit ⇒ 判定「CI 侧有证据」时只能引用**本轮之后**的 run
+>     ⇒ ⇒ ⚠️ **可见性变更不可逆**：代码已公开 ⇒ 之后改回 private 也**不能收回**已公开的历史（缓存 / 镜像 / 克隆）
+>     ⇒ ⇒ ⇒ 决策依据是「私有仓的计费 runner 被账号级冻结卡住 ＋ 公开仓可获得免费 branch protection」
+>     ⇒ ⇒ ⚠️ **仍在用户侧**：账号的支付方式 / spending limit 状态未修 ⇒ 将来若再开私有资源或超过免费额度 ⇒ 还会被冻结
+>     ⇒ ⇒ 配套：**两侧文档与 stage0.yml 的旧表述已按本条订正**（历史登记保留 ⇒ 追加订正，不改写历史）
 >   ⇒ ⇒ **stage0 的 13 个 job**（11 个 YAML job，其中 `probe` 是 3 平台矩阵展开）
 >     ＋ **design-guard 的 3 个 job** ⇒ 合计 **16 个 job**
 >   ⇒ ⇒ **16 个 job 全部 `conclusion=failure` / `steps=0` / `runner` 为空**
