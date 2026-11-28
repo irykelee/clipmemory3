@@ -369,27 +369,60 @@ _FLOW_STEP_RE = re.compile(r"^(?P<indent>[ \t]*)-[ \t]+(?P<mapping>\{.*)$")
 _ON_KEY_RE = re.compile(r"^[ \t]*(?P<key>[^:\s][^:]*?)[ \t]*:[ \t]*(?P<val>.*)$")
 
 
+def _quoted_spans(line: str) -> list[tuple[int, int]]:
+    """行内**闭合**的引号对 ⇒ [(起, 止)]（闭区间）。
+
+    ⚠️ **为什么只认闭合的**（收尾之三十四 H-1 实测 ⇒ 第三十轮独立核验 F-1）：
+       YAML 里 **plain scalar 内部的引号是字面字符**（可合法出现、可不配对）
+       ⇒ 只有 **quoted scalar** 的引号才成对
+       ⇒ 旧实现「看到引号就进引号态 ⇒ 到行尾都不退出」
+       ⇒ 纯标量里出现**单个**引号（如 `don't`）⇒ 状态机**误入引号态**
+       ⇒ ⇒ 行尾**注释不被剥离** ⇒ 守卫把注释读成显示名的一部分
+       ⇒ ⇒ 两个 job 的 PyYAML 真值**逐字节相同**、守卫读到的却不同
+       ⇒ ⇒ 同名 check **静默复发** ⇒ 守卫 rc=0 放行
+       ⇒ ⇒ 现在：**只把行内闭合的引号对当作 quoted 区间**
+         ⇒ 未闭合的引号按**字面字符**处理（plain scalar 里的字面引号
+            **不改变** `#` 的注释语义）
+    """
+    spans: list[tuple[int, int]] = []
+    idx = 0
+    length = len(line)
+    while idx < length:
+        ch = line[idx]
+        if ch in (chr(39), chr(34)):
+            end = line.find(ch, idx + 1)
+            if end == -1:
+                # ⚠️ **未闭合** ⇒ 不是 quoted scalar ⇒ 是 plain scalar 里的字面引号
+                idx += 1
+                continue
+            spans.append((idx, end))
+            idx = end + 1
+            continue
+        idx += 1
+    return spans
+
+
 def _strip_comment(line: str) -> str:
     """去掉 YAML 行尾注释。
 
     ⚠️ 只认**行首或空白之后**的 `#` ⇒ 不会误伤引号里的 `#`（如 `"^CM3-WITNESS "`）。
+    ⚠️ **引号语义按 YAML**（收尾之三十四 H-1 实测）：只有**行内闭合**的引号对
+       才是 quoted scalar ⇒ 区间内的 `#` 不算注释；**未闭合**的引号是 plain scalar
+       里的字面字符 ⇒ 它后面（前面有空白）的 `#` **仍然**是注释。
     """
-    out: list[str] = []
-    quote: str | None = None
+    spans = _quoted_spans(line)
+    cut = len(line)
     for idx, ch in enumerate(line):
-        if quote is not None:
-            out.append(ch)
-            if ch == quote:
-                quote = None
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            out.append(ch)
-            continue
         if ch == "#" and (idx == 0 or line[idx - 1] in " \t"):
-            break
-        out.append(ch)
-    return "".join(out).rstrip()
+            inside = False
+            for start, end in spans:
+                if start <= idx <= end:
+                    inside = True
+                    break
+            if not inside:
+                cut = idx
+                break
+    return line[:cut].rstrip()
 
 
 def _jobs_block_range(text: str) -> tuple[int, int]:
@@ -1834,6 +1867,48 @@ def _job_body_indent(block: list[str]) -> int:
     return 0
 
 
+#: YAML 里**可能不是字符串**的标量字面量（收尾之三十四 实测 ⇒ 第三十轮独立核验 F-2）。
+#: ⚠️ **YAML 1.1 与 1.2 有差异**：`yes/no/on/off` 在 1.1 是布尔、在 1.2 是字符串
+#: ⇒ 平台侧解析器版本**未实证** ⇒ 这些字面量一律按「读不全」处理（fail-closed）
+#: ⇒ 而不是猜一个版本去归一化。
+_YAML_NON_STRING_LITERALS = frozenset((
+    "~", "null", "Null", "NULL",
+    "true", "True", "TRUE", "false", "False", "FALSE",
+    "yes", "Yes", "YES", "no", "No", "NO",
+    "on", "On", "ON", "off", "Off", "OFF",
+))
+
+#: YAML 的**数字字面量**（十进制 / 十六进制 / 八进制 / 浮点 / `.inf` / `.nan`）。
+_YAML_NUMERIC_LITERAL_RE = re.compile(
+    r"^[+-]?(0b[01_]+|0o[0-7_]+|0x[0-9a-fA-F_]+"
+    r"|[0-9][0-9_]*(\.[0-9_]*)?([eE][+-]?[0-9]+)?"
+    r"|\.[0-9_]+([eE][+-]?[0-9]+)?|\.inf|\.nan)$",
+    re.IGNORECASE,
+)
+
+
+def _yaml_non_string_literal_reason(text: str) -> str | None:
+    """纯标量取值是 YAML 的**非字符串字面量** ⇒ 读不全的原因 / None。
+
+    ⚠️ **为什么必须有它**（收尾之三十四 实测 ⇒ 第三十轮独立核验 F-2）：
+       `null` 与 `~` 是 YAML 的**同一个空值**（两种写法）⇒ 真值**逐字节相同**
+       ⇒ 而守卫按**字面原文**比较 ⇒ 认为两者是不同显示名 ⇒ 不报「重复」
+       ⇒ ⇒ 两个 workflow 上报**同名** check ⇒ 歧义 ⇒ 守卫 rc=0 放行
+       ⇒ 同族：`true`/`false`（布尔）、数字字面量 ⇒ 真值都不是那段字面文本
+       ⇒ ⇒ 现在：这类字面量一律按 fail-closed **报「读不全」**
+         ⇒ **不猜**平台侧用哪个 YAML 版本的解析器（1.1 与 1.2 对 `yes/no/on/off` 的判定不同
+            ⇒ 平台解析器版本**未实证**）⇒ 只声明「守卫读不出真值」⇒ 报红
+    """
+    if text in _YAML_NON_STRING_LITERALS:
+        return ("取值是 YAML 的**非字符串字面量**（" + text
+                + "）⇒ 真值不是这段字面文本（null 与 ~ 是同一个空值）"
+                + " ⇒ 守卫读不全")
+    if _YAML_NUMERIC_LITERAL_RE.match(text) is not None:
+        return ("取值是 YAML 的**数字字面量**（" + text
+                + "）⇒ 真值不是这段字面文本 ⇒ 守卫读不全")
+    return None
+
+
 def _yaml_display_scalar(raw: str) -> tuple[str, str | None]:
     """job 级 `name:` 的取值 ⇒ (YAML 真值, 读不全的原因 / None)。
 
@@ -1858,6 +1933,9 @@ def _yaml_display_scalar(raw: str) -> tuple[str, str | None]:
     first = text[0]
     if first not in (chr(34), chr(39)):
         # ⚠️ **纯标量**：YAML 原样保留（含末尾的引号）⇒ 真值就是它本身
+        reason = _yaml_non_string_literal_reason(text)
+        if reason is not None:
+            return text, reason
         return text, None
     if len(text) < 2 or text[-1] != first:
         return text, ("取值以 " + first + " 开头但**没有闭合**"
@@ -4910,6 +4988,109 @@ def _build_specs() -> tuple:
     specs.append((
         "纯标量末尾带引号（与不带引号的不同名）⇒ 必须保持绿",
         world, False, "",
+    ))
+
+    # ⚠️ **收尾之三十四（第三十轮独立核验 F-1 实测；本轮独立复现）**：
+    #   **未配对的引号**让 `_strip_comment` 的引号配对状态机**误入引号态**
+    #   ⇒ 行尾**注释不被剥离** ⇒ 守卫把注释读成显示名的一部分
+    #   ⇒ ⇒ 两个 job 的 PyYAML 真值**逐字节相同**、守卫读到的却不同
+    #   ⇒ ⇒ 同名 check **静默复发** ⇒ 守卫 rc=0 放行
+    #   ⇒ ⇒ 现在：只有**行内闭合**的引号对才是 quoted scalar
+    #        ⇒ 未闭合的引号按 plain scalar 里的**字面字符**处理
+    for _left, _right, _label in (
+        (
+            "    name: don" + _SQ + "t # c",
+            "    name: don" + _SQ + "t",
+            "单引号未配对 + 行尾注释",
+        ),
+        (
+            "    name: don" + _DQ + "t # c",
+            "    name: don" + _DQ + "t",
+            "双引号未配对 + 行尾注释",
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            _STAGE0_NAME, _left, 1)
+        world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+            _DG_NAME, _right, 1)
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            "显示名取值是" + _label + "（真值相同）⇒ 报「重复」",
+            world, True, "重复（跨 workflow 或同一 workflow 内）",
+        ))
+
+    # ⚠️ **假红回归**：真值**不同**时不得报「重复」
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        _STAGE0_NAME, "    name: don" + _SQ + "t # c", 1)
+    world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+        _DG_NAME, "    name: don" + _SQ + "t x", 1)
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "显示名带未配对引号但真值不同 ⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **假红回归**：**偶数**个引号 ⇒ 引号配对成立 ⇒ 注释仍被剥离 ⇒ 真值相同 ⇒ 必须报「重复」
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        _STAGE0_NAME, "    name: don" + _SQ + _SQ + "t # c", 1)
+    world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+        _DG_NAME, "    name: don" + _SQ + _SQ + "t", 1)
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "显示名带偶数个引号 + 行尾注释（真值相同）⇒ 报「重复」",
+        world, True, "重复（跨 workflow 或同一 workflow 内）",
+    ))
+
+    # ⚠️ **未闭合引号 + 注释** ⇒ 守卫读不出真值 ⇒ 按 fail-closed 报「读不全」
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        _STAGE0_NAME, "    name: " + _DQ + "abc # c", 1)
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "显示名未闭合引号 + 行尾注释 ⇒ 报「读不全」",
+        world, True, "显示名**读不全**",
+    ))
+
+    # ⚠️ **收尾之三十四（第三十轮独立核验 F-2 实测）**：
+    #   YAML 的**非字符串字面量**（null 与 ~ 是同一个空值；true/false 是布尔；数字是数字）
+    #   ⇒ 真值**不是**那段字面文本 ⇒ 守卫按字面原文比较 ⇒ 认为不同名 ⇒ 不报「重复」
+    #   ⇒ ⇒ 同名 check 静默复发 ⇒ rc=0 放行
+    #   ⇒ ⇒ 现在：这类字面量一律按 fail-closed 报「读不全」
+    #        ⇒ **不猜**平台侧解析器是 YAML 1.1 还是 1.2（yes/no/on/off 的判定不同）
+    for _left, _right, _label in (
+        ("    name: null", "    name: ~", "null 与 ~（同一个空值）"),
+        ("    name: true", "    name: false", "true 与 false（布尔字面量）"),
+        ("    name: 2024", "    name: 2024", "数字字面量"),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            _STAGE0_NAME, _left, 1)
+        world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+            _DG_NAME, _right, 1)
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            "显示名取值是" + _label + " ⇒ 报「读不全」",
+            world, True, "显示名**读不全**",
+        ))
+
+    # ⚠️ **收尾之三十四 登记（第三十轮独立核验 L-1）**：嵌套**纯标量**序列（`- - 5`）
+    #   在 PyYAML 里是 [[5]]（真值是嵌套序列）⇒ 守卫按「内容又是序列项」判「嵌套序列」并报红
+    #   ⇒ 这是**偏严**（误报方向安全，不是漏报）⇒ 把它**固定成契约**并登记，
+    #     避免以后被当成 bug 乱改（收尾之三十三的提交信息只写了 `- -5` 不误伤，
+    #     未如实登记「`- - 5` 会被报红」这个并存事实）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: " + ACTION_USES + chr(10) + "      - - 5" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "嵌套纯标量序列（- - 5，偏严已登记）⇒ 报红",
+        world, True, "嵌套序列",
     ))
 
 

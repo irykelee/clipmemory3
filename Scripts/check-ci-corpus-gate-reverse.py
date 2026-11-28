@@ -1156,6 +1156,42 @@ MUTATIONS = (
         '步骤项的 with 取值是块标量',
         'self-test',
     ),
+    (
+        'source',
+        'M117 收尾之三十四：守卫不再把未配对的引号当字面（恢复旧的引号态语义）',
+        'Scripts/check-ci-corpus-gate.py',
+        '            if end == -1:\n                # ⚠️ **未闭合** ⇒ 不是 quoted scalar ⇒ 是 plain scalar 里的字面引号\n                idx += 1\n                continue',
+        '            if end == -1:\n                end = len(line) - 1',
+        '未配对 + 行尾注释',
+        'self-test',
+    ),
+    (
+        'source',
+        'M118 收尾之三十四：守卫不再把非字符串字面量（null / ~ / 布尔 / 数字）当读不全',
+        'Scripts/check-ci-corpus-gate.py',
+        '        reason = _yaml_non_string_literal_reason(text)',
+        '        reason = None',
+        '读不全',
+        'self-test',
+    ),
+    (
+        'file',
+        'M119 收尾之三十四：两个 job 的显示名真值相同（一个带未配对引号 + 行尾注释）',
+        '.github/workflows/stage0.yml',
+        '    name: 性能语料契约校验' + chr(10),
+        '    name: fmt + clippy # c' + chr(10),
+        '重复（跨 workflow 或同一 workflow 内）',
+        'static',
+    ),
+    (
+        'file',
+        'M120 收尾之三十四：job 的显示名是非字符串字面量（null 与 ~ 是同一个空值）',
+        '.github/workflows/stage0.yml',
+        '    name: 性能语料契约校验' + chr(10),
+        '    name: null' + chr(10),
+        '显示名**读不全**',
+        'static',
+    ),
 )
 
 
