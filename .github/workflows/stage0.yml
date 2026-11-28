@@ -12,18 +12,13 @@ name: stage0
 #   · 焦点恢复、自动回贴（模拟按键）、生物识别 ACL、桌面集成**无法在 CI 验证**。
 # ⇒ CI 结果只覆盖「已验证」列，「未验证」列由真实桌面实测补齐。
 #
-# ⚠️ **`corpus-verify` 还没被设成 required check**（2026-11-16 实测）：
-#   本仓是**私有**仓，GitHub 对私有仓的 **branch protection** 与 **rulesets**
-#   都要求 GitHub Pro / Team（或把仓设为 public）
-#   ⇒ `gh api .../branches/main/protection` 与 `.../rulesets` 均返回
-#      **403 "Upgrade to GitHub Pro or make this repository public to enable this feature."**
-#   ⇒ **不是权限问题**（本 token 对该仓的 `permissions.admin = true`），
-#      **是套餐限制** ⇒ **本机无法自行设置**。
-#   ⇒ 替代保障（第四十一轮起）：**语料判据已挪进每个 job**（复合 action
-#      `.github/actions/corpus-verify/` ⇒ 判据只有一份）＋ 每个 workflow 末尾一个
-#      **聚合门禁** job（`if: always()` ＋ `needs:` 列全上游）⇒ 「任一 job 失败」
-#      收敛成**一个**红灯；是否合并仍由**人**判断 ⇒ 门禁强度依赖流程，不依赖平台强制。
-#   ⇒ 需要平台强制时：升级套餐（或把仓设为 public）。
+# ⚠️ **2026-11-28 起本仓已是 public**（用户拍板；**可见性变更不可逆**）：
+#   公开仓 ⇒ ① Actions 用**标准 runner 免费**（官方文档明写）⇒ 不再被账号级
+#      付费准入冻结卡住；② **branch protection 免费可用** ⇒ 平台强制已启用。
+#   ⇒ 实测：`gh api .../branches/main/protection` 由 **403「Upgrade to GitHub Pro…」**
+#      变为 **404「Branch not protected」** ⇒ PUT 成功 ⇒ required status checks =
+#      两个**聚合门禁** job 名（`strict: true`）。
+#   ⇒ ⇒ 「任一 job 失败」现在由**平台**阻断合并（不再靠人判断）。
 #   ⇒ 详见 `docs/design/stage0-support-matrix.md` §5。
 
 on:
