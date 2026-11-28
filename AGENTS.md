@@ -639,7 +639,7 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **「任一 job 失败即阻断合并」从「靠人判断」变成平台强制**（本仓主线目标达成）
 >     ⇒ ⇒ **实测二：CI 侧零证据期结束**
 >     ⇒ ⇒ ⇒ 改公开后手动触发两个 workflow ⇒ job 的 **steps 全部大于零** / `runner_id` 非零 ⇒ 托管 runner 真跑
->     ⇒ ⇒ ⇒ ⇒ design-guard 的三个 job 全绿（聚合门禁也绿）⇒ stage0 的全部 job 全绿
+>     ⇒ ⇒ ⇒ ⇒ design-guard 的三个 job 全绿（聚合门禁也绿）⇒ stage0 的 job 同样真跑（steps 大于零 / runner_id 非零）⇒ ⚠️ 收工时 stage0 里有一个较慢的 job（文档手写数字 ↔ 实测值同步）仍在跑⇒ **该 run 的全部结论待它收尾后核对**（**不写成「已全绿」**）
 >     ⇒ ⇒ **⚠️ 归因订正**：此前文档写「托管 runner 额度 / 账单耗尽 ⇒ 全部 job `steps=0`」⇒ **不准确**
 >     ⇒ ⇒ ⇒ billing API 实测：计费用量的 `netAmount` **恒为零** ⇒ 从未产生真实费用 ⇒ 冻结不是账单金额造成的
 >     ⇒ ⇒ ⇒ ⇒ 2.x（clipmemory）是**公开仓** ⇒ 它的 macOS 分钟**本来就免费** ⇒ 「账单被 macOS 烧穿」的说法不成立
