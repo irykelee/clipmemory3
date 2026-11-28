@@ -15,10 +15,14 @@ name: stage0
 # ⚠️ **2026-11-28 起本仓已是 public**（用户拍板；**可见性变更不可逆**）：
 #   公开仓 ⇒ ① Actions 用**标准 runner 免费**（官方文档明写）⇒ 不再被账号级
 #      付费准入冻结卡住；② **branch protection 免费可用** ⇒ 平台强制已启用。
+#      ⚠️ **收尾之三十六 订正**：「平台强制已启用」**只在 PR 合并路径上**成立
+#        （实测 `enforce_admins=false` ⇒ admin 直推 main 仍可绕过 ⇒ 不是「完全强制」）。
 #   ⇒ 实测：`gh api .../branches/main/protection` 由 **403「Upgrade to GitHub Pro…」**
 #      变为 **404「Branch not protected」** ⇒ PUT 成功 ⇒ required status checks =
 #      两个**聚合门禁** job 名（`strict: true`）。
-#   ⇒ ⇒ 「任一 job 失败」现在由**平台**阻断合并（不再靠人判断）。
+#   ⇒ ⇒ 「任一 job 失败」现在由**平台**在 **PR 合并路径上**阻断合并（不再靠人判断；
+#        ⚠️ **收尾之三十六 订正**：`enforce_admins=false` ⇒ admin 直推 main 仍可绕过
+#        ⇒ 不是「完全强制」）。
 #   ⇒ 详见 `docs/design/stage0-support-matrix.md` §5。
 
 on:
@@ -826,6 +830,10 @@ jobs:
   #     **403「Upgrade to GitHub Pro」** ⇒ **平台无法强制阻断合并**。
   #   ⇒ 替代保障：每个 job 都带语料判据（复合 action）＋ 本 job 把上游结果收敛成一盏红灯。
   #   ⚠️ **残余缺口（如实登记）**：平台强制**仍然不可用** ⇒ 这盏红灯**仍靠人看**。
+  #   ⚠️ **收尾之三十六 订正**：上面这段是**第四十一轮当时**的状态 ⇒ 现在本仓已是 **public**
+#        ⇒ branch protection **已启用**（required status checks = 两个**聚合门禁** job 名）
+#        ⇒ ⇒ 「平台强制仍然不可用」**已不成立** ⇒ 但**只在 PR 合并路径上**成立
+#        ⇒ ⇒ ⇒ （⚠️ admin 直推 main 仍可绕过 ⇒ 该路径仍靠人看）
   ci-gate:
     name: 聚合门禁 · stage0（任一 job 失败即红）
     # ⚠️ **必须 always()**：否则上游一失败，本 job 会被**跳过**（skipped）
