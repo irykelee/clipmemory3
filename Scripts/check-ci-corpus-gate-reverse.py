@@ -1192,8 +1192,61 @@ MUTATIONS = (
         '显示名**读不全**',
         'static',
     ),
+    (
+        'source',
+        'M121 收尾之三十七：守卫不再按 YAML 规则在值级切掉 plain scalar 的行尾注释',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if text[idx] == "#" and (idx == 0 or text[idx - 1] in " ' + chr(92) + 't"):',
+        '        if False and text[idx] == "#":',
+        '成对字面引号跨「#」',
+        'self-test',
+    ),
+    (
+        'source',
+        'M122 收尾之三十七：守卫不再把六十进制（sexagesimal）字面量当读不全',
+        'Scripts/check-ci-corpus-gate.py',
+        '    if _YAML_SEXAGESIMAL_LITERAL_RE.match(text) is not None:',
+        '    if False and _YAML_SEXAGESIMAL_LITERAL_RE.match(text) is not None:',
+        '六十进制（sexagesimal）字面量',
+        'self-test',
+    ),
+    (
+        'source',
+        'M123 收尾之三十七：守卫不再把日期 / 时间戳字面量当读不全',
+        'Scripts/check-ci-corpus-gate.py',
+        '    if _YAML_TIMESTAMP_LITERAL_RE.match(text) is not None:',
+        '    if False and _YAML_TIMESTAMP_LITERAL_RE.match(text) is not None:',
+        '日期 / 时间戳字面量',
+        'self-test',
+    ),
+    (
+        'source',
+        'M124 收尾之三十七：守卫不再把流式序列 / 映射当读不全',
+        'Scripts/check-ci-corpus-gate.py',
+        '        if first == chr(91) or first == chr(123):',
+        '        if first == chr(91) and first == chr(123):',
+        '流式序列',
+        'self-test',
+    ),
+    (
+        'file',
+        'M125 收尾之三十七：job 的显示名写成六十进制（sexagesimal）字面量',
+        '.github/workflows/stage0.yml',
+        '    name: 性能语料契约校验' + chr(10),
+        '    name: 90:00' + chr(10),
+        '六十进制',
+        'static',
+    ),
+    (
+        'file',
+        'M126 收尾之三十七：job 的显示名写成流式序列',
+        '.github/workflows/stage0.yml',
+        '    name: 性能语料契约校验' + chr(10),
+        '    name: [a, b]' + chr(10),
+        '流式序列',
+        'static',
+    ),
 )
-
 
 
 def _expect_hit(out: str, expect: str, mode: str) -> bool:
