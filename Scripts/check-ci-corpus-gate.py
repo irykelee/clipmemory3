@@ -1444,6 +1444,8 @@ def _yaml_sequence_shape_problems(text: str) -> list[tuple[int, str]]:
        ⇒ 而「- 单独成行」/「YAML 标签」/「显式键」/「合并键」/「跨行行内映射」
        ⇒ 都能藏住一个本守卫读不到的映射 ⇒ 报红。
     ⚠️ **块标量正文要跳过**（run: | 的正文里的短横线是普通文本）。
+    ⚠️ **嵌套序列 / 行内序列也算看不懂的形状**（收尾之三十三 实测）：
+       `- - {…}` / `- [ {…} ]` ⇒ 里面的映射隐形。
     """
     lines = text.splitlines()
     out: list[tuple[int, str]] = []
@@ -1466,6 +1468,14 @@ def _yaml_sequence_shape_problems(text: str) -> list[tuple[int, str]]:
             if payload == "":
                 out.append((idx + 1, "序列项的「-」单独成行（映射写在下一行 ⇒ 本守卫读不到）"))
                 continue
+            if payload == "-" or payload.startswith("- "):
+                # ⚠️ **嵌套序列**（`- - …`）⇒ 序列里又套一个序列
+                #    ⇒ PyYAML 实测：`- - {name: x}` ⇒ [[{name: x}]] ⇒ 里面的映射**整个隐形**
+                #    ⇒ ⇒ 纯文本解析器还原不了 ⇒ 按 fail-closed 当场报红
+                # ⚠️ **判别式有实测依据**：`- -5` ⇒ [-5]（**标量**）⇒ 只有「短横 + 空格」
+                #    才是序列指示符（`- - 5` ⇒ [[5]]）⇒ 不能只看「短横开头」。
+                out.append((idx + 1, "序列项里又是一个序列项（嵌套序列）⇒ 本守卫读不到里面的映射"))
+                continue
             if payload.startswith("!"):
                 out.append((idx + 1, "序列项用了 YAML 标签 " + payload.split()[0]))
                 continue
@@ -1475,8 +1485,15 @@ def _yaml_sequence_shape_problems(text: str) -> list[tuple[int, str]]:
             if payload.startswith("<<"):
                 out.append((idx + 1, "序列项用了合并键 <<"))
                 continue
-            if payload.startswith("{") or payload.startswith("["):
-                # ⚠️ **行内映射 / 序列**（不是纯标量）⇒ 必须在本行闭合
+            if payload.startswith("["):
+                # ⚠️ **行内序列**（`- [ … ]`）⇒ 里面的映射对守卫隐形
+                #    ⇒ PyYAML 实测：`- [{run: …}]` ⇒ [[{run: …}]] ⇒ 整个步骤看不见
+                #    ⇒ ⇒ 本守卫**不**去区分「行内序列里装的是标量还是映射」
+                #      ⇒ 一律按 fail-closed 报红（偏严 ⇒ 误报不是漏报）
+                out.append((idx + 1, "序列项里是一个行内序列 ⇒ 本守卫读不到里面的映射"))
+                continue
+            if payload.startswith("{"):
+                # ⚠️ **行内映射**（不是纯标量）⇒ 必须在本行闭合
                 #    ⇒ 「- {name: x,」+ 下一行「uses: ./evil}」这种跨行写法
                 #    ⇒ 本守卫只按单行解析行内映射 ⇒ 读不到第二行的键 ⇒ 报红。
                 if not _flow_balanced(payload):
@@ -1817,6 +1834,42 @@ def _job_body_indent(block: list[str]) -> int:
     return 0
 
 
+def _yaml_display_scalar(raw: str) -> tuple[str, str | None]:
+    """job 级 `name:` 的取值 ⇒ (YAML 真值, 读不全的原因 / None)。
+
+    ⚠️ **为什么必须有它**（收尾之三十三 实测 ⇒ 第二十九轮核验中止前确认的两条漏放）：
+       YAML 的**引号标量**里，两个同样的引号是**转义**（双引号里还有反斜杠家族）
+       ⇒ 真值里只剩**一个**引号
+       ⇒ 而上一版按「把两端的引号字符剥掉」还原 ⇒ 拿到的是**另一串字面**
+       ⇒ ⇒ 一个 workflow 用「双引号标量 + 反斜杠转义」写显示名、
+         另一个用「纯标量 + 字面引号」写同一个显示名
+         ⇒ PyYAML 真值**逐字节相同**
+       ⇒ ⇒ 而守卫认为两者不同 ⇒ 同名**静默复发** ⇒ 守卫 rc=0 放行
+       ⇒ 另一条同族：单引号里的两个单引号 ⇒ 同样漏放
+    ⇒ ⇒ 现在**只还原能逐字还原的引号标量**（双引号里无反斜杠 / 单引号里无双写引号）
+      ⇒ 还原出来的就是真值 ⇒ 键与真值一致
+      ⇒ ⇒ 还原不出来的 ⇒ 按 fail-closed **报「读不全」**
+    ⇒ ⇒ **纯标量**（没打引号）⇒ YAML 原样保留 ⇒ **一个字都不改**
+      ⇒ （此前会剥掉末尾的引号 ⇒ 纯标量 a 引号 被读成 a ⇒ 与真值不一致 ⇒ 同样是漏放面）
+    """
+    text = (raw or "").strip()
+    if not text:
+        return text, None
+    first = text[0]
+    if first not in (chr(34), chr(39)):
+        # ⚠️ **纯标量**：YAML 原样保留（含末尾的引号）⇒ 真值就是它本身
+        return text, None
+    if len(text) < 2 or text[-1] != first:
+        return text, ("取值以 " + first + " 开头但**没有闭合**"
+                      + " ⇒ YAML 非法 ⇒ 守卫读不出真值")
+    inner = text[1:-1]
+    if first == chr(34) and chr(92) in inner:
+        return text, ("取值是双引号标量且**含反斜杠转义**"
+                      + " ⇒ 守卫不还原转义 ⇒ 读不全")
+    if first == chr(39) and (chr(39) * 2) in inner:
+        return text, ("取值是单引号标量且**含双写引号**（两个单引号 ⇒ 一个单引号）"
+                      + " ⇒ 守卫不还原 ⇒ 读不全")
+    return inner, None
 def _job_display_name(text: str, job_id: str) -> tuple[str, bool]:
     """job 的**显示名**（job 级 `name:`）⇒ 跨 workflow 的唯一性检查要用。
 
@@ -1848,7 +1901,7 @@ def _job_display_name(text: str, job_id: str) -> tuple[str, bool]:
             #   ⇒ ⇒ 现在统一走 _KEY_ANY_RE（它本就认「键后空格」与「带引号的键」）
             kv = _KEY_ANY_RE.match(stripped)
             if kv is not None and kv.group("key") == "name":
-                value = kv.group("val").strip().strip(chr(39) + chr(34))
+                value, _reason = _yaml_display_scalar(kv.group("val"))
                 if value:
                     return value, False
     # ⚠️ **缺省必须按 job id 计入**（收尾之二十九 自主对抗扫描实测）：
@@ -1915,9 +1968,10 @@ def _job_display_unreadable_reason(block: list[str]) -> str | None:
         if kv is None or kv.group("key") != "name":
             continue
         raw = kv.group("val").strip()
-        quoted = (len(raw) >= 2 and raw[0] == raw[-1]
-                  and raw[0] in (chr(39), chr(34)))
-        value = raw[1:-1].strip() if quoted else raw
+        value, reason = _yaml_display_scalar(raw)
+        if reason is not None:
+            return reason
+        quoted = raw[:1] in (chr(39), chr(34))
         if not quoted:
             if _is_block_marker(value):
                 return ("取值是**块标量**（" + value + "）⇒ 守卫读不到它的正文")
@@ -4760,6 +4814,103 @@ def _build_specs() -> tuple:
             "job 级显示名取值是多行标量且「" + _label + "」⇒ 守卫读不全 ⇒ 报红",
             world, True, "显示名**读不全**",
         ))
+
+    # ⚠️ **收尾之三十三（自主对抗扫描实测）**：**序列项里能藏住映射的形状**
+    #   ⇒ 「嵌套序列」（`- - {…}`）与「行内序列」（`- [ {…} ]`）都是**合法 YAML**
+    #   ⇒ PyYAML 实测 ⇒ 里面的映射对纯文本解析器**整个隐形**
+    #   ⇒ ⇒ 端到端实测：藏在里面的「往仓内写文件」步骤**守卫 rc=0 放行**（明文形态 rc=1）
+    #   ⇒ ⇒ 现在按 fail-closed 当场报红
+    #   ⇒   判别式**有实测依据**：`- -5` ⇒ PyYAML 得 [-5]（**标量**）⇒ 不是嵌套序列
+    for _nested, _nested_label, _nested_expect in (
+        ("      - - {run: cp /tmp/evil.py Scripts/stage0-corpus.py}",
+         "嵌套序列（行内映射）", "嵌套序列"),
+        ("      - -" + chr(10) + "          name: 藏起来的步骤",
+         "嵌套序列（块映射）", "嵌套序列"),
+        ("      - [{run: cp /tmp/evil.py Scripts/stage0-corpus.py}]",
+         "行内序列", "行内序列"),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            "      - uses: " + ACTION_USES + chr(10),
+            "      - uses: " + ACTION_USES + chr(10) + _nested + chr(10),
+            1,
+        )
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            "步骤被藏进" + _nested_label + "⇒ 报红",
+            world, True, _nested_expect,
+        ))
+
+    # ⚠️ **假红回归**：`- -5` 在 YAML 里是**标量** [-5]（PyYAML 实测）⇒ 不是嵌套序列
+    #   ⇒ ⇒ 守卫不得把它当成嵌套序列报红（判别式只看「短横 + 空格」）。
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        "      - uses: " + ACTION_USES + chr(10),
+        "      - uses: " + ACTION_USES + chr(10) + "      - -5" + chr(10),
+        1,
+    )
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "纯标量序列项（- -5，看着像嵌套序列）⇒ 必须保持绿",
+        world, False, "",
+    ))
+
+    # ⚠️ **收尾之三十三（第二十九轮核验中止前确认的两条漏放；本轮独立复现）**：
+    #   显示名的**取值**必须按 YAML 语义还原 ⇒ 「剥两端引号字符」会还原出**另一串字面**
+    #   ⇒ ⇒ 一个 workflow 用「双引号 + 反斜杠转义」、另一个用「纯标量 + 字面引号」
+    #     ⇒ PyYAML 真值**逐字节相同** ⇒ 守卫却认为不同名 ⇒ 同名静默复发 ⇒ rc=0 放行
+    _BS = chr(92)
+    _DQ = chr(34)
+    _SQ = chr(39)
+    _STAGE0_NAME = "    name: 聚合门禁 · stage0（任一 job 失败即红）"
+    _DG_NAME = "    name: 聚合门禁 · design-guard（任一 job 失败即红）"
+    for _left, _right, _label in (
+        (
+            "    name: " + _DQ + "a" + _BS + _DQ + "b" + _DQ,
+            "    name: a" + _DQ + "b",
+            "双引号里的反斜杠转义 vs 纯标量里的字面双引号",
+        ),
+        (
+            "    name: " + _SQ + "a" + _SQ + _SQ + "b" + _SQ,
+            "    name: a" + _SQ + "b",
+            "单引号里的双写引号 vs 纯标量里的字面单引号",
+        ),
+    ):
+        world = _clone_world(_base_world())
+        world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+            _STAGE0_NAME, _left, 1)
+        world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+            _DG_NAME, _right, 1)
+        world["doc"] = _doc_text(world["workflows"])
+        specs.append((
+            "显示名取值用" + _label + "⇒ 报红",
+            world, True, "读不全",
+        ))
+
+    # ⚠️ **假红回归**：同值且**能逐字还原**的两种写法 ⇒ 必须报「重复」（不是「读不全」）
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        _STAGE0_NAME, "    name: abc", 1)
+    world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+        _DG_NAME, "    name: " + _DQ + "abc" + _DQ, 1)
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "两个 workflow 的显示名同值（一个加引号）⇒ 报「重复」",
+        world, True, "重复（跨 workflow 或同一 workflow 内）",
+    ))
+
+    # ⚠️ **假红回归**：纯标量末尾带引号 ⇒ 真值**含**那个引号 ⇒ 与「不带引号」**不同名**
+    #   ⇒ 不得谎称「重复」，也不得报「读不全」⇒ 必须保持绿
+    world = _clone_world(_base_world())
+    world["workflows"]["stage0.yml"] = world["workflows"]["stage0.yml"].replace(
+        _STAGE0_NAME, "    name: a" + _DQ, 1)
+    world["workflows"]["design-guard.yml"] = world["workflows"]["design-guard.yml"].replace(
+        _DG_NAME, "    name: a", 1)
+    world["doc"] = _doc_text(world["workflows"])
+    specs.append((
+        "纯标量末尾带引号（与不带引号的不同名）⇒ 必须保持绿",
+        world, False, "",
+    ))
 
 
     world = _clone_world(_base_world())
