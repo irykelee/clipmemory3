@@ -636,7 +636,7 @@ CI：`.github/workflows/stage0.yml`（阶段 0 能力验证）＋ `.github/workf
 >     ⇒ ⇒ **实测一：branch protection 的 403 消失**（改公开前，branch protection 与 rulesets 两个 API 都返回 403「Upgrade to GitHub Pro」）
 >     ⇒ ⇒ ⇒ 改公开后 GET 变成 **404「Branch not protected」**（不再是 403）⇒ PUT 成功
 >     ⇒ ⇒ ⇒ ⇒ required status checks = 两个**聚合门禁** job 名（`strict: true` / `app_id: 15368` = GitHub Actions）
->     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **「任一 job 失败即阻断合并」从「靠人判断」变成平台强制**（本仓主线目标达成）
+>     ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **「任一 job 失败即阻断合并」现在有了平台强制**：required checks 已配置 ⇒ PR 合并路径被真正阻断 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⚠️ **但不是「完全强制」**：`enforce_admins=false` ＋ 本仓 token 具备 admin 权限 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **⇒ admin 直推 main 仍可绕过**（实测 push 时平台提示「2 of 2 required status checks are expected」） ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **要彻底强制**：需改走 PR 合并 ＋ `enforce_admins=true`（**待办，本轮未做**）
 >     ⇒ ⇒ **实测二：CI 侧零证据期结束**
 >     ⇒ ⇒ ⇒ 改公开后手动触发两个 workflow ⇒ job 的 **steps 全部大于零** / `runner_id` 非零 ⇒ 托管 runner 真跑
 >     ⇒ ⇒ ⇒ ⇒ design-guard 的三个 job 全绿（聚合门禁也绿）⇒ stage0 的 job 同样真跑（steps 大于零 / runner_id 非零）⇒ ⚠️ 收工时 stage0 里有一个较慢的 job（文档手写数字 ↔ 实测值同步）仍在跑⇒ **该 run 的全部结论待它收尾后核对**（**不写成「已全绿」**）
