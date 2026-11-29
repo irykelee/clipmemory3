@@ -637,7 +637,7 @@ def _m_layout_witness_lies(mutation: Mutation, repo: Path) -> None:
       ⇒ 守卫必须拿**自己独立算出的**期望值去核对 ⇒ 谎报当场暴露。
       ⚠️ **覆盖域限制（如实登记）**：见证若**谎报成正确的数字**
         （125/125/132）而实际没跑 ⇒ 守卫**看不出来** ⇒ 属**同改两处**类
-        ⇒ 需外部锚点（CI required check / 独立评审）才能堵 ⇒ 当前不可用（见支持矩阵）。
+        ⇒ 需外部锚点（CI required check / 独立评审）才能堵 ⇒ ⚠️ **收尾之三十八 订正**：上面「当前不可用」是**当时**的状态 ⇒ 现在本仓已是 **public** ⇒ branch protection **已启用** ⇒ ⇒ 「外部锚点」**已可用**（⚠️ 仅 **PR 合并路径**；admin 直推 main 仍可绕过）
     """
     rel = "Scripts/check-layout-suite-execution.py"
     path = repo / rel
